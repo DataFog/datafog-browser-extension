@@ -626,12 +626,27 @@ async function protectOpenTabs(): Promise<number[]> {
   return unreached;
 }
 
+/**
+ * Whether this is an unpacked developer build rather than an installed
+ * release.
+ *
+ * @returns True for a developer build.
+ */
+async function isDevBuild(): Promise<boolean> {
+  try {
+    return (await chrome.management.getSelf()).installType === "development";
+  } catch {
+    return false;
+  }
+}
+
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   void (async () => {
     const unreached = await protectOpenTabs().catch(() => []);
     await chrome.storage.local.set({ [UNREACHED_TABS]: unreached });
-    // Welcome only a new install: never an update or a reload
-    if (reason === "install")
+    // Welcome a new install. A developer build also shows it on every reload
+    // and update, so onboarding can be tested; a release never does.
+    if (reason === "install" || (reason === "update" && (await isDevBuild())))
       await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
   })();
 });

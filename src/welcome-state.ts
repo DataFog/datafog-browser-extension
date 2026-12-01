@@ -2,12 +2,13 @@ import { SITE_NAMES } from "./site";
 
 /**
  * The first-run flow's state, shared by the service worker and the welcome
- * page. The service worker opens the welcome page once, on a new install.
+ * page. The service worker opens the welcome page on a new install, and in a
+ * developer build on every reload and update too.
  *
  *   pin ──► [reload] ──► done
  *
  * Reload appears only when a chat tab open at install couldn't be reached.
- * Every step can be skipped, and nothing reopens the page later.
+ * Every step can be skipped, and a release never reopens the page later.
  */
 
 export type WelcomeStep = "pin" | "reload" | "done";

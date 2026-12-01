@@ -66,6 +66,7 @@ const getTab = vi.fn(async (id: number) => ({
   url: "https://chatgpt.com/c/test",
 }));
 const createTab = vi.fn(async (_properties: object) => ({}));
+const getSelf = vi.fn(async () => ({ installType: "normal" }));
 let stored: object;
 
 const PANEL: Sender = {
@@ -124,9 +125,11 @@ beforeEach(async () => {
   vi.clearAllMocks();
   open = false;
   stored = {};
+  getSelf.mockResolvedValue({ installType: "normal" });
   Object.assign(globalThis, {
     chrome: {
       action: { setBadgeText, setTitle },
+      management: { getSelf },
       offscreen: {
         Reason: { WORKERS: "WORKERS" },
         createDocument,
@@ -746,15 +749,39 @@ test("a new install reaches open chat tabs, then opens the welcome page", async 
   executeScript.mockReset();
 });
 
-test("an update reaches open chat tabs but never reopens the welcome page", async () => {
+test("a release's update reaches open chat tabs but never reopens the welcome page", async () => {
   queryTabs.mockResolvedValueOnce([{ id: 7 }]);
 
   installed({ reason: "update" });
+  await vi.waitFor(() => expect(getSelf).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(setStorage).toHaveBeenCalledWith({ unreachedTabs: [] });
+  expect(executeScript).toHaveBeenCalledOnce();
+  expect(createTab).not.toHaveBeenCalled();
+});
+
+test("a developer build reopens the welcome page on every reload and update", async () => {
+  getSelf.mockResolvedValue({ installType: "development" });
+
+  installed({ reason: "update" });
+
+  await vi.waitFor(() =>
+    expect(createTab).toHaveBeenCalledWith({
+      url: "chrome-extension://datafog/welcome.html",
+    }),
+  );
+});
+
+test("a browser update never opens the welcome page, even in a developer build", async () => {
+  getSelf.mockResolvedValue({ installType: "development" });
+
+  installed({ reason: "chrome_update" });
   await vi.waitFor(() =>
     expect(setStorage).toHaveBeenCalledWith({ unreachedTabs: [] }),
   );
+  await new Promise((resolve) => setTimeout(resolve, 0));
 
-  expect(executeScript).toHaveBeenCalledOnce();
   expect(createTab).not.toHaveBeenCalled();
 });
 
