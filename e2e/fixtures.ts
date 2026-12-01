@@ -185,8 +185,8 @@ export async function redactAll(badge: ClosedShadow): Promise<void> {
 }
 
 /**
- * Check the badge's size and corner radius, and that it's level with the
- * chat box's bottom edge.
+ * Check the badge's size and corner radius, and that it sits just outside
+ * the chat box's right edge, level with its bottom edge.
  *
  * @param badge The badge.
  * @param box The chat box.
@@ -206,11 +206,19 @@ export async function expectBadgeFitsBox(
   expect(
     Math.abs(rect.y + rect.height - (bounds!.y + bounds!.height)),
   ).toBeLessThanOrEqual(1);
+  // An 8px gap from the box, never over it
+  expect(
+    Math.abs(rect.x - (bounds!.x + bounds!.width) - 8),
+  ).toBeLessThanOrEqual(1);
 }
 
 export type ChatOptions = {
   path?: string;
-  composer?: "contenteditable" | "textarea" | "none";
+  /**
+   * ChatGPT's chat box. Logged out, ChatGPT has a plain textarea with another
+   * id, and the whole page scrolls, with its own scrollbar.
+   */
+  composer?: "contenteditable" | "textarea" | "logged-out" | "none";
   /** Which chat site's markup to stand in for. */
   site?: "chatgpt" | "claude" | "gemini" | "grok" | "deepseek";
 };
@@ -335,12 +343,15 @@ function chatHTML(options: ChatOptions): string {
       ? ""
       : composer === "textarea"
         ? '<textarea id="prompt-textarea" aria-label="Message"></textarea>'
-        : '<div id="prompt-textarea" role="textbox" aria-label="Message" contenteditable="true"></div>';
+        : composer === "logged-out"
+          ? '<textarea id="mobile-composer-prompt" aria-label="Message"></textarea>'
+          : '<div id="prompt-textarea" role="textbox" aria-label="Message" contenteditable="true"></div>';
+  const pageScroll = composer === "logged-out" ? "html{overflow-y:scroll}" : "";
   return `<!doctype html><html><head><meta charset="utf-8"><title>ChatGPT fixture</title>
     <style>
-      :root {color-scheme:light dark} body{font:16px system-ui;margin:0;padding:32px}
+      :root {color-scheme:light dark} body{font:16px system-ui;margin:0;padding:32px} ${pageScroll}
       main{max-width:760px;margin:auto} form{position:relative;margin:32px 40px 0 0}
-      #prompt-textarea{display:block;box-sizing:border-box;width:100%;min-height:120px;max-height:320px;overflow:auto;border:1px solid #888;padding:16px;white-space:pre-wrap}
+      #prompt-textarea,#mobile-composer-prompt{display:block;box-sizing:border-box;width:100%;min-height:120px;max-height:320px;overflow:auto;border:1px solid #888;padding:16px;white-space:pre-wrap}
       button{padding:10px} #answers{white-space:pre-wrap}
     </style></head><body>
     <main><header>Editor integration fixture</header>
@@ -627,7 +638,9 @@ export class Extension {
       this.context = await chromium.launchPersistentContext(this.profile, {
         channel: browserChannel(),
         headless: this.headless,
-        ignoreDefaultArgs: ["--disable-extensions"],
+        // Show scrollbars as desktop Chrome does on Linux and Windows, since
+        // the badge's place depends on them
+        ignoreDefaultArgs: ["--disable-extensions", "--hide-scrollbars"],
         viewport: { width: 1280, height: 900 },
         args: [
           "--remote-debugging-port=0",
