@@ -278,6 +278,18 @@ test("pastes several thousand words and records typing and scan timings", async 
   });
 });
 
+test("an unpacked developer build reopens the welcome page after an update", async ({
+  extension,
+}) => {
+  const url = `chrome-extension://${extension.id}/welcome.html`;
+  const welcomes = () =>
+    extension.context.pages().filter((page) => page.url() === url).length;
+  // The fixture closes the welcome page the install opened
+  expect(welcomes()).toBe(0);
+  await extension.loadNewerBuild();
+  await expect.poll(welcomes).toBe(1);
+});
+
 test("keeps checking an open ChatGPT tab after an update, without a reload", async ({
   chat,
   badge,
