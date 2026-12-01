@@ -708,7 +708,7 @@ test("anchors the badge to the form, not the editor inside it", async () => {
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   const wrap = root.querySelector<HTMLElement>(".wrap")!;
   // Level with the form's bottom edge, at ChatGPT's fixed size
-  expect(wrap.style.bottom).toBe("316px");
+  expect(wrap.style.top).toBe("452px");
   expect(wrap.style.getPropertyValue("--size")).toBe("56px");
 });
 

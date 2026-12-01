@@ -46,8 +46,10 @@ const STYLE = `
   ${HOST_TOKENS}
   :host { all: initial; }
   ${SR_ONLY}
+  /* A point at the circle's bottom-right corner: the circle, tooltip and
+     toast stack up and to the left of it */
   .wrap {
-    position: fixed; z-index: 2147483647; display: flex;
+    position: fixed; z-index: 2147483647; display: flex; width: 0; height: 0;
     flex-direction: column-reverse; align-items: flex-end; gap: 8px;
     pointer-events: none;
     font: 13px/1.45 var(--df-sans); color: var(--df-text);
@@ -119,7 +121,7 @@ const STYLE = `
     .dots i, .spin, .dot.checking[data-previous]::after { animation: none; }
   }
   .tooltip {
-    position: absolute; bottom: calc(100% + 8px); right: 0; width: max-content;
+    flex: none; width: max-content;
     max-width: 230px; padding: 6px 10px; background: #0E1316; color: #EEF0EF;
     border-radius: 8px; font: 12px/1.4 var(--df-sans);
   }
@@ -216,7 +218,7 @@ const STYLE = `
   }
   button.act:disabled { opacity: 0.4; cursor: default; }
   /* In flow under the actions, so it never covers Undo or the findings */
-  .paste-toast { padding: 8px 12px; border: 1px solid var(--df-line); border-radius: 999px; background: var(--df-surface); color: var(--df-text); }
+  .paste-toast { flex: none; width: max-content; padding: 8px 12px; border: 1px solid var(--df-line); border-radius: 999px; background: var(--df-surface); color: var(--df-text); }
   .paste-toast:not([hidden]) { animation: toast-in 140ms ease-out; }
   .paste-toast button { border:0; background:transparent; color:inherit; font:inherit; text-decoration:underline; cursor:pointer; }
   .spin { animation: spin 1s linear infinite; }
@@ -935,18 +937,13 @@ export class Badge {
     const box = visibleBox(this.anchor);
     this.wrap.style.visibility = box ? "" : "hidden";
     if (!box) return;
-    const fromRight = window.innerWidth - box.right;
-    const fromBottom = window.innerHeight - box.bottom;
     const { size } = this.shape;
-    const beside = fromRight >= GAP + size + TAB_ROOM;
-    this.wrap.style.right = `${beside ? fromRight - GAP - size : fromRight + GAP}px`;
-    this.wrap.style.bottom = `${
-      beside
-        ? fromBottom
-        : Math.min(
-            window.innerHeight - box.top + GAP,
-            window.innerHeight - size - GAP,
-          )
+    const beside = window.innerWidth - box.right >= GAP + size + TAB_ROOM;
+    // The wrapper is the circle's bottom-right corner, placed from the box's
+    // own edges so the window's width and scrollbars don't move it
+    this.wrap.style.left = `${beside ? box.right + GAP + size : box.right - GAP}px`;
+    this.wrap.style.top = `${
+      beside ? box.bottom : Math.max(box.top - GAP, size + GAP)
     }px`;
     this.placePanel();
   }
