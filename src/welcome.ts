@@ -1,5 +1,5 @@
 /**
- * The welcome page, opened once on a new install: pin datafog, reload any
+ * The welcome page, opened on a new install: pin datafog, reload any
  * chat tab the service worker couldn't reach, then show where datafog
  * lives. See welcome-state.ts
  * for the flow.
