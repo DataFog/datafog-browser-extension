@@ -89,8 +89,22 @@ test("sits beside the chat box when there's room", async () => {
   badge.reposition();
   await new Promise(requestAnimationFrame);
 
-  expect(wrap.style.right).toBe("60px");
-  expect(wrap.style.bottom).toBe("316px");
+  expect(wrap.style.left).toBe("964px");
+  expect(wrap.style.top).toBe("452px");
+});
+
+test("is placed from the chat box alone, whatever the window's scrollbars", async () => {
+  // Logged-out ChatGPT scrolls the whole page, with a 15px scrollbar
+  vi.stubGlobal("innerWidth", 1039);
+  const { badge, box, scroller, wrap } = mount();
+  setBox(scroller, { top: 0, right: 1024, bottom: 768, left: 0 });
+  setBox(box, { top: 400, right: 900, bottom: 452, left: 100 });
+
+  badge.reposition();
+  await new Promise(requestAnimationFrame);
+
+  expect(wrap.style.left).toBe("964px");
+  expect(wrap.style.top).toBe("452px");
 });
 
 test("sits above the chat box when there's no room beside it", async () => {
@@ -101,8 +115,8 @@ test("sits above the chat box when there's no room beside it", async () => {
   badge.reposition();
   await new Promise(requestAnimationFrame);
 
-  expect(wrap.style.right).toBe("20px");
-  expect(wrap.style.bottom).toBe("376px");
+  expect(wrap.style.left).toBe("1004px");
+  expect(wrap.style.top).toBe("392px");
 });
 
 test("stays on screen when the chat box fills the page", async () => {
@@ -113,7 +127,7 @@ test("stays on screen when the chat box fills the page", async () => {
   badge.reposition();
   await new Promise(requestAnimationFrame);
 
-  expect(wrap.style.bottom).toBe("704px");
+  expect(wrap.style.top).toBe("64px");
 });
 
 test.each([
@@ -140,7 +154,7 @@ test.each([
 
     expect(sizes).toEqual([size, size, size, size]);
     expect(wrap.style.getPropertyValue("--radius")).toBe(radius);
-    expect(wrap.style.bottom).toBe("288px");
+    expect(wrap.style.top).toBe("480px");
   },
 );
 
@@ -201,14 +215,14 @@ test.each([
   setBox(button, dot);
   setBox(panel, { top: 0, right: 306, bottom: 188, left: 0 });
   badge.show({ kind: "found", counts: { EMAIL: 1 } });
-  const badgeRight = wrap.style.right;
+  const badgeLeft = wrap.style.left;
 
   button.click();
 
   expect(panel.hidden).toBe(false);
   expect(panel.style.left).toBe(left);
   expect(panel.style.top).toBe(top);
-  expect(wrap.style.right).toBe(badgeRight);
+  expect(wrap.style.left).toBe(badgeLeft);
 });
 
 test("greys out while checking is off without an extra sidebar shortcut", () => {

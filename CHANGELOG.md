@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Keep the badge beside the chat box, not over its edge, on pages that scroll as a whole or save room for a scrollbar, such as ChatGPT when logged out.
+
 ## [1.2.1] - 2026-11-24
 
 - Rampart checks names and addresses by default. LiteParse and the bundled OCRia Latin weights read embedded text and scanned PDFs on device. The DataFog CNN remains available in settings.
