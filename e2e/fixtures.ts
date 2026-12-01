@@ -212,6 +212,14 @@ export async function expectBadgeFitsBox(
   ).toBeLessThanOrEqual(1);
 }
 
+/**
+ * A scrollbar that takes up room on every OS. macOS overlays its scrollbars
+ * on the page by default, which would hide placement bugs they cause on
+ * Linux and Windows.
+ */
+export const SCROLLBAR =
+  "::-webkit-scrollbar{width:15px} ::-webkit-scrollbar-thumb{background:#888}";
+
 export type ChatOptions = {
   path?: string;
   /**
@@ -346,7 +354,8 @@ function chatHTML(options: ChatOptions): string {
         : composer === "logged-out"
           ? '<textarea id="mobile-composer-prompt" aria-label="Message"></textarea>'
           : '<div id="prompt-textarea" role="textbox" aria-label="Message" contenteditable="true"></div>';
-  const pageScroll = composer === "logged-out" ? "html{overflow-y:scroll}" : "";
+  const pageScroll =
+    composer === "logged-out" ? `html{overflow-y:scroll} ${SCROLLBAR}` : "";
   return `<!doctype html><html><head><meta charset="utf-8"><title>ChatGPT fixture</title>
     <style>
       :root {color-scheme:light dark} body{font:16px system-ui;margin:0;padding:32px} ${pageScroll}

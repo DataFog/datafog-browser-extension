@@ -1,6 +1,12 @@
 import type { Page } from "@playwright/test";
 
-import { expect, expectBadgeFitsBox, SAMPLE, test } from "./fixtures";
+import {
+  expect,
+  expectBadgeFitsBox,
+  SAMPLE,
+  SCROLLBAR,
+  test,
+} from "./fixtures";
 
 /** Each site's chat box and badge shape, as in its own spec. */
 const sites = [
@@ -82,7 +88,7 @@ for (const { site, box, input, size, radius } of sites)
 
     // The page starts scrolling as a whole, as logged-out pages do
     const style = await chat.addStyleTag({
-      content: "html { overflow-y: scroll }",
+      content: `html { overflow-y: scroll } ${SCROLLBAR}`,
     });
     expect(await scrollbar(chat)).toBeGreaterThan(0);
     await expect(() =>
@@ -108,8 +114,7 @@ for (const { site, box, input, size, radius } of sites)
     // ChatGPT's new chat page: the root saves room for a scrollbar it
     // doesn't have, so fixed positions end short of its reported width
     await chat.addStyleTag({
-      content:
-        "html { scrollbar-gutter: stable; overflow-y: auto; container-type: scroll-state }",
+      content: `html { scrollbar-gutter: stable; overflow-y: auto; container-type: scroll-state } ${SCROLLBAR}`,
     });
     expect(
       await chat.evaluate(() => {
