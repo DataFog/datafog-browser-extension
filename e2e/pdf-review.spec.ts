@@ -139,7 +139,25 @@ test("changing the chat draft during PDF review preserves the edit", async ({
   await expect(editor).toHaveText("My newer draft");
 });
 
-test("switching conversations prevents PDF insertion in either draft", async ({
+test("switching conversations in the tab prevents PDF insertion", async ({
+  extension,
+  chat,
+}) => {
+  const panel = await extension.panel();
+  await panel.locator('input[type="file"]').setInputFiles(emailPdf());
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  // Each tab has its own panel, which stays open as the tab moves to
+  // another conversation
+  await chat.goto("https://chatgpt.com/c/other");
+  await chat.locator("datafog-badge").waitFor({ state: "attached" });
+  await panel.locator("#pdf-insert").click();
+  await expect(panel.locator("#pdf-status")).toContainText(
+    /changed|scan again|original/i,
+  );
+  await expect(chat.locator("#prompt-textarea")).toBeEmpty();
+});
+
+test("another tab doesn't share a tab's panel or its PDF", async ({
   extension,
   chat,
 }) => {
@@ -147,12 +165,8 @@ test("switching conversations prevents PDF insertion in either draft", async ({
   await panel.locator('input[type="file"]').setInputFiles(emailPdf());
   await expect(panel.locator("#pdf-insert")).toBeEnabled();
   const other = await extension.newChat({ path: "/c/other" });
-  await other.bringToFront();
-  // A native side panel can stay open when the active tab changes.
-  await panel.locator("#pdf-insert").click();
-  await expect(panel.locator("#pdf-status")).toContainText(
-    /changed|scan again|original/i,
-  );
+  const otherPanel = await extension.panel(undefined, other);
+  await expect(otherPanel.locator("#pdf-insert")).toBeDisabled();
   await expect(chat.locator("#prompt-textarea")).toBeEmpty();
   await expect(other.locator("#prompt-textarea")).toBeEmpty();
 });

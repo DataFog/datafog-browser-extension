@@ -707,3 +707,43 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(chat.locator("#sent-count")).toHaveText("0");
   });
 }
+
+test("the side panel opens only on supported sites that checking is on for", async ({
+  extension,
+}) => {
+  await extension.context.route("https://example.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Example</title>" }),
+  );
+  const chat = await extension.newChat();
+  const welcome = await extension.welcome();
+  const other = await extension.context.newPage();
+  await other.goto("https://example.com/");
+
+  // Elsewhere the toolbar icon says the panel doesn't open there
+  for (const page of [welcome, other]) {
+    await extension.clickToolbar(page);
+    await expect
+      .poll(() => extension.openViews("POPUP"))
+      .toEqual(["unavailable.html"]);
+    expect(await extension.openViews("SIDE_PANEL")).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+
+  // A chat tab gets its own panel
+  await extension.panel(undefined, chat);
+  const tabId = await extension.worker.evaluate(
+    async () => (await chrome.tabs.query({ active: true }))[0]?.id,
+  );
+  expect(await extension.openViews("SIDE_PANEL")).toEqual([
+    `panel.html?tab=${tabId}`,
+  ]);
+
+  // Turning the site off closes its panel, and the icon shows the popup
+  const options = await extension.options();
+  await options.locator('input[value="chatgpt.com"]').uncheck();
+  await expect.poll(() => extension.openViews("SIDE_PANEL")).toEqual([]);
+  await extension.clickToolbar(chat);
+  await expect
+    .poll(() => extension.openViews("POPUP"))
+    .toEqual(["unavailable.html"]);
+});

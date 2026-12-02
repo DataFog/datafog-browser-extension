@@ -16,6 +16,7 @@ import {
   type ListName,
 } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
+import { panelTab } from "./panel-access";
 import { followTheme } from "./theme";
 
 const element = (id: string) => document.getElementById(id)!;
@@ -493,8 +494,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     void refresh();
 });
 export async function connect(): Promise<void> {
-  const { id } = await chrome.windows.getCurrent();
-  const port = chrome.runtime.connect({ name: String(id) });
+  // Each tab has its own panel, which the service worker names in its address
+  const tab =
+    panelTab(location.search) ??
+    (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+  const port = chrome.runtime.connect({ name: String(tab) });
   port.onMessage.addListener(() => window.close());
   port.onDisconnect.addListener(() => void connect());
 }

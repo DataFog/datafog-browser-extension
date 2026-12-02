@@ -767,6 +767,76 @@ export class Extension {
     return page;
   }
 
+  /**
+   * Click datafog's toolbar icon in a tab, as a user would.
+   *
+   * @param page The tab, brought to the front first.
+   */
+  async clickToolbar(page: Page): Promise<void> {
+    const tabSession = await page.context().newCDPSession(page);
+    const { targetInfo } = await tabSession.send("Target.getTargetInfo");
+    await tabSession.detach();
+    const action = await this.context.browser()!.newBrowserCDPSession();
+    try {
+      await this.activateProfile();
+      await page.bringToFront();
+      await this.verifyPage(page);
+      const expectedWindow = await action.send("Browser.getWindowForTarget", {
+        targetId: targetInfo.targetId,
+      });
+      const targets = await action.send("Target.getTargets", {
+        filter: [{ type: "tab", exclude: false }, { exclude: true }],
+      });
+      const matching = [];
+      for (const target of targets.targetInfos) {
+        const metadata: unknown = target.embedderData;
+        if (
+          target.url !== page.url() ||
+          target.browserContextId !== targetInfo.browserContextId ||
+          !metadata ||
+          typeof metadata !== "object" ||
+          !("tabActive" in metadata) ||
+          metadata.tabActive !== true
+        )
+          continue;
+        const nativeWindow = await action.send("Browser.getWindowForTarget", {
+          targetId: target.targetId,
+        });
+        if (nativeWindow.windowId === expectedWindow.windowId)
+          matching.push(target);
+      }
+      if (matching.length !== 1)
+        throw new Error(
+          "The toolbar action needs one verified active tab target",
+        );
+      await action.send("Extensions.triggerAction", {
+        id: this.id,
+        targetId: matching[0].targetId,
+      });
+    } finally {
+      await action.detach();
+    }
+  }
+
+  /**
+   * The extension pages open of one kind, such as side panels or popups.
+   *
+   * @param type The kind of page.
+   * @returns Their addresses, relative to the extension.
+   */
+  async openViews(type: "SIDE_PANEL" | "POPUP"): Promise<string[]> {
+    const urls = await this.worker.evaluate(
+      async (contextType) =>
+        (
+          await chrome.runtime.getContexts({
+            contextTypes: [chrome.runtime.ContextType[contextType]],
+          })
+        ).map((context) => context.documentUrl ?? ""),
+      type,
+    );
+    return urls.map((url) => url.replace(`chrome-extension://${this.id}/`, ""));
+  }
+
   async panel(windowId?: number, providedChat?: Page): Promise<Page> {
     let chat =
       providedChat ??
@@ -784,9 +854,6 @@ export class Extension {
     chat ??= await this.newChat();
     await chat.bringToFront();
     await this.verifyPage(chat);
-    const tabSession = await chat.context().newCDPSession(chat);
-    const { targetInfo } = await tabSession.send("Target.getTargetInfo");
-    await tabSession.detach();
     const targetWindow =
       windowId ??
       (await this.worker.evaluate(async () => {
@@ -798,71 +865,39 @@ export class Extension {
           throw new Error("No active extension window");
         return tab.windowId;
       }));
+    // Each tab has its own panel, named for the tab in its address
+    const panelUrl = await this.worker.evaluate(async (id) => {
+      const [tab] = await chrome.tabs.query({ active: true, windowId: id });
+      if (tab?.id === undefined) throw new Error("No active chat tab");
+      return chrome.runtime.getURL(`panel.html?tab=${tab.id}`);
+    }, targetWindow);
     const alreadyOpen = await this.worker.evaluate(
-      async (id) =>
+      async (url) =>
         (
           await chrome.runtime.getContexts({
             contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
           })
-        ).some((context) => context.windowId === id),
-      targetWindow,
+        ).some((context) => context.documentUrl === url),
+      panelUrl,
     );
-    if (!alreadyOpen) {
-      // Exercise Chrome's actual toolbar action; no popup-only sidebar shortcut.
-      const action = await this.context.browser()!.newBrowserCDPSession();
-      try {
-        await this.activateProfile();
-        await chat.bringToFront();
-        await this.verifyPage(chat);
-        const expectedWindow = await action.send("Browser.getWindowForTarget", {
-          targetId: targetInfo.targetId,
-        });
-        const targets = await action.send("Target.getTargets", {
-          filter: [{ type: "tab", exclude: false }, { exclude: true }],
-        });
-        const matching = [];
-        for (const target of targets.targetInfos) {
-          const metadata: unknown = target.embedderData;
-          if (
-            target.url !== chat.url() ||
-            target.browserContextId !== targetInfo.browserContextId ||
-            !metadata ||
-            typeof metadata !== "object" ||
-            !("tabActive" in metadata) ||
-            metadata.tabActive !== true
-          )
-            continue;
-          const nativeWindow = await action.send("Browser.getWindowForTarget", {
-            targetId: target.targetId,
-          });
-          if (nativeWindow.windowId === expectedWindow.windowId)
-            matching.push(target);
-        }
-        if (matching.length !== 1)
-          throw new Error(
-            "The toolbar action needs one verified active tab target",
-          );
-        await action.send("Extensions.triggerAction", {
-          id: this.id,
-          targetId: matching[0].targetId,
-        });
-      } finally {
-        await action.detach();
-      }
-    }
+    // Exercise Chrome's actual toolbar action; no popup-only sidebar shortcut.
+    if (!alreadyOpen) await this.clickToolbar(chat);
     // Chrome's side panel is a native extension view, not an extension tab.
     // Playwright does not auto-attach it when created. A second public CDP
     // connection attaches existing page targets without weakening sender checks.
     await expect
-      .poll(async () => {
-        const contexts = await this.worker.evaluate(() =>
-          chrome.runtime.getContexts({
-            contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
-          }),
-        );
-        return contexts.length;
-      })
-      .toBeGreaterThan(0);
+      .poll(async () =>
+        this.worker.evaluate(
+          async (url) =>
+            (
+              await chrome.runtime.getContexts({
+                contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
+              })
+            ).some((context) => context.documentUrl === url),
+          panelUrl,
+        ),
+      )
+      .toBe(true);
     const browser = await chromium.connectOverCDP(
       `http://127.0.0.1:${this.debugPort}`,
     );
@@ -878,19 +913,10 @@ export class Extension {
     const candidates = browser
       .contexts()
       .flatMap((candidate) => candidate.pages())
-      .filter((p) => p.url() === `chrome-extension://${this.id}/panel.html`);
-    let panel: Page | undefined;
-    for (const candidate of candidates) {
-      await this.verifyPage(candidate);
-      const nativeWindow = await candidate.evaluate(
-        async () => (await chrome.windows.getCurrent()).id,
-      );
-      if (windowId === undefined || nativeWindow === windowId) {
-        panel = candidate;
-        break;
-      }
-    }
+      .filter((p) => p.url() === panelUrl);
+    const [panel] = candidates;
     if (!panel) throw new Error("Native side panel target was not attached");
+    await this.verifyPage(panel);
     await expect(panel.locator("#vault-chip")).toHaveAttribute(
       "data-access",
       /^(ready|unavailable)$/,
