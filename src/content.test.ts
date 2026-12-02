@@ -2049,3 +2049,72 @@ test("late row mode response cannot revive choices after editing the draft", asy
   ).toBe("true");
   expect(box.value).toBe("jane@example.com john@example.com!");
 });
+
+/** A value that couldn't be checked with the rest, at "88 Elm St". */
+const SET_ASIDE = {
+  enabled: true,
+  counts: {},
+  unresolved: [{ start: 8, end: 17, entityType: "ADDRESS" }],
+};
+
+/**
+ * The rows listing values that couldn't be checked.
+ *
+ * @returns Each row's text.
+ */
+function unresolvedRows(): string[] {
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  return Array.from(
+    root.querySelectorAll(".unresolved li"),
+    (row) => row.textContent ?? "",
+  );
+}
+
+test("lists a value that couldn't be checked, with the rest still found", async () => {
+  const box = await start(async (request) =>
+    request.type === "scan"
+      ? {
+          seq: request.seq,
+          blockSends: false,
+          enabled: true,
+          counts: { EMAIL: 1 },
+          unresolved: SET_ASIDE.unresolved,
+        }
+      : {},
+  );
+  await type(box, "Mail to 88 Elm St or jane@example.com");
+
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  expect(root.querySelector(".dot")!.textContent).toBe("2");
+  expect(unresolvedRows()).toEqual(["Mailing address88 Elm St"]);
+  expect(panelButton("pseudonymize").hidden).toBe(false);
+});
+
+test("holds a send when the only value couldn't be checked, until Send anyway", async () => {
+  const { box, sent } = await startBlocking(() => SET_ASIDE);
+  await type(box, "Mail to 88 Elm St today");
+
+  expect(pressEnter(box)).toBe(false);
+  expect(sent).not.toHaveBeenCalled();
+  // Nothing can be applied, so only Send anyway is offered
+  expect(panelButton("pseudonymize").hidden).toBe(true);
+  expect(unresolvedRows()).toHaveLength(1);
+
+  panelButton("send").click();
+  expect(sent).toHaveBeenCalledOnce();
+});
+
+test("clears values that couldn't be checked once the text is clean", async () => {
+  let response: object = SET_ASIDE;
+  const box = await start(async (request) =>
+    request.type === "scan"
+      ? { seq: request.seq, blockSends: false, ...response }
+      : {},
+  );
+  await type(box, "Mail to 88 Elm St today");
+  expect(unresolvedRows()).toHaveLength(1);
+
+  response = CLEAN;
+  await type(box, "Mail me today");
+  expect(unresolvedRows()).toEqual([]);
+});
