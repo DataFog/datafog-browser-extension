@@ -628,6 +628,9 @@ function offHosts(): Promise<string[]> {
  */
 async function syncTab(tabId: number, url?: string): Promise<void> {
   const allowed = panelAllowed(url, await offHosts());
+  // Edge keeps an open panel when its tab's panel is turned off, so ask the
+  // panel to close itself too
+  if (!allowed) panels.get(tabId)?.postMessage("close");
   await chrome.sidePanel.setOptions(
     allowed
       ? { tabId, path: panelPath(tabId), enabled: true }

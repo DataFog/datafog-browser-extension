@@ -992,3 +992,18 @@ test("leaves the side panel alone for other storage changes", async () => {
 
   expect(queryTabs).not.toHaveBeenCalled();
 });
+
+test("closes an open side panel when its site is turned off", async () => {
+  const panel = connectPanel(7);
+  const other = connectPanel(8);
+  sendMessage.mockResolvedValueOnce({
+    ...DEFAULT_SETTINGS,
+    off: ["chatgpt.com"],
+  });
+
+  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
+  await synced();
+
+  expect(panel.postMessage).toHaveBeenCalledWith("close");
+  expect(other.postMessage).not.toHaveBeenCalled();
+});
