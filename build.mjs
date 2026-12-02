@@ -52,6 +52,7 @@ prepare(output("dist"), [
   "pdf-viewer.css",
   "pdf-panel.css",
   "theme.css",
+  "unavailable.html",
   "welcome.html",
 ]);
 // Its licenses, under third-party/, ship with it
@@ -103,6 +104,12 @@ const builds = await Promise.all([
     ...common,
     entryPoints: ["src/panel.ts"],
     outfile: output("dist/panel.js"),
+    format: "iife",
+  }),
+  context({
+    ...common,
+    entryPoints: ["src/unavailable.ts"],
+    outfile: output("dist/unavailable.js"),
     format: "iife",
   }),
   context({

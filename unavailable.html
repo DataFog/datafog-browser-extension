@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>datafog</title>
+    <link rel="stylesheet" href="theme.css" />
+    <style>
+      body {
+        width: 280px;
+        margin: 0;
+        padding: 14px 16px 16px;
+        font: 13px/1.5 var(--sans);
+        background: var(--surface);
+        color: var(--text);
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--field);
+        color: var(--text);
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <p>The datafog panel only opens on supported and enabled sites.</p>
+    <button id="unavailable-settings" type="button">Settings</button>
+    <script src="unavailable.js"></script>
+  </body>
+</html>
