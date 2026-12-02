@@ -9,7 +9,8 @@ import { Workspace } from "@datafog/wasm";
 import { CnnSession } from "@datafog/wasm/cnn";
 
 import {
-  countFindings,
+  checkFindings,
+  unresolvedSpans,
   ready,
   redact,
   skipChoices,
@@ -501,12 +502,19 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
               request.redact,
             )
         : { findings: [] };
+      const checked = settings.enabled
+        ? await checkFindings(request.text, settings, scanner)
+        : { counts: {}, unresolved: [] };
       result = {
         seq: request.seq,
         enabled: settings.enabled,
-        counts: settings.enabled
-          ? await countFindings(request.text, settings, scanner)
-          : {},
+        counts: checked.counts,
+        unresolved: settings.enabled
+          ? unresolvedSpans([
+              ...checked.unresolved,
+              ...host.unresolvedIn(request.text),
+            ])
+          : [],
         ...preview,
         policyVersion: version,
         blockSends: blockingSends(settings),
