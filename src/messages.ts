@@ -286,6 +286,18 @@ export interface MarkedSensitive extends Pseudonymized {
   remaining: number;
 }
 
+/**
+ * A value found but set aside because it couldn't be checked with the rest,
+ * such as one that clashes with another finding. It's left as typed, and
+ * counts as unresolved until the user deals with it.
+ */
+export interface UnresolvedSpan {
+  /** UTF-16 offsets in the text that was checked. */
+  start: number;
+  end: number;
+  entityType: string;
+}
+
 export interface ScanResponse {
   seq: number;
   policyVersion?: string;
@@ -293,6 +305,8 @@ export interface ScanResponse {
   previewId?: string;
   enabled: boolean;
   counts: Record<string, number>;
+  /** Values that couldn't be checked; none when everything was. */
+  unresolved?: UnresolvedSpan[];
   blockSends: boolean;
 }
 
