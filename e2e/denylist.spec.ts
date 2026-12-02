@@ -57,7 +57,8 @@ test("deny list: a phrase is flagged and redacted even when allowed", async ({
 test("deny list: a phrase added in the side panel is flagged right away", async ({
   extension,
 }) => {
-  const panel = await extension.panel();
+  const home = await extension.newChat();
+  const panel = await extension.panel(undefined, home);
   await panel.locator('[data-view="rules"]').click();
   await panel.locator("#denylist-value").fill(PHRASE);
   await panel.locator("#denylist-add button").click();
@@ -65,6 +66,8 @@ test("deny list: a phrase added in the side panel is flagged right away", async 
 
   await typePlan(extension);
 
+  // The panel shows only while its own tab is in front
+  await home.bringToFront();
   await panel.locator("#denylist li button").click();
   await expect(panel.locator("#denylist li")).toHaveCount(0);
   await panel.reload();

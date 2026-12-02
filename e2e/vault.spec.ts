@@ -161,6 +161,8 @@ test("deletion cancellation preserves originals and confirmation removes them", 
   await expect(options.locator("#delete-status")).toContainText("deleted");
   // The open sidebar follows the deletion without a reload
   await expect(panel.locator("#originals li")).toHaveCount(0);
+  // The panel shows only while its own tab is in front
+  await chat.bringToFront();
   await panel.locator("#lookup-marker").fill(marker);
   await panel.locator("#lookup button").click();
   await expect(panel.locator("#lookup-result")).toContainText(
