@@ -25,13 +25,14 @@ import {
   type VaultRouting,
   type VaultStatus,
 } from "./messages";
+import { panelAllowed, panelPath, UNAVAILABLE_POPUP } from "./panel-access";
 import { blockingSends, DEFAULT_SETTINGS, type Settings } from "./settings";
 import { PENDING_UPDATE, updateWaiting } from "./update";
 import { UNREACHED_TABS } from "./welcome-state";
 
 let opening: Promise<void> | undefined;
 
-/** Each open side panel's connection, by window. */
+/** Each open side panel's connection, by the tab it belongs to. */
 const panels = new Map<number, chrome.runtime.Port>();
 
 /**
@@ -514,7 +515,7 @@ async function handle(
   }
   if (request.type === "restore") return forwardVault(request, host);
   if (request.type === "open-panel") {
-    const panel = tab && panels.get(tab.windowId);
+    const panel = tabId === undefined ? undefined : panels.get(tabId);
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a port, not a window
     if (panel) panel.postMessage("close");
     // Called before any await, so Chrome still sees the user's click
@@ -587,15 +588,87 @@ chrome.runtime.onUpdateAvailable.addListener(({ version }) => {
   chrome.runtime.sendMessage(notice).catch(() => {});
 });
 
-// A panel connects when it opens, naming its window, and drops when it closes
+// A panel connects when it opens, naming its tab, and drops when it closes
 chrome.runtime.onConnect.addListener((port) => {
-  const windowId = Number(port.name);
-  panels.set(windowId, port);
-  port.onDisconnect.addListener(() => panels.delete(windowId));
+  const tabId = Number(port.name);
+  panels.set(tabId, port);
+  port.onDisconnect.addListener(() => panels.delete(tabId));
 });
 
-// The toolbar icon opens the side panel; settings are linked from there
+// The toolbar icon opens the side panel where the tab has one; elsewhere it
+// shows a popup saying the panel doesn't open there
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
+/** The hosts checking is turned off for, read once until settings change. */
+let turnedOff: Promise<string[]> | undefined;
+
+/**
+ * The hosts checking is turned off for.
+ *
+ * @returns The hosts, or none if settings can't be read.
+ */
+function offHosts(): Promise<string[]> {
+  turnedOff ??= forwardVault<Settings>({ type: "settings-get" }).then(
+    ({ off }) => (Array.isArray(off) ? off : []),
+    () => {
+      // Try again next time rather than keep a failure
+      turnedOff = undefined;
+      return [];
+    },
+  );
+  return turnedOff;
+}
+
+/**
+ * Give a tab the side panel only on a supported site that checking is on
+ * for, and the "not here" popup anywhere else.
+ *
+ * @param tabId The tab.
+ * @param url The tab's address, if datafog may see it.
+ */
+async function syncTab(tabId: number, url?: string): Promise<void> {
+  const allowed = panelAllowed(url, await offHosts());
+  await chrome.sidePanel.setOptions(
+    allowed
+      ? { tabId, path: panelPath(tabId), enabled: true }
+      : { tabId, enabled: false },
+  );
+  await chrome.action.setPopup({
+    tabId,
+    popup: allowed ? "" : UNAVAILABLE_POPUP,
+  });
+}
+
+/** Bring every open tab's side panel and popup up to date. */
+async function syncTabs(): Promise<void> {
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(
+    tabs.flatMap(({ id, url }) =>
+      id === undefined ? [] : [syncTab(id, url).catch(() => {})],
+    ),
+  );
+}
+
+// Chrome clears a tab's popup when it moves to another page, so set both
+// again as each page loads
+chrome.tabs.onUpdated.addListener((tabId, { url, status }, tab) => {
+  if (url !== undefined || status !== undefined)
+    void syncTab(tabId, tab.url).catch(() => {});
+});
+
+// Turning a site off closes its panels; a deleted vault turns every site on
+chrome.storage.onChanged.addListener((changes, area) => {
+  const deleted = "vault" in changes && changes.vault.newValue === undefined;
+  if (
+    area !== "local" ||
+    !("policyVersion" in changes || "settings" in changes || deleted)
+  )
+    return;
+  turnedOff = undefined;
+  void syncTabs().catch(() => {});
+});
+
+chrome.runtime.onStartup.addListener(() => void syncTabs().catch(() => {}));
 
 /**
  * Run the content script in chat tabs that were open before install or an
@@ -644,6 +717,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   void (async () => {
     const unreached = await protectOpenTabs().catch(() => []);
     await chrome.storage.local.set({ [UNREACHED_TABS]: unreached });
+    await syncTabs().catch(() => {});
     // Welcome a new install. A developer build also shows it on every reload
     // and update, so onboarding can be tested; a release never does.
     if (reason === "install" || (reason === "update" && (await isDevBuild())))

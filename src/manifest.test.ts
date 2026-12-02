@@ -25,9 +25,15 @@ describe("manifest", () => {
     expect(build).toContain('"src/welcome.ts"');
   });
 
-  it("opens the side panel page", () => {
+  it("gives no tab the side panel until the service worker allows it", () => {
     expect(manifest.permissions).toContain("sidePanel");
-    expect(manifest.side_panel.default_path).toBe("panel.html");
+    expect(manifest.side_panel).toBeUndefined();
+  });
+
+  it("shows the unavailable popup by default, and ships it", () => {
+    expect(manifest.action.default_popup).toBe("unavailable.html");
+    expect(build).toContain('"unavailable.html"');
+    expect(build).toContain('"src/unavailable.ts"');
   });
 
   it("can open the offscreen document that runs Core", () => {

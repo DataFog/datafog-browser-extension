@@ -35,15 +35,13 @@
     }
   ],
   "options_page": "options.html",
-  "side_panel": {
-    "default_path": "panel.html"
-  },
   "action": {
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"
     },
-    "default_title": "Open datafog"
+    "default_title": "Open datafog",
+    "default_popup": "unavailable.html"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"

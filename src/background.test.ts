@@ -44,13 +44,26 @@ let connect: (port: unknown) => void = () => {};
 const setBadgeText = vi.fn(async () => {});
 const setTitle = vi.fn(async () => {});
 const openPanel = vi.fn(async (_options: { tabId: number }) => {});
+const setPanelOptions = vi.fn(async (_options: object) => {});
+const setPopup = vi.fn(async (_details: object) => {});
+let tabUpdated: (
+  tabId: number,
+  change: { url?: string; status?: string },
+  tab: { url?: string },
+) => void = () => {};
+let storageChanged: (
+  changes: Record<string, { newValue?: unknown }>,
+  area: string,
+) => void = () => {};
 const tabMessage = vi.fn(
   async (_tabId: number, _request: TabRequest): Promise<unknown> => ({}),
 );
 const setStorage = vi.fn(async (_items: object) => {});
 const removeStorage = vi.fn(async (_keys: string) => {});
 const queryTabs = vi.fn(
-  async (_query: object): Promise<{ id: number; discarded?: boolean }[]> => [
+  async (
+    _query: object,
+  ): Promise<{ id: number; discarded?: boolean; url?: string }[]> => [
     { id: 7 },
   ],
 );
@@ -101,17 +114,17 @@ function send(
 /**
  * Connect a side panel, as an open panel would.
  *
- * @param windowId The panel's window.
+ * @param tabId The tab the panel belongs to.
  * @returns The stubbed port and a way to drop it.
  */
-function connectPanel(windowId: number): {
+function connectPanel(tabId: number): {
   postMessage: ReturnType<typeof vi.fn>;
   disconnect: () => void;
 } {
   const postMessage = vi.fn();
   const dropped: (() => void)[] = [];
   connect({
-    name: String(windowId),
+    name: String(tabId),
     postMessage,
     onDisconnect: {
       addListener: (added: () => void) => dropped.push(added),
@@ -128,7 +141,7 @@ beforeEach(async () => {
   getSelf.mockResolvedValue({ installType: "normal" });
   Object.assign(globalThis, {
     chrome: {
-      action: { setBadgeText, setTitle },
+      action: { setBadgeText, setTitle, setPopup },
       management: { getSelf },
       offscreen: {
         Reason: { WORKERS: "WORKERS" },
@@ -156,6 +169,7 @@ beforeEach(async () => {
             installed = added;
           },
         },
+        onStartup: { addListener: vi.fn() },
         requestUpdateCheck,
         getManifest: () => ({
           version: "0.1.0",
@@ -165,12 +179,21 @@ beforeEach(async () => {
         id: "datafog",
         getURL: (path: string) => `chrome-extension://datafog/${path}`,
       },
-      sidePanel: { open: openPanel, setPanelBehavior: vi.fn(async () => {}) },
+      sidePanel: {
+        open: openPanel,
+        setOptions: setPanelOptions,
+        setPanelBehavior: vi.fn(async () => {}),
+      },
       storage: {
         local: {
           get: vi.fn(async () => stored),
           set: setStorage,
           remove: removeStorage,
+        },
+        onChanged: {
+          addListener: (added: typeof storageChanged) => {
+            storageChanged = added;
+          },
         },
       },
       scripting: { executeScript },
@@ -179,6 +202,11 @@ beforeEach(async () => {
         sendMessage: tabMessage,
         query: queryTabs,
         create: createTab,
+        onUpdated: {
+          addListener: (added: typeof tabUpdated) => {
+            tabUpdated = added;
+          },
+        },
       },
     },
   });
@@ -290,8 +318,8 @@ test("opens the side panel for the tab that asked", async () => {
   expect(createDocument).not.toHaveBeenCalled();
 });
 
-test("closes the side panel when it's already open in that window", async () => {
-  const panel = connectPanel(3);
+test("closes the side panel when it's already open in that tab", async () => {
+  const panel = connectPanel(7);
 
   await send({ type: "open-panel" });
 
@@ -299,8 +327,8 @@ test("closes the side panel when it's already open in that window", async () => 
   expect(openPanel).not.toHaveBeenCalled();
 });
 
-test("opens the side panel when only another window has one", async () => {
-  const panel = connectPanel(4);
+test("opens the side panel when only another tab has one", async () => {
+  const panel = connectPanel(8);
 
   await send({ type: "open-panel" });
 
@@ -309,7 +337,7 @@ test("opens the side panel when only another window has one", async () => {
 });
 
 test("opens the side panel again after it closes", async () => {
-  connectPanel(3).disconnect();
+  connectPanel(7).disconnect();
 
   await send({ type: "open-panel" });
 
@@ -470,7 +498,7 @@ test("replaces directly without opening the side panel", async () => {
 });
 
 test("keeps an open side panel open for Pseudonymize", async () => {
-  const panel = connectPanel(3);
+  const panel = connectPanel(7);
   sendMessage.mockResolvedValueOnce({ state: "unlocked" });
 
   await send({ type: "pseudonymize", text: "a@b.co" });
@@ -871,4 +899,96 @@ test("PDF apply checks the bound draft before forwarding an exact preview", asyn
   tabMessage.mockResolvedValueOnce({ error: "pdf_draft_changed" });
   expect(await send(request, PANEL)).toEqual({ error: "pdf_draft_changed" });
   expect(sendMessage).not.toHaveBeenCalled();
+});
+
+/**
+ * Wait for the service worker to finish syncing a tab's panel and popup.
+ *
+ * @param calls How many tabs to wait for.
+ */
+async function synced(calls = 1): Promise<void> {
+  await vi.waitFor(() => expect(setPopup).toHaveBeenCalledTimes(calls));
+}
+
+test("gives a supported chat site's tab its own side panel", async () => {
+  tabUpdated(7, { status: "loading" }, { url: "https://chatgpt.com/c/1" });
+  await synced();
+
+  expect(setPanelOptions).toHaveBeenCalledWith({
+    tabId: 7,
+    path: "panel.html?tab=7",
+    enabled: true,
+  });
+  expect(setPopup).toHaveBeenCalledWith({ tabId: 7, popup: "" });
+});
+
+test("hides the side panel on other sites, showing the popup instead", async () => {
+  for (const url of [
+    "https://example.com/",
+    "http://chatgpt.com/",
+    "chrome-extension://datafog/welcome.html",
+    undefined,
+  ]) {
+    vi.clearAllMocks();
+    tabUpdated(7, { status: "complete" }, { url });
+    await synced();
+
+    expect(setPanelOptions).toHaveBeenCalledWith({ tabId: 7, enabled: false });
+    expect(setPopup).toHaveBeenCalledWith({
+      tabId: 7,
+      popup: "unavailable.html",
+    });
+  }
+});
+
+test("hides the side panel on a chat site that checking is off for", async () => {
+  sendMessage.mockResolvedValueOnce({
+    ...DEFAULT_SETTINGS,
+    off: ["claude.ai"],
+  });
+
+  tabUpdated(7, { status: "loading" }, { url: "https://claude.ai/new" });
+  await synced();
+
+  expect(setPanelOptions).toHaveBeenCalledWith({ tabId: 7, enabled: false });
+});
+
+test("updates every tab's side panel when a site is turned off", async () => {
+  queryTabs.mockResolvedValueOnce([
+    { id: 7, url: "https://chatgpt.com/" },
+    { id: 8, url: "https://claude.ai/" },
+  ]);
+  sendMessage.mockResolvedValueOnce({
+    ...DEFAULT_SETTINGS,
+    off: ["chatgpt.com"],
+  });
+
+  storageChanged({ policyVersion: { newValue: "v2" } }, "local");
+  await synced(2);
+
+  expect(setPanelOptions).toHaveBeenCalledWith({ tabId: 7, enabled: false });
+  expect(setPanelOptions).toHaveBeenCalledWith({
+    tabId: 8,
+    path: "panel.html?tab=8",
+    enabled: true,
+  });
+});
+
+test("reads which sites are off once until settings change", async () => {
+  tabUpdated(7, { status: "loading" }, { url: "https://chatgpt.com/" });
+  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
+  await synced(2);
+
+  const reads = sendMessage.mock.calls.filter(
+    ([message]) => message.request?.type === "settings-get",
+  );
+  expect(reads).toHaveLength(1);
+});
+
+test("leaves the side panel alone for other storage changes", async () => {
+  storageChanged({ vault: { newValue: { recordId: "x" } } }, "local");
+  storageChanged({ policyVersion: { newValue: "v2" } }, "session");
+  await Promise.resolve();
+
+  expect(queryTabs).not.toHaveBeenCalled();
 });
