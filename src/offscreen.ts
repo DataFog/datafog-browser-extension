@@ -10,6 +10,7 @@ import { CnnSession } from "@datafog/wasm/cnn";
 
 import {
   checkFindings,
+  maskFindings,
   unresolvedSpans,
   ready,
   redact,
@@ -17,6 +18,7 @@ import {
   workspaceFindings,
 } from "./detect";
 import { DeviceKeys } from "./device";
+import { MaskOnly } from "./mask-only";
 import {
   toError,
   type OffscreenRequest,
@@ -112,6 +114,17 @@ const host = new VaultHost({
 
 // The badge and Redact skip values remembered as not sensitive, while unlocked
 const scanner = skipChoices(model.scan, () => host.notSensitive());
+
+// Masking for good while the vault can't be reached
+const maskOnly = new MaskOnly();
+/** Requests that still work, Mask only, while the vault can't be reached. */
+const WITHOUT_VAULT = new Set([
+  "scan",
+  "select",
+  "apply",
+  "redact",
+  "settings-get",
+]);
 
 /**
  * Answer one request forwarded by the service worker.
@@ -297,6 +310,109 @@ async function policy(
   }
 }
 
+/**
+ * The settings while the vault can't be reached: the last ones loaded, else
+ * the saved ones if they can still be read, else the defaults. Nothing is
+ * written.
+ *
+ * @param legacy Settings from before they moved to encrypted storage.
+ * @returns The settings to check with.
+ */
+async function settingsWithoutVault(
+  legacy?: Partial<Settings>,
+): Promise<Preferences> {
+  if (policyState.phase === "ready") return policyState.value;
+  try {
+    const saved = await devices.readPreferences();
+    if (isPreferences(saved)) {
+      policyState = { phase: "ready", value: saved };
+      return saved;
+    }
+  } catch {
+    // Unreadable without the vault; fall through to the defaults
+  }
+  return {
+    version: 1,
+    policyVersion: "defaults",
+    settings: normalizeSettings(legacy ?? {}),
+    markers: [],
+  };
+}
+
+/**
+ * Answer a request that doesn't need the vault, masking values for good since
+ * originals can't be saved.
+ *
+ * @param message The forwarded request.
+ * @returns The response.
+ */
+async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
+  const { request } = message;
+  const stored = await settingsWithoutVault(message.legacySettings);
+  const settings = forSite(normalizeSettings(stored.settings), message.host);
+  await selectModel(settings);
+  const version = await policyVersion(stored);
+  switch (request.type) {
+    case "scan":
+    case "select": {
+      const tabId = request.tabId ?? -1;
+      if (!settings.enabled) {
+        maskOnly.drop();
+        return {
+          seq: request.seq,
+          enabled: false,
+          counts: {},
+          unresolved: [],
+          findings: [],
+          policyVersion: version,
+          blockSends: blockingSends(settings),
+          maskOnly: true,
+        };
+      }
+      const checked = await checkFindings(request.text, settings, scanner);
+      const preview =
+        request.type === "select"
+          ? maskOnly.select(
+              request.text,
+              tabId,
+              request.previewId,
+              version,
+              request.keep,
+            )
+          : maskOnly.preview(
+              request.text,
+              (await maskFindings(request.text, settings, scanner)).findings,
+              tabId,
+              version,
+              request.keep,
+            );
+      return {
+        seq: request.seq,
+        enabled: true,
+        counts: checked.counts,
+        unresolved: unresolvedSpans(checked.unresolved),
+        ...preview,
+        policyVersion: version,
+        blockSends: blockingSends(settings),
+        maskOnly: true,
+      };
+    }
+    case "apply":
+      return maskOnly.apply(
+        request.text,
+        request.tabId,
+        request.previewId,
+        version,
+      );
+    case "redact":
+      return redact(request.text, settings, scanner, request.keep);
+    case "settings-get":
+      return { ...settings, policyVersion: version };
+    default:
+      throw Object.assign(new Error(), { code: "obsolete_request" });
+  }
+}
+
 function originals(stored: Preferences): ReviewItem[] {
   return stored.markers.flatMap((marker) => {
     const value = host.restore(marker).values[0];
@@ -334,8 +450,12 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
           reviewError: toError(error).error,
         },
       };
+    // No storage changes: nothing was read or migrated through the vault
+    if (WITHOUT_VAULT.has(request.type))
+      return { result: await handleWithoutVault(message) };
     throw error;
   }
+  maskOnly.drop();
   const stored = await policy(
     message.legacySettings,
     routing.preferences === 1,

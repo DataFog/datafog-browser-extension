@@ -310,6 +310,11 @@ export interface ScanResponse {
   /** Names and addresses weren't checked, because the model is down. */
   modelUnavailable?: boolean;
   blockSends: boolean;
+  /**
+   * The vault can't be reached, so values can only be masked for good:
+   * Reversible mask is unavailable.
+   */
+  maskOnly?: boolean;
 }
 
 export interface BlockSendsResponse {

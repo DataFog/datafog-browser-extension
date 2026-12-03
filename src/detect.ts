@@ -18,6 +18,7 @@ import { isolateFailures } from "./isolate";
 import type {
   KeepPlace,
   RedactResponse,
+  ReviewItem,
   UnresolvedSpan,
   ValueChoice,
 } from "./messages";
@@ -313,6 +314,44 @@ export async function redact(
     result =
       result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
   return { text: result, edits };
+}
+
+/**
+ * Find the values to mask for good, each with its mask, for a review that
+ * can't save originals.
+ *
+ * @param text The prompt.
+ * @param settings The current settings.
+ * @param scanner Finds the values.
+ * @returns Each value, in text order, and the values set aside.
+ */
+export async function maskFindings(
+  text: string,
+  settings: Settings,
+  scanner: Scanner,
+): Promise<{ findings: ReviewItem[]; unresolved: UnresolvedSpan[] }> {
+  const { transformations, unresolved } = await replaceable(
+    text,
+    settings,
+    scanner,
+  );
+  return {
+    findings: transformations
+      .map((item) => ({
+        start: item.sourceUtf16Range.start,
+        end: item.sourceUtf16Range.end,
+        original: text.slice(
+          item.sourceUtf16Range.start,
+          item.sourceUtf16Range.end,
+        ),
+        entityType: item.entityType,
+        marker: item.replacement,
+        action: "redact" as const,
+        kept: false,
+      }))
+      .toSorted((a, b) => a.start - b.start),
+    unresolved,
+  };
 }
 
 /**
