@@ -1,13 +1,23 @@
 /** File contents and review state live only in extension-owned documents. */
 import { extractPdf, type PdfPage } from "./pdf";
+import { LABELS } from "./settings";
 import type {
   PdfDraft,
   PdfFinding,
   PdfRequest,
   PdfPreviewChunk,
   PdfPreviewResponse,
+  UnresolvedSpan,
 } from "./messages";
-import { owned, pdfChunks, type PdfChunk } from "./pdf-review";
+import {
+  owned,
+  pdfChunks,
+  pdfPieces,
+  setAsideOverlaps,
+  splitChunk,
+  type PdfChunk,
+  type PdfRange,
+} from "./pdf-review";
 import {
   renderPdfView,
   type PdfViewerSnapshot,
@@ -29,15 +39,33 @@ const copy = document.querySelector<HTMLButtonElement>("#pdf-copy")!;
 const cancel = document.querySelector<HTMLButtonElement>("#pdf-cancel")!;
 const pageSelect = document.querySelector<HTMLSelectElement>("#pdf-page")!;
 const progress = document.querySelector<HTMLProgressElement>("#pdf-progress")!;
+const anyway = document.querySelector<HTMLButtonElement>("#pdf-insert-anyway")!;
 let generation = 0;
 let previewRevision = 0;
 let abort: AbortController | undefined;
 let draft: PdfDraft | undefined;
 let originWindow = 0;
 let fileName = "";
-let pages: { page: PdfPage; chunks: PdfChunk[] }[] = [];
-let finalChunks: (PdfPreviewChunk & { pageIndex: number; start: number })[] =
-  [];
+/**
+ * A page under review. Unchecked text and values set aside stay as written,
+ * so the panel flags them.
+ */
+interface PageEntry {
+  page: PdfPage;
+  chunks: PdfChunk[];
+  /** Ranges whose check failed. */
+  unchecked: PdfRange[];
+  /** Values the review couldn't take with the rest. */
+  setAside: UnresolvedSpan[];
+}
+let pages: PageEntry[] = [];
+/** A piece of the output; only checked pieces go to the vault's preview. */
+type FinalChunk = PdfPreviewChunk & {
+  pageIndex: number;
+  start: number;
+  checked: boolean;
+};
+let finalChunks: FinalChunk[] = [];
 let preview: PdfPreviewResponse | undefined;
 let committed = false;
 let working = false;
@@ -46,6 +74,10 @@ let finalizing = false;
 let mode: PdfViewMode = "original";
 let selectedId: string | undefined;
 let phase: "empty" | "reading" | "review" | "inserted" = "empty";
+/** Whether to hold Insert and Copy while text couldn't be checked. */
+let holdUnchecked = false;
+/** Set once the user chooses to insert unchecked text anyway. */
+let insertAnyway = false;
 
 async function ask<T>(request: PdfRequest): Promise<T> {
   const response = await chrome.runtime.sendMessage(request);
@@ -101,6 +133,9 @@ function clear(): void {
   finalizing = false;
   mode = "original";
   selectedId = undefined;
+  holdUnchecked = false;
+  insertAnyway = false;
+  el("pdf-hold").hidden = true;
   pickerState();
   setPhase("empty");
 }
@@ -122,7 +157,7 @@ function snapshot(): PdfViewerSnapshot {
     pages: pages.map((entry, pageIndex) => ({
       pageNumber: entry.page.pageNumber,
       text: entry.page.text,
-      warnings: entry.page.warnings,
+      warnings: [...entry.page.warnings, ...flags(entry)],
       findings: entry.chunks.flatMap((chunk) =>
         chunk.findings
           .filter((finding) => owned(chunk, finding))
@@ -156,6 +191,64 @@ function snapshot(): PdfViewerSnapshot {
     })),
   };
 }
+/**
+ * What a page says about text that couldn't be checked.
+ *
+ * @param entry The page.
+ * @returns A sentence for each kind of problem it has.
+ */
+function flags(entry: PageEntry): string[] {
+  const result: string[] = [];
+  if (entry.unchecked.length)
+    result.push("Part of this page couldn't be checked and stays as written.");
+  if (entry.setAside.length) {
+    const values = entry.setAside.map(({ start, end, entityType }) => {
+      const value = entry.page.text.slice(start, end);
+      const shown = value.length > 40 ? `${value.slice(0, 40)}…` : value;
+      return `${LABELS[entityType] ?? entityType} “${shown}”`;
+    });
+    result.push(
+      `Couldn't check ${values.join(", ")}, so ${values.length === 1 ? "it stays" : "they stay"} as written.`,
+    );
+  }
+  return result;
+}
+/**
+ * The pages with text that couldn't be checked.
+ *
+ * @returns How many there are.
+ */
+function flaggedPages(): number {
+  return pages.filter(
+    (entry) => entry.unchecked.length || entry.setAside.length,
+  ).length;
+}
+/**
+ * Whether Insert and Copy wait for the user to choose Insert anyway.
+ *
+ * @returns True while unchecked text would go in without that choice.
+ */
+function holding(): boolean {
+  return holdUnchecked && !insertAnyway && flaggedPages() > 0;
+}
+/**
+ * What the status line says once the preview is ready.
+ *
+ * @returns The status.
+ */
+function readyStatus(): string {
+  const notes: string[] = [];
+  if (pages.some((entry) => entry.page.warnings.length))
+    notes.push(
+      "Some pages are incomplete. Review their warnings before inserting.",
+    );
+  const flagged = flaggedPages();
+  if (flagged)
+    notes.push(
+      `${flagged === 1 ? "1 page has" : `${flagged} pages have`} text that couldn't be checked, which stays as written.`,
+    );
+  return notes.join(" ");
+}
 function render(): void {
   if (phase !== "review") return;
   const state = snapshot();
@@ -171,44 +264,63 @@ function render(): void {
   el("pdf-finding-count").hidden = false;
   el("pdf-page-warning").textContent =
     state.pages[state.pageIndex]?.warnings.join(" ") ?? "";
-  insert.disabled = working || previewPending || !preview;
+  el("pdf-hold").hidden = !holding();
+  anyway.disabled = working;
+  insert.disabled = working || previewPending || !preview || holding();
   copy.disabled = insert.disabled;
   pageSelect.disabled = working;
   cancel.disabled = finalizing;
 }
+/**
+ * A page's findings, placed in the page's text.
+ *
+ * @param entry The page.
+ * @returns Each finding its chunk owns, in order.
+ */
+function pageFindings(entry: PageEntry): PdfFinding[] {
+  return entry.chunks
+    .flatMap((chunk) =>
+      chunk.findings
+        .filter((f) => owned(chunk, f))
+        .map((f) => ({
+          ...f,
+          start: f.start + chunk.start,
+          end: f.end + chunk.start,
+        })),
+    )
+    .toSorted((a, b) => a.start - b.start);
+}
 /** Final chunks are disjoint, and no boundary cuts a reviewed occurrence. */
-function prepareChunks(): typeof finalChunks {
-  const result: typeof finalChunks = [];
+function prepareChunks(): FinalChunk[] {
+  const result: FinalChunk[] = [];
   for (const [pageIndex, entry] of pages.entries()) {
-    const findings = entry.chunks
-      .flatMap((chunk) =>
-        chunk.findings
-          .filter((f) => owned(chunk, f))
-          .map((f) => ({
-            ...f,
-            start: f.start + chunk.start,
-            end: f.end + chunk.start,
-          })),
-      )
-      .toSorted((a, b) => a.start - b.start);
+    const findings = pageFindings(entry);
     if (findings.some((f, i) => i > 0 && findings[i - 1].end > f.start))
       throw new Error("pdf_overlapping_findings");
-    for (let start = 0; start < entry.page.text.length;) {
-      let end = Math.min(entry.page.text.length, start + 8000);
-      const crossed = findings.find((f) => f.start < end && f.end > end);
-      if (crossed) end = crossed.start > start ? crossed.start : crossed.end;
+    const policyVersion =
+      entry.chunks.find((chunk) => chunk.policyVersion)?.policyVersion ?? "";
+    for (const { start, end, checked } of pdfPieces(
+      entry.page.text.length,
+      findings,
+      entry.unchecked,
+    ))
       result.push({
         id: `p${pageIndex}:${start}`,
         pageIndex,
         start,
+        checked,
         text: entry.page.text.slice(start, end),
-        policyVersion: entry.chunks[0].policyVersion,
-        findings: findings
-          .filter((f) => f.start >= start && f.end <= end)
-          .map((f) => ({ ...f, start: f.start - start, end: f.end - start })),
+        policyVersion,
+        findings: checked
+          ? findings
+              .filter((f) => f.start >= start && f.end <= end)
+              .map((f) => ({
+                ...f,
+                start: f.start - start,
+                end: f.end - start,
+              }))
+          : [],
       });
-      start = end;
-    }
   }
   return result;
 }
@@ -225,7 +337,7 @@ async function refreshPreview(): Promise<void> {
     const response = await ask<PdfPreviewResponse>({
       type: "pdf-preview",
       draft,
-      chunks,
+      chunks: chunks.filter((chunk) => chunk.checked),
     });
     if (mine !== generation || revision !== previewRevision) {
       void ask({
@@ -237,11 +349,7 @@ async function refreshPreview(): Promise<void> {
     finalChunks = chunks;
     preview = response;
     previewPending = false;
-    status(
-      pages.some((entry) => entry.page.warnings.length)
-        ? "Some pages are incomplete. Review their warnings before inserting."
-        : "",
-    );
+    status(readyStatus());
     render();
   } catch (error) {
     if (mine !== generation || revision !== previewRevision) return;
@@ -298,6 +406,100 @@ function command(action: PdfViewerCommand): void {
         }
       }
 }
+/** What a PDF scan finds in one chunk. */
+interface ChunkScan {
+  findings: PdfFinding[];
+  policyVersion: string;
+  unresolved?: UnresolvedSpan[];
+  blockSends: boolean;
+}
+/** The most extra checks one file gets for narrowing down failures. */
+const MAX_SPLITS = 64;
+/**
+ * Check one part of a page. A part whose check fails is split in two and
+ * each half checked again, down to a small size or until the file's extra
+ * checks run out, so only the text that fails stays unchecked. A failure
+ * stops the review instead when checking no text fails too, since then
+ * nothing in the part caused it.
+ *
+ * @param entry The page.
+ * @param chunk The part.
+ * @param target The chat draft the review is for.
+ * @param splits Extra checks left for this file.
+ * @param splits.left How many.
+ * @returns The parts that were checked, with what was found in them.
+ * @throws The part's error, when it isn't caused by the part.
+ */
+async function checkPart(
+  entry: PageEntry,
+  chunk: PdfChunk,
+  target: PdfDraft,
+  splits: { left: number },
+): Promise<PdfChunk[]> {
+  const mine = generation;
+  let response: ChunkScan;
+  try {
+    response = await ask<ChunkScan>({
+      type: "pdf-scan",
+      text: chunk.text,
+      draft: target,
+    });
+  } catch (error) {
+    try {
+      await ask<ChunkScan>({ type: "pdf-scan", text: "", draft: target });
+    } catch {
+      throw error;
+    }
+    if (mine !== generation) return [];
+    const halves =
+      splits.left >= 2 ? splitChunk(entry.page.text, chunk) : undefined;
+    if (!halves) {
+      entry.unchecked.push({ start: chunk.coreStart, end: chunk.coreEnd });
+      return [];
+    }
+    splits.left -= 2;
+    const checked: PdfChunk[] = [];
+    for (const half of halves)
+      checked.push(...(await checkPart(entry, half, target, splits)));
+    return checked;
+  }
+  chunk.findings = response.findings;
+  chunk.policyVersion = response.policyVersion;
+  holdUnchecked = response.blockSends;
+  entry.setAside.push(
+    ...(response.unresolved ?? [])
+      .map((span) => ({
+        ...span,
+        start: span.start + chunk.start,
+        end: span.end + chunk.start,
+      }))
+      .filter(({ start }) => start >= chunk.coreStart && start < chunk.coreEnd),
+  );
+  return [chunk];
+}
+/**
+ * Set aside findings that overlap one found by a neighboring chunk, keeping
+ * the earlier, so the page's findings never overlap.
+ *
+ * @param entry The page.
+ */
+function setAsideCrossChunk(entry: PageEntry): void {
+  const placed = entry.chunks.flatMap((chunk) =>
+    chunk.findings
+      .filter((finding) => owned(chunk, finding))
+      .map((finding) => ({
+        chunk,
+        finding,
+        start: chunk.start + finding.start,
+        end: chunk.start + finding.end,
+      })),
+  );
+  for (const { chunk, finding, start, end } of setAsideOverlaps(placed)
+    .setAside) {
+    chunk.findings = chunk.findings.filter((item) => item !== finding);
+    entry.setAside.push({ start, end, entityType: finding.entityType });
+  }
+}
 async function loadFile(file: File): Promise<void> {
   if (working) return;
   clear();
@@ -336,23 +538,27 @@ async function loadFile(file: File): Promise<void> {
     pages = extracted.pages.map((page) => ({
       page,
       chunks: pdfChunks(page.text),
+      unchecked: [],
+      setAside: [],
     }));
     if (!pages.some((entry) => entry.page.text.trim()))
       throw new Error("pdf_no_readable_text");
-    for (const entry of pages)
+    const splits = { left: MAX_SPLITS };
+    for (const entry of pages) {
+      const checked: PdfChunk[] = [];
       for (const chunk of entry.chunks) {
         if (mine !== generation) return;
         status(`Checking page ${entry.page.pageNumber}…`);
-        const response = await ask<{
-          findings: PdfFinding[];
-          policyVersion: string;
-        }>({ type: "pdf-scan", text: chunk.text, draft: target });
+        checked.push(...(await checkPart(entry, chunk, target, splits)));
         if (mine !== generation) return;
-        chunk.findings = response.findings;
-        chunk.policyVersion = response.policyVersion;
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
+      entry.chunks = checked;
+    }
     if (mine !== generation) return;
+    if (!pages.some((entry) => entry.chunks.length))
+      throw new Error("pdf_failed");
+    for (const entry of pages) setAsideCrossChunk(entry);
     for (const [index, entry] of pages.entries()) {
       const option = document.createElement("option");
       option.textContent = `Page ${entry.page.pageNumber} of ${pages.length}`;
@@ -385,6 +591,8 @@ function approvedText(response: PdfPreviewResponse): string {
       finalChunks
         .filter((chunk) => chunk.pageIndex === pageIndex)
         .map((chunk) => {
+          // Text that couldn't be checked goes in as written
+          if (!chunk.checked) return chunk.text;
           const result = response.chunks.find((item) => item.id === chunk.id);
           if (!result) throw new Error("pdf_preview_incomplete");
           return result.text;
@@ -397,7 +605,7 @@ async function finish(
   action: "insert" | "copy",
   fromViewer = false,
 ): Promise<void> {
-  if (working || previewPending || !preview || !draft) {
+  if (working || previewPending || !preview || !draft || holding()) {
     if (fromViewer) rejectPdfViewerCopy();
     return;
   }
@@ -502,6 +710,10 @@ el("pdf-as-sent").addEventListener("click", () =>
 );
 insert.addEventListener("click", () => void finish("insert"));
 copy.addEventListener("click", () => void finish("copy"));
+anyway.addEventListener("click", () => {
+  insertAnyway = true;
+  void finish("insert");
+});
 el("pdf-larger").addEventListener("click", () => {
   if (draft)
     void openPdfViewer(snapshot(), command, {

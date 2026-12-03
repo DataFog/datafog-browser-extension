@@ -19,6 +19,7 @@ import {
   transform,
   type WorkspaceFinding,
   type WorkspacePreview,
+  type WorkspaceReviewResult,
 } from "@datafog/wasm";
 
 import type {
@@ -371,19 +372,52 @@ export class VaultHost<V extends Vault = Vault> {
     this.deps.notify();
   }
 
-  /** Read-only review includes remembered originals without occupying Core's plan slot. */
-  async pdfReview(text: string, settings: Settings): Promise<PdfFinding[]> {
+  /**
+   * Read-only review that includes remembered originals without occupying
+   * Core's plan slot. Findings the review won't take with the rest, such as
+   * two that conflict, are set aside instead of failing the whole text.
+   *
+   * @param text The text.
+   * @param settings The current settings.
+   * @returns The reviewed findings, and where each finding set aside is.
+   */
+  async pdfReview(
+    text: string,
+    settings: Settings,
+  ): Promise<{ findings: PdfFinding[]; unresolved: UnresolvedSpan[] }> {
     const owner = this.owner;
     if (!owner || owner.closed) throw failure("vault_unavailable");
     const found = await this.deps.findings(text, settings);
     if (owner !== this.owner || owner.closed)
       throw failure("vault_unavailable");
-    const review = owner.review({
-      text,
-      scannerFindings: found,
-      userSelections: [],
-    });
-    if (review.conflicts.length) throw failure("pdf_conflicting_findings");
+    // Core selects nothing while any conflict remains, so treat one as failing
+    const review = async (items: WorkspaceFinding[]) => {
+      const result = owner.review({
+        text,
+        scannerFindings: items,
+        userSelections: [],
+      });
+      if (result.conflicts.length) throw failure("pdf_conflicting_findings");
+      return result;
+    };
+    const { result, failed } = await isolateFailures(found, review);
+    return {
+      findings: this.pdfFindings(text, result),
+      unresolved: failed.map((item) => spanIn(text, item)),
+    };
+  }
+
+  /**
+   * The findings a PDF review selected.
+   *
+   * @param text The reviewed text.
+   * @param review The review.
+   * @returns Each selected finding, placed in UTF-16 units.
+   */
+  private pdfFindings(
+    text: string,
+    review: WorkspaceReviewResult,
+  ): PdfFinding[] {
     return review.candidates
       .filter((item) => item.selected)
       .map((item) => ({
@@ -423,7 +457,8 @@ export class VaultHost<V extends Vault = Vault> {
     const redactions: RedactEdit[][] = [];
     let replaced = 0;
     for (const chunk of chunks) {
-      const authoritative = await this.pdfReview(chunk.text, settings);
+      const authoritative = (await this.pdfReview(chunk.text, settings))
+        .findings;
       if (
         !Array.isArray(chunk.findings) ||
         authoritative.length !== chunk.findings.length ||
