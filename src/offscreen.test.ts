@@ -1,7 +1,7 @@
 /** The offscreen boundary serializes encrypted state and fails closed. */
 import { beforeEach, expect, test, vi } from "vitest";
 import { checkFindings, redact } from "./detect";
-import type { OffscreenRequest, Request } from "./messages";
+import type { OffscreenRequest, PdfFinding, Request } from "./messages";
 import { DEFAULT_SETTINGS } from "./settings";
 
 const state = vi.hoisted(() => ({
@@ -265,6 +265,93 @@ test("without the vault, choices and Apply mask for good and save nothing", asyn
     }),
   });
   expect(state.apply).not.toHaveBeenCalled();
+  expect(state.write).not.toHaveBeenCalled();
+});
+
+/**
+ * A PDF scan's result.
+ *
+ * @param response The response.
+ * @returns Its result.
+ */
+function pdfScanOf(response: unknown): {
+  policyVersion: string;
+  findings: PdfFinding[];
+} {
+  const result =
+    typeof response === "object" && response !== null && "result" in response
+      ? response.result
+      : undefined;
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("policyVersion" in result) ||
+    typeof result.policyVersion !== "string" ||
+    !("findings" in result) ||
+    !Array.isArray(result.findings)
+  )
+    throw new Error("no scan");
+  return { policyVersion: result.policyVersion, findings: result.findings };
+}
+
+test("without the vault, a PDF review masks for good and saves nothing", async () => {
+  vaultDown();
+  const draft = {
+    tabId: 1,
+    url: "https://chatgpt.com/",
+    text: "",
+    revision: 1,
+    documentId: "doc",
+  };
+  const text = "mail a@b.co";
+  const scanned = await forward({ type: "pdf-scan", text, draft });
+  expect(scanned).toMatchObject({
+    result: {
+      maskOnly: true,
+      findings: [{ start: 5, end: 11, action: "redact" }],
+    },
+  });
+  const { policyVersion, findings } = pdfScanOf(scanned);
+  const chunk = { id: "c1", text, findings, policyVersion };
+
+  // Reversible mask can't be chosen without the vault
+  expect(
+    await forward({
+      type: "pdf-preview",
+      draft,
+      chunks: [{ ...chunk, findings: [{ ...findings[0], action: "replace" }] }],
+    }),
+  ).toEqual({ error: "pdf_review_expired" });
+
+  const previewed = await forward({
+    type: "pdf-preview",
+    draft,
+    chunks: [chunk],
+  });
+  expect(previewed).toMatchObject({
+    result: {
+      policyVersion,
+      chunks: [{ id: "c1", text: "mail [EMAIL]" }],
+    },
+  });
+  const applied = await forward({
+    type: "pdf-apply",
+    draft,
+    previewId: previewIdOf(previewed),
+    policyVersion,
+  });
+  expect(applied).toMatchObject({
+    result: { saved: false, chunks: [{ text: "mail [EMAIL]" }] },
+  });
+  // The same preview can't be inserted twice
+  expect(
+    await forward({
+      type: "pdf-apply",
+      draft,
+      previewId: previewIdOf(previewed),
+      policyVersion,
+    }),
+  ).toEqual({ error: "pdf_review_expired" });
   expect(state.write).not.toHaveBeenCalled();
 });
 

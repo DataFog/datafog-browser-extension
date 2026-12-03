@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
-import type { ReviewItem } from "./messages";
-import { MaskOnly } from "./mask-only";
+import type { PdfFinding, ReviewItem } from "./messages";
+import { MaskOnly, MaskOnlyPdf } from "./mask-only";
 
 const text = "a@b.co and c@d.co";
 const found: ReviewItem[] = [
@@ -77,4 +77,87 @@ test("refuses places that aren't values, and an Apply with every value left out"
 
 test("nothing found gives no preview to choose from", () => {
   expect(new MaskOnly().preview(text, [], 1, "v")).toEqual({ findings: [] });
+});
+
+const draft = {
+  tabId: 1,
+  url: "https://chatgpt.com/",
+  text: "",
+  revision: 1,
+  documentId: "doc",
+};
+
+/**
+ * A PDF part with the given choices for its two values.
+ *
+ * @param first The first value's action.
+ * @param second The second value's action.
+ * @returns The part.
+ */
+function part(
+  first: PdfFinding["action"],
+  second: PdfFinding["action"],
+): {
+  id: string;
+  text: string;
+  policyVersion: string;
+  findings: PdfFinding[];
+} {
+  return {
+    id: "c1",
+    text,
+    policyVersion: "v",
+    findings: found.map((item, index) => ({
+      start: item.start!,
+      end: item.end!,
+      original: item.original,
+      entityType: item.entityType,
+      action: index === 0 ? first : second,
+    })),
+  };
+}
+
+test("a PDF review masks every value not left out, once", () => {
+  const review = new MaskOnlyPdf();
+  const shown = review.preview([part("keep", "redact")], [found], draft, "v");
+  expect(shown.chunks).toEqual([
+    {
+      id: "c1",
+      text: "a@b.co and [EMAIL]",
+      edits: [{ start: 11, end: 17, replacement: "[EMAIL]" }],
+    },
+  ]);
+  expect(review.apply(shown.previewId, draft, "v")).toEqual({
+    ...shown,
+    saved: false,
+  });
+  expect(() => review.apply(shown.previewId, draft, "v")).toThrow(
+    expect.objectContaining({ code: "pdf_review_expired" }),
+  );
+});
+
+test("a PDF review can't reversibly mask, or use values that weren't found", () => {
+  const review = new MaskOnlyPdf();
+  expect(() =>
+    review.preview([part("replace", "redact")], [found], draft, "v"),
+  ).toThrow(expect.objectContaining({ code: "pdf_review_expired" }));
+  expect(() =>
+    review.preview([part("redact", "redact")], [found.slice(1)], draft, "v"),
+  ).toThrow(expect.objectContaining({ code: "pdf_review_expired" }));
+  expect(() =>
+    review.preview([part("redact", "redact")], [found], draft, "other"),
+  ).toThrow(expect.objectContaining({ code: "pdf_review_expired" }));
+});
+
+test("a PDF review's preview is only for its draft, and can be cancelled", () => {
+  const review = new MaskOnlyPdf();
+  const shown = review.preview([part("redact", "redact")], [found], draft, "v");
+  expect(() =>
+    review.apply(shown.previewId, { ...draft, revision: 2 }, "v"),
+  ).toThrow(expect.objectContaining({ code: "pdf_review_expired" }));
+  review.cancel("another");
+  review.cancel(shown.previewId);
+  expect(() => review.apply(shown.previewId, draft, "v")).toThrow(
+    expect.objectContaining({ code: "pdf_review_expired" }),
+  );
 });

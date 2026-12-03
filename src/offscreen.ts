@@ -18,7 +18,7 @@ import {
   workspaceFindings,
 } from "./detect";
 import { DeviceKeys } from "./device";
-import { MaskOnly } from "./mask-only";
+import { MaskOnly, MaskOnlyPdf, pdfChunksValid } from "./mask-only";
 import {
   toError,
   type OffscreenRequest,
@@ -117,6 +117,7 @@ const scanner = skipChoices(model.scan, () => host.notSensitive());
 
 // Masking for good while the vault can't be reached
 const maskOnly = new MaskOnly();
+const maskOnlyPdf = new MaskOnlyPdf();
 /** Requests that still work, Mask only, while the vault can't be reached. */
 const WITHOUT_VAULT = new Set([
   "scan",
@@ -124,6 +125,10 @@ const WITHOUT_VAULT = new Set([
   "apply",
   "redact",
   "settings-get",
+  "pdf-scan",
+  "pdf-preview",
+  "pdf-apply",
+  "pdf-preview-cancel",
 ]);
 
 /**
@@ -408,6 +413,47 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
       return redact(request.text, settings, scanner, request.keep);
     case "settings-get":
       return { ...settings, policyVersion: version };
+    case "pdf-scan": {
+      if (!settings.enabled)
+        throw Object.assign(new Error(), { code: "protection_disabled" });
+      if (request.text.length > 10000)
+        throw Object.assign(new Error(), { code: "pdf_chunk_too_large" });
+      const found = await maskFindings(request.text, settings, scanner);
+      return {
+        policyVersion: version,
+        findings: found.findings.map((item) => ({
+          start: item.start,
+          end: item.end,
+          original: item.original,
+          entityType: item.entityType,
+          action: "redact",
+        })),
+        unresolved: found.unresolved,
+        blockSends: blockingSends(settings),
+        modelUnavailable: model.unavailable,
+        maskOnly: true,
+      };
+    }
+    case "pdf-preview": {
+      if (!settings.enabled)
+        throw Object.assign(new Error(), { code: "protection_disabled" });
+      // Checked before any scan, so an oversized file isn't scanned
+      if (!pdfChunksValid(request.chunks, version))
+        throw Object.assign(new Error(), { code: "pdf_review_expired" });
+      const found = [];
+      for (const chunk of request.chunks)
+        found.push(
+          (await maskFindings(chunk.text, settings, scanner)).findings,
+        );
+      return maskOnlyPdf.preview(request.chunks, found, request.draft, version);
+    }
+    case "pdf-apply":
+      if (!settings.enabled || request.policyVersion !== version)
+        throw Object.assign(new Error(), { code: "pdf_review_expired" });
+      return maskOnlyPdf.apply(request.previewId, request.draft, version);
+    case "pdf-preview-cancel":
+      maskOnlyPdf.cancel(request.previewId);
+      return { cancelled: true };
     default:
       throw Object.assign(new Error(), { code: "obsolete_request" });
   }
@@ -456,6 +502,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
     throw error;
   }
   maskOnly.drop();
+  maskOnlyPdf.drop();
   const stored = await policy(
     message.legacySettings,
     routing.preferences === 1,
