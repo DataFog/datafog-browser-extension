@@ -414,3 +414,17 @@ test("connects as the active tab's panel when its address names none", async () 
   await start();
   expect(connect).toHaveBeenCalledWith({ name: "3" });
 });
+
+test("a lookup while the vault can't be reached says originals are unavailable right now", async () => {
+  await start((request) =>
+    request.type === "restore"
+      ? { error: "vault_key_missing" }
+      : { ...READY, originals: [] },
+  );
+  fill("lookup-marker", "[[EMAIL_ABC123]]");
+  await submit("lookup");
+  await settle();
+  expect($("lookup-result").textContent).toBe(
+    "Originals are unavailable right now. Try again.",
+  );
+});

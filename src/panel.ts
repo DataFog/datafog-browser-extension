@@ -456,7 +456,7 @@ element("lookup").addEventListener("submit", (event) => {
     if (version !== renderVersion) return;
     element("lookup-result").textContent =
       "error" in response
-        ? "Couldn't read your vault. Try again."
+        ? "Originals are unavailable right now. Try again."
         : response.restored
           ? response.text
           : "No original saved for this placeholder.";
