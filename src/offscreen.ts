@@ -402,7 +402,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
         throw Object.assign(new Error(), { code: "pdf_chunk_too_large" });
       result = {
         policyVersion: await policyVersion(stored),
-        findings: await host.pdfReview(request.text, settings),
+        ...(await host.pdfReview(request.text, settings)),
       };
       break;
     }

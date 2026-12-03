@@ -1169,7 +1169,7 @@ test("PDF read-only review preserves an interactive paste reservation", async ()
   await host.create("correct horse", null, true);
   const paste = await host.preview(TEXT, DEFAULT_SETTINGS, 7, 1, "policy");
   const pdf = await host.pdfReview("🙂 zoe@example.org", DEFAULT_SETTINGS);
-  expect(pdf).toMatchObject([
+  expect(pdf.findings).toMatchObject([
     { start: 3, end: 18, original: "zoe@example.org", action: "replace" },
   ]);
   const saved = await host.replace(
@@ -1186,7 +1186,7 @@ test("PDF review includes remembered originals when fresh detection is disabled"
   await host.create("correct horse", null, true);
   const first = await host.preview(TEXT, DEFAULT_SETTINGS, 7, 1, "policy");
   await host.replace(TEXT, 7, DEFAULT_SETTINGS, first.previewId, "policy");
-  const review = await host.pdfReview(TEXT, {
+  const { findings: review } = await host.pdfReview(TEXT, {
     ...DEFAULT_SETTINGS,
     entities: [],
   });
@@ -1213,15 +1213,17 @@ async function pdfChunksForTest() {
       id: String(index),
       text,
       policyVersion: "policy",
-      findings: (await host.pdfReview(text, DEFAULT_SETTINGS)).map((item) => ({
-        ...item,
-        action:
-          item.original === "al@example.org"
-            ? ("redact" as const)
-            : item.original === "zoe@example.org"
-              ? ("keep" as const)
-              : ("replace" as const),
-      })),
+      findings: (await host.pdfReview(text, DEFAULT_SETTINGS)).findings.map(
+        (item) => ({
+          ...item,
+          action:
+            item.original === "al@example.org"
+              ? ("redact" as const)
+              : item.original === "zoe@example.org"
+                ? ("keep" as const)
+                : ("replace" as const),
+        }),
+      ),
     })),
   );
 }
@@ -1427,4 +1429,76 @@ test("forgets what was set aside when the review is cancelled", async () => {
   host.cancel();
 
   expect(host.unresolvedIn(TEXT)).toEqual([]);
+});
+
+/**
+ * Make Core report a conflict whenever a PDF review includes any of these
+ * values, selecting nothing, as it does for overlapping findings.
+ *
+ * @param conflicting The values.
+ */
+function conflictOnReviewOf(conflicting: string[]): void {
+  const original = owner.review;
+  owner.review = (input) => {
+    const result = original(input);
+    const index = input.scannerFindings.findIndex((finding) =>
+      conflicting.includes(finding.matchedText),
+    );
+    if (index < 0) return result;
+    const range = input.scannerFindings[index].range;
+    return {
+      ...result,
+      candidates: result.candidates.map((item) => ({
+        ...item,
+        selected: false,
+      })),
+      conflicts: [
+        {
+          kind: "type_conflict",
+          findingIndex: index,
+          byteRange: range,
+          codepointRange: range,
+          utf16Range: range,
+        },
+      ],
+    };
+  };
+}
+
+test("a PDF review sets aside a value that conflicts, and reviews the rest", async () => {
+  await host.create("correct horse", null, true);
+  conflictOnReviewOf(["al@example.org"]);
+
+  const { findings, unresolved } = await host.pdfReview(TEXT, DEFAULT_SETTINGS);
+
+  expect(findings.map((item) => item.original)).toEqual(["jane@example.com"]);
+  const at = TEXT.indexOf("al@example.org");
+  expect(unresolved).toEqual([
+    { start: at, end: at + "al@example.org".length, entityType: "EMAIL" },
+  ]);
+});
+
+test("a PDF review with no conflicts sets nothing aside", async () => {
+  await host.create("correct horse", null, true);
+
+  const { findings, unresolved } = await host.pdfReview(TEXT, DEFAULT_SETTINGS);
+
+  expect(findings).toHaveLength(2);
+  expect(unresolved).toEqual([]);
+});
+
+test("a PDF preview accepts findings once conflicting ones are set aside", async () => {
+  await host.create("correct horse", null, true);
+  conflictOnReviewOf(["al@example.org"]);
+  const { findings } = await host.pdfReview(TEXT, DEFAULT_SETTINGS);
+
+  const preview = await host.pdfPreview(
+    [{ id: "0", text: TEXT, policyVersion: "policy", findings }],
+    PDF_DRAFT,
+    DEFAULT_SETTINGS,
+    "policy",
+  );
+
+  expect(preview.chunks[0].text).toContain("al@example.org");
+  expect(preview.chunks[0].text).not.toContain("jane@example.com");
 });
