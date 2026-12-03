@@ -1,6 +1,7 @@
 /* BroadcastChannel is origin-scoped and does not take a targetOrigin argument. */
 /* eslint-disable unicorn/require-post-message-target-origin */
 import {
+  renderAllControls,
   renderPdfView,
   findingControls,
   findingDisplay,
@@ -61,6 +62,7 @@ function render(): void {
   el("original").setAttribute("aria-pressed", String(state.mode !== "as-sent"));
   el("as-sent").setAttribute("aria-pressed", String(state.mode === "as-sent"));
   renderPdfView(el("document-text"), state, command);
+  renderAllControls(el("all-controls"), state.pages, state.working, command);
   const list = el("finding-list");
   list.replaceChildren();
   el("finding-count").textContent =

@@ -79,6 +79,11 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
         "action" in value &&
         ["keep", "redact", "replace"].includes(String(value.action))
       );
+    case "all":
+      return (
+        "action" in value &&
+        ["keep", "redact", "replace", "include"].includes(String(value.action))
+      );
     default:
       return false;
   }

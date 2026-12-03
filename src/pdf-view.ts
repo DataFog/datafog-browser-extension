@@ -25,8 +25,11 @@ export interface PdfViewerSnapshot {
   mode?: PdfViewMode;
   selectedId?: string;
 }
+/** An action for every value at once: include brings back left-out ones. */
+export type PdfAllAction = PdfViewAction | "include";
 export type PdfViewerCommand =
   | { type: "action"; id: string; action: PdfViewAction }
+  | { type: "all"; action: PdfAllAction }
   | { type: "page"; pageIndex: number }
   | { type: "mode"; mode: PdfViewMode }
   | { type: "select"; id: string }
@@ -144,4 +147,73 @@ export function renderPdfView(
     cursor = finding.end;
   }
   container.append(document.createTextNode(page.text.slice(cursor)));
+}
+
+/**
+ * Show controls that change every value in the document at once, keeping
+ * keyboard focus on the same control across renders. They show only for two
+ * or more values.
+ *
+ * @param container Where the controls go.
+ * @param pages Every page, so the controls cover the whole document.
+ * @param working Whether a change is in progress.
+ * @param onCommand What to do with a choice.
+ */
+export function renderAllControls(
+  container: HTMLElement,
+  pages: readonly PdfViewPage[],
+  working: boolean,
+  onCommand: (command: PdfViewerCommand) => void,
+): void {
+  const focused = container.querySelector<HTMLElement>(":focus")?.dataset.all;
+  const findings = pages.flatMap((page) => page.findings);
+  container.replaceChildren();
+  container.hidden = findings.length < 2;
+  if (container.hidden) return;
+  const included = findings.filter((finding) => finding.action !== "keep");
+  const every = included.length === findings.length;
+  const check = document.createElement("button");
+  check.type = "button";
+  check.className = "pdf-all-check";
+  check.dataset.all = "include";
+  check.setAttribute("role", "checkbox");
+  check.setAttribute("aria-label", "Protect every value on all pages");
+  check.setAttribute(
+    "aria-checked",
+    every ? "true" : included.length === 0 ? "false" : "mixed",
+  );
+  check.textContent = every ? "✓" : included.length === 0 ? "○" : "–";
+  check.disabled = working;
+  check.addEventListener("click", () =>
+    onCommand({ type: "all", action: every ? "keep" : "include" }),
+  );
+  const label = document.createElement("span");
+  label.className = "pdf-all-label";
+  label.textContent = "All pages";
+  const modes = document.createElement("div");
+  modes.className = "pdf-all-modes";
+  modes.setAttribute("role", "group");
+  modes.setAttribute("aria-label", "Action for every value on all pages");
+  for (const [action, text] of [
+    ["redact", "Mask"],
+    ["replace", "Reversible mask"],
+  ] as const) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.all = action;
+    button.textContent = text;
+    button.setAttribute(
+      "aria-pressed",
+      String(
+        included.length > 0 &&
+          included.every((finding) => finding.action === action),
+      ),
+    );
+    button.disabled = working || included.length === 0;
+    button.addEventListener("click", () => onCommand({ type: "all", action }));
+    modes.append(button);
+  }
+  container.append(check, label, modes);
+  if (focused)
+    container.querySelector<HTMLElement>(`[data-all="${focused}"]`)?.focus();
 }

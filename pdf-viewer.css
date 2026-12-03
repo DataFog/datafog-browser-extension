@@ -311,3 +311,40 @@ footer {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+.pdf-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+.pdf-all[hidden] {
+  display: none;
+}
+.pdf-all-check {
+  border: 0;
+  background: none;
+  color: #a83226;
+  font-size: 18px;
+  padding: 3px 7px;
+}
+.pdf-all-label {
+  font-size: 12px;
+  color: #59636a;
+}
+.pdf-all-modes {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+}
+.pdf-all-modes button {
+  font-size: 12px;
+  padding: 6px 9px;
+  border: 1px solid #d2d8d7;
+  background: #f4f6f5;
+  white-space: nowrap;
+}
+.pdf-all-modes button[aria-pressed="true"] {
+  background: #fff;
+  border-color: #a7b2b1;
+  font-weight: 600;
+}

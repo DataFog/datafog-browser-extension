@@ -322,3 +322,49 @@ test("a page that can't be checked is flagged, held when sends are held, and goe
   await expect(editor).not.toContainText("first@example.org");
   await expect(chat.locator("#sent-count")).toHaveText("0");
 });
+
+test("All pages controls change every value in the PDF from the sidebar or the larger view", async ({
+  extension,
+  chat,
+}, testInfo) => {
+  const panel = await extension.panel();
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(
+      pagedPdf([["first@example.org"], ["second@example.org"]], "two.pdf"),
+    );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled({ timeout: 30000 });
+  await expect(panel.locator("#pdf-all")).toBeVisible();
+  const popupReady = panel.context().waitForEvent("page");
+  await panel.locator("#pdf-larger").click();
+  const popup = await popupReady;
+  await expect(popup.locator("#all-controls")).toBeVisible();
+  // Leaving every value out from the larger view reaches the sidebar
+  await popup.locator('#all-controls [data-all="include"]').click();
+  await expect(panel.locator('#pdf-all [data-all="include"]')).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await expect(
+    popup.locator('#all-controls [data-all="redact"]'),
+  ).toBeDisabled();
+  await popup.locator('#all-controls [data-all="include"]').click();
+  await expect(
+    popup.locator('#all-controls [data-all="replace"]'),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(popup.locator("#insert")).toBeEnabled();
+  await popup.screenshot({ path: testInfo.outputPath("larger-view-all.png") });
+  await popup.locator("#back").click();
+  await panel.locator('#pdf-all [data-all="redact"]').click();
+  await expect(panel.locator('#pdf-all [data-all="redact"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  await panel.screenshot({ path: testInfo.outputPath("sidebar-all.png") });
+  await panel.locator("#pdf-insert").click();
+  const composer = chat.locator("#prompt-textarea");
+  await expect(composer).toContainText("[EMAIL]");
+  await expect(composer).not.toContainText("first@example.org");
+  await expect(composer).not.toContainText("second@example.org");
+});

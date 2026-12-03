@@ -419,3 +419,54 @@ test("with sends held, a file with nothing unchecked inserts as usual", async ()
 
   expect(get("pdf-hold").hidden).toBe(true);
 });
+
+/**
+ * One of the controls for every value on all pages.
+ *
+ * @param action The control's action.
+ * @returns The control.
+ */
+function allControl(action: string): HTMLButtonElement {
+  return document.querySelector<HTMLButtonElement>(
+    `#pdf-all [data-all="${action}"]`,
+  )!;
+}
+/** Wait until a refreshed preview can be inserted. */
+async function settled(): Promise<void> {
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector<HTMLButtonElement>("#pdf-insert")!.disabled,
+    ).toBe(false),
+  );
+}
+test("controls for all pages change every value at once", async () => {
+  extraction.mockResolvedValue({
+    pages: [
+      { pageNumber: 1, text: `Hello ${original}.`, blocks: [], warnings: [] },
+      { pageNumber: 2, text: `Bye ${original}.`, blocks: [], warnings: [] },
+    ],
+    warnings: [],
+  });
+  await load();
+  expect(get("pdf-all").hidden).toBe(false);
+  expect(allControl("include").getAttribute("aria-checked")).toBe("true");
+  allControl("include").click();
+  await settled();
+  expect(allControl("include").getAttribute("aria-checked")).toBe("false");
+  expect(allControl("redact").disabled).toBe(true);
+  allControl("include").click();
+  await settled();
+  expect(allControl("replace").getAttribute("aria-pressed")).toBe("true");
+  allControl("redact").click();
+  await settled();
+  expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  const inserted = JSON.stringify(
+    requests().find((request) => request.type === "pdf-insert"),
+  );
+  expect(inserted.match(/\[EMAIL\]/g)).toHaveLength(2);
+  expect(inserted).not.toContain(original);
+});

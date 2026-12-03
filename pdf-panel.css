@@ -289,3 +289,43 @@ body {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+.pdf-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pdf-all[hidden] {
+  display: none;
+}
+.pdf-all-check {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font-size: 16px;
+}
+.pdf-all-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pdf-all-modes {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: auto;
+}
+.pdf-all-modes button {
+  min-height: 26px;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pdf-all-modes button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--muted);
+  font-weight: 600;
+}
