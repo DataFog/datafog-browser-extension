@@ -7,6 +7,7 @@
  */
 
 import { Badge } from "./badge";
+import { MODEL_DOWN } from "./notices";
 import {
   type BlockSendsResponse,
   type ErrorResponse,
@@ -322,6 +323,8 @@ async function scanNow(force = false): Promise<void> {
   const setAside = response.unresolved ?? [];
   const found = Object.keys(response.counts).length > 0 || setAside.length > 0;
   scanState = { kind: "checked", text, found };
+  // What isn't working is said up front, whatever was found
+  const notices = response.modelUnavailable ? [MODEL_DOWN] : [];
   if (!response.enabled) badge.show({ kind: "off" });
   else
     badge.show(
@@ -330,9 +333,9 @@ async function scanNow(force = false): Promise<void> {
             kind: "found",
             counts: response.counts,
             unresolved: setAside.length,
-            partial: response.modelUnavailable,
+            notices,
           }
-        : { kind: "clean", partial: response.modelUnavailable },
+        : { kind: "clean", notices },
     );
   badge.setUnresolved(
     response.enabled

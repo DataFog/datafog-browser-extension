@@ -14,6 +14,7 @@ import { LABELS } from "./settings";
 import { siteFor, type BadgeShape, type Site } from "./site";
 import { followTheme } from "./theme";
 import { HOST_TOKENS } from "./tokens";
+import type { Notice } from "./notices";
 
 const HELP_EMAIL = "help@datafog.ai";
 
@@ -28,8 +29,8 @@ export type BadgeState =
   | { kind: "checking" }
   | {
       kind: "clean";
-      /** Names and addresses weren't checked. */
-      partial?: boolean;
+      /** Parts of datafog that aren't working right now. */
+      notices?: readonly Notice[];
     }
   | {
       kind: "failed";
@@ -43,13 +44,9 @@ export type BadgeState =
       counts: Record<string, number>;
       /** How many values couldn't be checked with the rest. */
       unresolved?: number;
-      /** Names and addresses weren't checked. */
-      partial?: boolean;
+      /** Parts of datafog that aren't working right now. */
+      notices?: readonly Notice[];
     };
-
-/** What the badge says while the model is down. */
-export const PARTIAL_NOTE =
-  "Names and addresses couldn't be checked right now. Everything else was.";
 
 /** The badge's gap from the chat box, in pixels. */
 const GAP = 8;
@@ -106,6 +103,14 @@ const STYLE = `
     background: #EEF0EF; color: #1E7B34; box-shadow: 0 0 0 2px #1A2226;
   }
   .dot .ok svg { width: 70%; height: 70%; stroke-width: 3; }
+  /* Something isn't working: a warning pip in place of the check */
+  .dot .warn {
+    position: absolute; right: -3px; top: -3px; display: grid;
+    place-items: center; width: calc(var(--inner) * 0.4);
+    height: calc(var(--inner) * 0.4); border-radius: 50%;
+    background: #FF7A1A; color: #1A2226; box-shadow: 0 0 0 2px var(--df-surface);
+  }
+  .dot .warn svg { width: 66%; height: 66%; stroke-width: 2.5; }
   /* First check: the mark, then dots if it takes a moment */
   .dot.checking { position: relative; }
   .dot.checking .dots {
@@ -216,6 +221,14 @@ const STYLE = `
     margin: 0 0 8px; color: var(--df-accent-text); font-size: 12px; font-weight: 600;
   }
   .files svg { flex: none; margin-top: 1px; }
+  .notices:empty { display: none; }
+  .notice {
+    display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px;
+    padding: 8px 10px; border-left: 3px solid var(--df-accent);
+    border-radius: 6px; background: var(--df-token-bg); font-size: 12px;
+  }
+  .notice svg { flex: none; margin-top: 2px; color: var(--df-accent-text); }
+  .notice strong { display: block; color: var(--df-accent-text); }
   .report { margin: 8px 0 0; color: var(--df-muted); font-size: 12px; }
   .report a { color: inherit; }
   .actions {
@@ -326,6 +339,8 @@ export class Badge {
   private readonly paused: HTMLParagraphElement;
   private readonly note: HTMLParagraphElement;
   private readonly report: HTMLParagraphElement;
+  /** What isn't working right now, as last shown. */
+  private notices: readonly Notice[] = [];
   private readonly buttons: Record<Action, HTMLButtonElement>;
   private readonly actions: HTMLDivElement;
   private history: { undo: boolean; redo: boolean } = {
@@ -393,6 +408,7 @@ export class Badge {
             </div>
             <button class="act icon close" type="button" title="Close">${iconLabel("remove", "Close")}</button>
           </div>
+          <div class="notices" role="status"></div>
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
           <ul class="counts"></ul>
@@ -602,8 +618,8 @@ export class Badge {
       this.dot.replaceChildren(count);
       if (total > this.total) this.bump();
       this.total = total;
-      this.dot.title = state.partial
-        ? `${total} found · names and addresses not checked`
+      this.dot.title = state.notices?.length
+        ? `${total} found · ${state.notices.map((notice) => notice.title).join(" · ")}`
         : `${total} found · click to review`;
       this.title.textContent = `${items(total)} found`;
       this.listCounts(state.counts);
@@ -644,8 +660,8 @@ export class Badge {
         this.dot.title =
           state.kind !== "clean"
             ? "datafog"
-            : state.partial
-              ? "Checked · names and addresses not checked"
+            : state.notices?.length
+              ? `Nothing found · ${state.notices.map((notice) => notice.title).join(" · ")}`
               : "Checked · nothing found";
       this.title.textContent =
         state.kind === "clean" ? "Nothing found" : "Waiting for text";
@@ -667,11 +683,15 @@ export class Badge {
         : action;
     } else {
       // The lock icon in the header says this; no repeated footer copy
-      this.note.textContent =
-        (state.kind === "found" || state.kind === "clean") && state.partial
-          ? PARTIAL_NOTE
-          : "";
+      this.note.textContent = "";
     }
+    this.showNotices(
+      state.kind === "found" || state.kind === "clean"
+        ? (state.notices ?? [])
+        : state.kind === "checking"
+          ? this.notices
+          : [],
+    );
     // Reloading fixes an update, so there's nothing to report
     this.report.hidden =
       state.kind !== "failed" || state.code === "extension_reloaded";
@@ -683,6 +703,40 @@ export class Badge {
     this.wrap.querySelector<HTMLElement>(".tooltip")!.textContent =
       this.dot.title;
     this.place();
+  }
+
+  /**
+   * Show what isn't working right now at the top of the popup, and mark the
+   * circle. A newly broken part opens the popup, so it isn't missed.
+   *
+   * @param notices What isn't working; none when everything is.
+   */
+  private showNotices(notices: readonly Notice[]): void {
+    const fresh = notices.some(
+      (notice) => !this.notices.some((shown) => shown.title === notice.title),
+    );
+    this.notices = notices;
+    this.panel.querySelector(".notices")!.replaceChildren(
+      ...notices.map(({ title, body }) => {
+        const row = document.createElement("p");
+        row.className = "notice";
+        row.innerHTML = icon("warning", 14);
+        const text = document.createElement("span");
+        const heading = document.createElement("strong");
+        heading.textContent = title;
+        text.append(heading, body);
+        row.append(text);
+        return row;
+      }),
+    );
+    if (notices.length) {
+      const pip = document.createElement("span");
+      pip.className = "warn";
+      pip.innerHTML = icon("warning", 10);
+      this.dot.querySelector(".ok")?.remove();
+      this.dot.append(pip);
+    }
+    if (fresh) this.openPopup();
   }
 
   /**
