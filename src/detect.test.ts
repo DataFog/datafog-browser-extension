@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 
 import {
+  checkFindings,
   countFindings as countWith,
   ready,
   redact as redactWith,
@@ -361,4 +362,74 @@ test("redact preserves only the selected occurrence with UTF16 ranges", async ()
   expect(result.text).toBe("🙂 jane@example.com and [EMAIL]");
   expect(result.edits).toHaveLength(1);
   expect(await countFindings(text, settings)).toEqual({ EMAIL: 2 });
+});
+
+/**
+ * A text's length in UTF-8 bytes, as Core counts.
+ *
+ * @param part The text.
+ * @returns Its byte length.
+ */
+const bytes = (part: string) => new TextEncoder().encode(part).length;
+
+/**
+ * A finding for a piece of a text, as a scanner reports it.
+ *
+ * @param text The text.
+ * @param value The piece found, which must be in the text.
+ * @param entityType Its type.
+ * @returns The finding.
+ */
+function findingOf(text: string, value: string, entityType: string) {
+  const start = text.indexOf(value);
+  return {
+    entityType,
+    matchedText: value,
+    byteRange: {
+      start: bytes(text.slice(0, start)),
+      end: bytes(text.slice(0, start)) + bytes(value),
+    },
+    codepointRange: { start, end: start + value.length },
+    utf16Range: { start, end: start + value.length },
+    detectorName: "test",
+  };
+}
+
+describe("values that can't be checked with the rest", () => {
+  const text = "Write to jane@example.com at 88 Elm St Boston MA 02118 today";
+  // Two findings that partly overlap: Core won't transform them together
+  const clashing: Scanner = async () => [
+    findingOf(text, "jane@example.com", "EMAIL"),
+    findingOf(text, "88 Elm St Boston MA", "ADDRESS"),
+    findingOf(text, "MA 02118", "ZIP_CODE"),
+  ];
+  const chosen = { ...settings, entities: ["EMAIL", "ADDRESS", "ZIP_CODE"] };
+
+  test("are set aside, and the rest still counted", async () => {
+    const zip = text.indexOf("MA 02118");
+    expect(await checkFindings(text, chosen, clashing)).toEqual({
+      counts: { EMAIL: 1, ADDRESS: 1 },
+      unresolved: [{ start: zip, end: zip + 8, entityType: "ZIP_CODE" }],
+    });
+  });
+
+  test("are left as typed while the rest are masked", async () => {
+    expect((await redactWith(text, chosen, clashing)).text).toBe(
+      "Write to [EMAIL] at [ADDRESS] 02118 today",
+    );
+  });
+
+  test("never reach the reversible mask review", async () => {
+    const types = (await findingsWith(text, chosen, clashing)).map(
+      (item) => item.entityType,
+    );
+    expect(types.toSorted()).toEqual(["ADDRESS", "EMAIL"]);
+  });
+
+  test("leave nothing unresolved when every value can be checked", async () => {
+    expect(await checkFindings(prompt, settings, scanRules)).toEqual({
+      counts: { EMAIL: 1, CREDIT_CARD: 1 },
+      unresolved: [],
+    });
+  });
 });

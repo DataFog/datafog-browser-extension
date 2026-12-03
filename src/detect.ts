@@ -14,7 +14,13 @@ import {
   type WorkspaceFinding,
 } from "@datafog/wasm";
 
-import type { RedactResponse, ValueChoice, KeepPlace } from "./messages";
+import { isolateFailures } from "./isolate";
+import type {
+  KeepPlace,
+  RedactResponse,
+  UnresolvedSpan,
+  ValueChoice,
+} from "./messages";
 import { MODEL_ENTITIES, type Settings } from "./settings";
 
 /**
@@ -180,19 +186,51 @@ function looksForAnything(settings: Settings): boolean {
  * @param text The prompt.
  * @param settings The current settings.
  * @param scanner Finds the values.
- * @returns One transformation per value; empty when nothing is checked.
+ * @returns One transformation per value, and the values set aside because
+ *   Core couldn't transform them with the rest; empty when nothing is checked.
  */
 async function replaceable(
   text: string,
   settings: Settings,
   scanner: Scanner,
-): Promise<Transformation[]> {
-  if (!text.trim() || !looksForAnything(settings)) return [];
+): Promise<Checked> {
+  if (!text.trim() || !looksForAnything(settings))
+    return { transformations: [], unresolved: [] };
   const found = outsidePlaceholders(
     text,
     await scanner(text, settings.entities, settings.denylist),
   );
-  return transform(text, found, redactConfig(settings)).transformations;
+  const config = redactConfig(settings);
+  // A finding Core can't transform alongside the rest is set aside, rather
+  // than fail the whole prompt. Longer findings go first, so of two that
+  // clash, the one covering more text is kept.
+  const { result, failed } = await isolateFailures(
+    found.toSorted(
+      (a, b) =>
+        b.utf16Range.end -
+          b.utf16Range.start -
+          (a.utf16Range.end - a.utf16Range.start) ||
+        a.utf16Range.start - b.utf16Range.start,
+    ),
+    async (items) => transform(text, items, config).transformations,
+  );
+  return { transformations: result, unresolved: failed.map(spanOf) };
+}
+
+/** What a prompt holds: the values to change, and the ones that couldn't be. */
+interface Checked {
+  transformations: Transformation[];
+  unresolved: UnresolvedSpan[];
+}
+
+/**
+ * Where a finding is in its prompt.
+ *
+ * @param finding The finding.
+ * @returns Its place and type.
+ */
+function spanOf({ utf16Range, entityType }: Finding): UnresolvedSpan {
+  return { start: utf16Range.start, end: utf16Range.end, entityType };
 }
 
 /**
@@ -211,11 +249,35 @@ export async function countFindings(
   settings: Settings,
   scanner: Scanner,
 ): Promise<Record<string, number>> {
+  return (await checkFindings(text, settings, scanner)).counts;
+}
+
+/**
+ * Count what a prompt contains, by type, and list the values that couldn't
+ * be checked alongside the rest.
+ *
+ * @param text The prompt.
+ * @param settings The current settings.
+ * @param scanner Finds the values.
+ * @returns Entity type to count, and the values set aside.
+ */
+export async function checkFindings(
+  text: string,
+  settings: Settings,
+  scanner: Scanner,
+): Promise<{
+  counts: Record<string, number>;
+  unresolved: UnresolvedSpan[];
+}> {
+  const { transformations, unresolved } = await replaceable(
+    text,
+    settings,
+    scanner,
+  );
   const counts: Record<string, number> = {};
-  for (const item of await replaceable(text, settings, scanner)) {
+  for (const item of transformations)
     counts[item.entityType] = (counts[item.entityType] ?? 0) + 1;
-  }
-  return counts;
+  return { counts, unresolved };
 }
 
 /**
@@ -232,7 +294,7 @@ export async function redact(
   scanner: Scanner,
   keep: KeepPlace[] = [],
 ): Promise<RedactResponse> {
-  const edits = (await replaceable(text, settings, scanner))
+  const edits = (await replaceable(text, settings, scanner)).transformations
     .filter(
       (item) =>
         !keep.some(
@@ -266,7 +328,7 @@ export async function workspaceFindings(
   settings: Settings,
   scanner: Scanner,
 ): Promise<WorkspaceFinding[]> {
-  const items = await replaceable(text, settings, scanner);
+  const items = (await replaceable(text, settings, scanner)).transformations;
   return items.map((item) => ({
     entityType: item.entityType,
     matchedText: text.slice(
@@ -278,4 +340,22 @@ export async function workspaceFindings(
     detectorName: item.detectorName,
     detectorVersion: item.detectorVersion,
   }));
+}
+
+/**
+ * One list of values set aside, in text order, each once.
+ *
+ * @param spans Values set aside, possibly more than once.
+ * @returns Each place once, first to last.
+ */
+export function unresolvedSpans(spans: UnresolvedSpan[]): UnresolvedSpan[] {
+  const seen = new Set<string>();
+  return spans
+    .filter(({ start, end }) => {
+      const key = `${start}:${end}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .toSorted((a, b) => a.start - b.start || a.end - b.end);
 }

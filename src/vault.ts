@@ -37,10 +37,12 @@ import type {
   RedactResponse,
   ReviewItem,
   ReviewSource,
+  UnresolvedSpan,
   ValueChoice,
   VaultRouting,
   VaultStatus,
 } from "./messages";
+import { isolateFailures } from "./isolate";
 import { sameChecks, type Settings } from "./settings";
 import { identityOf, type Devices } from "./device";
 
@@ -204,6 +206,27 @@ function failure(code: string): Error {
 }
 
 /**
+ * Where a review finding is in its text, as the chat box counts.
+ *
+ * @param text The text.
+ * @param finding The finding, placed in UTF-8 bytes as Core counts.
+ * @returns Its place in UTF-16 units, and its type.
+ */
+export function spanIn(
+  text: string,
+  finding: WorkspaceFinding,
+): UnresolvedSpan {
+  const bytes = new TextEncoder().encode(text);
+  const at = (offset: number) =>
+    new TextDecoder().decode(bytes.subarray(0, offset)).length;
+  return {
+    start: at(finding.range.start),
+    end: at(finding.range.end),
+    entityType: finding.entityType,
+  };
+}
+
+/**
  * The code of a thrown error.
  *
  * @param error What was thrown.
@@ -289,6 +312,8 @@ export class VaultHost<V extends Vault = Vault> {
   /** Counts review preparations, so a cancelled or replaced one is dropped. */
   private turn = 0;
   private error: string | null = null;
+  /** Values the last review set aside, for the text it reviewed. */
+  private unresolved: { text: string; spans: UnresolvedSpan[] } | null = null;
   private commitState: CommitState = { phase: "idle" };
   private deletionState: DeletionState = { phase: "idle" };
   private automatic = false;
@@ -575,6 +600,16 @@ export class VaultHost<V extends Vault = Vault> {
         redactions,
       );
     return { findings, previewId };
+  }
+
+  /**
+   * The values the last review of a text set aside.
+   *
+   * @param text The text.
+   * @returns Where each one is; none if the review was of other text.
+   */
+  unresolvedIn(text: string): UnresolvedSpan[] {
+    return this.unresolved?.text === text ? [...this.unresolved.spans] : [];
   }
 
   /** Refresh an exact reservation for chosen occurrences, never by value. */
@@ -1310,6 +1345,7 @@ export class VaultHost<V extends Vault = Vault> {
   /** Drop the review, and any Pseudonymize waiting for an unlock. */
   cancel(): void {
     this.turn++;
+    this.unresolved = null;
     this.drop();
     this.waiting = null;
     this.error = null;
@@ -1323,6 +1359,39 @@ export class VaultHost<V extends Vault = Vault> {
     this.pdfReservation = null;
     this.review?.plan.discard();
     this.review = null;
+  }
+
+  /**
+   * Prepare a review, setting aside only the findings Core won't review
+   * with the rest, whatever the reason, instead of failing the whole text.
+   *
+   * @param owner The workspace.
+   * @param text The text.
+   * @param found What the scan found.
+   * @returns The review's plan, and where each finding set aside is.
+   */
+  private async prepareSettingAside(
+    owner: Owner,
+    text: string,
+    found: WorkspaceFinding[],
+  ): Promise<{ plan: WorkspaceVaultPlan; unresolved: UnresolvedSpan[] }> {
+    const prepare = (items: WorkspaceFinding[]) =>
+      owner.prepareReview(
+        [{ text, scannerFindings: items, userSelections: [] }],
+        this.deps.randomId(),
+      );
+    try {
+      return { plan: prepare(found), unresolved: [] };
+    } catch {
+      // Core holds one plan at a time, so each trial is let go at once
+      const { accepted, failed } = await isolateFailures(found, async (items) =>
+        prepare(items).discard(),
+      );
+      return {
+        plan: prepare(accepted),
+        unresolved: failed.map((item) => spanIn(text, item)),
+      };
+    }
   }
 
   /** Prepare the waiting Pseudonymize, if there is one. */
@@ -1341,16 +1410,16 @@ export class VaultHost<V extends Vault = Vault> {
         this.waiting = waiting;
         return;
       }
-      const plan = owner.prepareReview(
-        [
-          {
-            text: waiting.text,
-            scannerFindings: found,
-            userSelections: [],
-          },
-        ],
-        this.deps.randomId(),
+      const { plan, unresolved } = await this.prepareSettingAside(
+        owner,
+        waiting.text,
+        found,
       );
+      if (turn !== this.turn) {
+        plan.discard();
+        return;
+      }
+      this.unresolved = { text: waiting.text, spans: unresolved };
       const preview = plan.preview();
       if (preview.transformations.length === 0) {
         plan.discard();

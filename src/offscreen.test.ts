@@ -1,6 +1,6 @@
 /** The offscreen boundary serializes encrypted state and fails closed. */
 import { beforeEach, expect, test, vi } from "vitest";
-import { countFindings, redact } from "./detect";
+import { checkFindings, redact } from "./detect";
 import type { OffscreenRequest, Request } from "./messages";
 import { DEFAULT_SETTINGS } from "./settings";
 
@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
     redacted: 1,
   })),
   select: vi.fn(async () => ({ findings: [], previewId: "selected" })),
+  unresolvedIn: vi.fn((_text: string): unknown[] => []),
   forget: vi.fn(async () => {}),
   preview: vi.fn(async () => ({
     findings: [
@@ -31,7 +32,8 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("./detect", () => ({
   ready: vi.fn(async () => {}),
-  countFindings: vi.fn(async () => ({ EMAIL: 1 })),
+  checkFindings: vi.fn(async () => ({ counts: { EMAIL: 1 }, unresolved: [] })),
+  unresolvedSpans: vi.fn((spans: unknown[]) => spans),
   redact: vi.fn(async () => ({ text: "[EMAIL]", edits: [] })),
   workspaceFindings: vi.fn(async () => []),
   skipChoices: vi.fn((scanner: unknown) => scanner),
@@ -61,6 +63,7 @@ vi.mock("./vault", () => ({
     preview = state.preview;
     select = state.select;
     forget = state.forget;
+    unresolvedIn = state.unresolvedIn;
     status() {
       return { state: "locked", notSensitive: [] };
     }
@@ -146,7 +149,7 @@ test("keeps legacy global off semantics after encrypted migration", async () => 
   ).toMatchObject({
     result: { enabled: false, counts: {}, blockSends: false },
   });
-  expect(countFindings).not.toHaveBeenCalled();
+  expect(checkFindings).not.toHaveBeenCalled();
 });
 test("missing existing key refuses checking without resetting the store", async () => {
   state.access.mockRejectedValueOnce(
@@ -157,7 +160,7 @@ test("missing existing key refuses checking without resetting the store", async 
   });
   expect(state.create).not.toHaveBeenCalled();
   expect(state.write).not.toHaveBeenCalled();
-  expect(countFindings).not.toHaveBeenCalled();
+  expect(checkFindings).not.toHaveBeenCalled();
 });
 test("migration write failure retains legacy source and prevents scanning", async () => {
   state.write.mockRejectedValueOnce(
@@ -166,7 +169,7 @@ test("migration write failure retains legacy source and prevents scanning", asyn
   expect(await forward({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
     error: "preferences_verification_failed",
   });
-  expect(countFindings).not.toHaveBeenCalled();
+  expect(checkFindings).not.toHaveBeenCalled();
   expect(
     await forward({ type: "scan", seq: 2, text: "a@b.co" }),
   ).toHaveProperty("storage.migrated", true);
@@ -259,14 +262,14 @@ test("an ambiguously saved policy revokes its old cache until durable readback r
       settings: { ...DEFAULT_SETTINGS, blockSends: true },
     }),
   ).toEqual({ error: "preferences_verification_failed" });
-  vi.mocked(countFindings).mockClear();
+  vi.mocked(checkFindings).mockClear();
   state.read.mockRejectedValueOnce(
     Object.assign(new Error(), { code: "preferences_unavailable" }),
   );
   expect(await forward({ type: "scan", seq: 2, text: "a@b.co" })).toEqual({
     error: "preferences_unavailable",
   });
-  expect(countFindings).not.toHaveBeenCalled();
+  expect(checkFindings).not.toHaveBeenCalled();
   const reconciled = await forward({ type: "scan", seq: 3, text: "a@b.co" });
   expect(reconciled).toMatchObject({
     result: {
@@ -405,4 +408,27 @@ test("all-redact apply forwards reserved identity without persisting a mapping i
     result: { applied: true, saved: false, redacted: 1, replaced: 0 },
   });
   expect(state.write).not.toHaveBeenCalled();
+});
+test("reports values set aside by detection and by the review, alongside the rest", async () => {
+  vi.mocked(checkFindings).mockResolvedValueOnce({
+    counts: { EMAIL: 1 },
+    unresolved: [{ start: 20, end: 25, entityType: "ZIP_CODE" }],
+  });
+  state.unresolvedIn.mockReturnValueOnce([
+    { start: 2, end: 6, entityType: "PERSON" },
+  ]);
+
+  expect(await forward({ type: "scan", seq: 4, text: "a@b.co" })).toMatchObject(
+    {
+      result: {
+        counts: { EMAIL: 1 },
+        unresolved: [
+          { start: 20, end: 25, entityType: "ZIP_CODE" },
+          { start: 2, end: 6, entityType: "PERSON" },
+        ],
+        findings: [{ original: "a@b.co" }],
+      },
+    },
+  );
+  expect(state.unresolvedIn).toHaveBeenCalledWith("a@b.co");
 });
