@@ -1,5 +1,6 @@
 /** File contents and review state live only in extension-owned documents. */
 import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
+import { MODEL_DOWN } from "./notices";
 import { LABELS } from "./settings";
 import type {
   PdfDraft,
@@ -78,6 +79,8 @@ let selectedId: string | undefined;
 let phase: "empty" | "reading" | "review" | "inserted" = "empty";
 /** Whether to hold Insert and Copy while text couldn't be checked. */
 let holdUnchecked = false;
+/** Whether any part of the file was checked without names and addresses. */
+let modelDown = false;
 /** Set once the user chooses to insert unchecked text anyway. */
 let insertAnyway = false;
 
@@ -137,7 +140,9 @@ function clear(): void {
   selectedId = undefined;
   holdUnchecked = false;
   insertAnyway = false;
+  modelDown = false;
   el("pdf-hold").hidden = true;
+  el("pdf-model-down").hidden = true;
   pickerState();
   setPhase("empty");
 }
@@ -268,6 +273,7 @@ function render(): void {
   el("pdf-page-warning").textContent =
     state.pages[state.pageIndex]?.warnings.join(" ") ?? "";
   el("pdf-hold").hidden = !holding();
+  el("pdf-model-down").hidden = !modelDown;
   anyway.disabled = working;
   insert.disabled = working || previewPending || !preview || holding();
   copy.disabled = insert.disabled;
@@ -444,6 +450,8 @@ interface ChunkScan {
   policyVersion: string;
   unresolved?: UnresolvedSpan[];
   blockSends: boolean;
+  /** Names and addresses weren't checked in this part. */
+  modelUnavailable?: boolean;
 }
 /** The most extra checks one file gets for narrowing down failures. */
 const MAX_SPLITS = 64;
@@ -498,6 +506,7 @@ async function checkPart(
   chunk.findings = response.findings;
   chunk.policyVersion = response.policyVersion;
   holdUnchecked = response.blockSends;
+  modelDown ||= response.modelUnavailable === true;
   entry.setAside.push(
     ...(response.unresolved ?? [])
       .map((span) => ({
@@ -709,6 +718,12 @@ picker.addEventListener("change", () => {
 });
 // The limit comes from the same number the reader checks, so they agree
 el("pdf-size-limit").textContent = `Up to ${MAX_PDF_MB} MB`;
+{
+  // The same words as the badge, so the two never disagree
+  const heading = document.createElement("strong");
+  heading.textContent = MODEL_DOWN.title;
+  el("pdf-model-down").replaceChildren(heading, MODEL_DOWN.body);
+}
 el("pdf-drop").addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();

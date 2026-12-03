@@ -404,6 +404,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
         policyVersion: await policyVersion(stored),
         ...(await host.pdfReview(request.text, settings)),
         blockSends: blockingSends(settings),
+        modelUnavailable: model.unavailable,
       };
       break;
     }

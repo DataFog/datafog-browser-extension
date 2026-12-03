@@ -74,6 +74,7 @@ vi.mock("./vault", () => ({
     select = state.select;
     forget = state.forget;
     unresolvedIn = state.unresolvedIn;
+    pdfReview = vi.fn(async () => ({ findings: [], unresolved: [] }));
     status() {
       return { state: "locked", notSensitive: [] };
     }
@@ -456,5 +457,26 @@ test("says when names and addresses weren't checked because the model is down", 
   }
   expect(
     await forward({ type: "scan", seq: 6, text: "Ann on Elm St" }),
+  ).toMatchObject({ result: { modelUnavailable: false } });
+});
+
+test("says when a PDF part was checked without the model", async () => {
+  const draft = {
+    tabId: 1,
+    url: "https://chatgpt.com/",
+    text: "",
+    revision: 1,
+    documentId: "doc",
+  };
+  state.modelDown = true;
+  try {
+    expect(
+      await forward({ type: "pdf-scan", text: "Ann on Elm St", draft }),
+    ).toMatchObject({ result: { modelUnavailable: true } });
+  } finally {
+    state.modelDown = false;
+  }
+  expect(
+    await forward({ type: "pdf-scan", text: "Ann on Elm St", draft }),
   ).toMatchObject({ result: { modelUnavailable: false } });
 });

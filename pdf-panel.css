@@ -334,3 +334,16 @@ body {
   border-color: var(--muted);
   font-weight: 600;
 }
+#pdf-model-down:not([hidden]) {
+  display: block;
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--token-bg);
+  font-size: 12px;
+}
+#pdf-model-down strong {
+  display: block;
+  color: var(--accent-text);
+}
