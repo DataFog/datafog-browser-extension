@@ -9,13 +9,17 @@ on:
       - main
   merge_group:
   workflow_dispatch:
+  # macOS runs after merges and nightly, not in the merge queue
+  schedule:
+    - cron: "17 6 * * *"
 
 permissions:
   contents: read
 
-# A newer push to the same branch supersedes the run in progress
+# A newer run of the same kind on the same branch supersedes the one in
+# progress, so a nightly run never cancels a run after a merge
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -60,9 +64,8 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # Browser tests are skipped when only documentation changed, and on pushes
-  # to main, which get exactly the code the merge queue already tested. Manual
-  # runs always run them.
+  # Browser tests are skipped when only documentation changed. Pushes to main,
+  # nightly runs, and manual runs always run them.
   changes:
     name: Detect code changes
     runs-on: ubuntu-latest
@@ -81,10 +84,6 @@ jobs:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if [[ -z "$BASE" ]]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -103,10 +102,12 @@ jobs:
       ${{ matrix.target.browser }}, ${{ matrix.shard }}/2)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
-    # Pull requests get quick feedback from Linux. The merge queue and manual
-    # runs cover every OS. Edge comes installed on Windows runners. It doesn't
-    # block merges until it has passed reliably. Each target splits its tests
-    # across two runners.
+    # Pull requests get quick feedback from Linux. The merge queue adds
+    # Windows. macOS runners can wait a long time for capacity, so macOS runs
+    # after each merge to main and nightly, where a failure shows on main
+    # without holding the queue. Manual runs cover every OS. Edge comes
+    # installed on Windows runners. It doesn't block merges until it has
+    # passed reliably. Each target splits its tests across two runners.
     strategy:
       fail-fast: false
       matrix:
@@ -114,6 +115,12 @@ jobs:
         target: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"ubuntu-latest","browser":"chrome"}]'
+          || github.event_name == 'merge_group'
+          && '[{"os":"ubuntu-latest","browser":"chrome"},
+          {"os":"windows-latest","browser":"chrome"},
+          {"os":"windows-latest","browser":"msedge"}]'
+          || (github.event_name == 'push' || github.event_name == 'schedule')
+          && '[{"os":"macos-latest","browser":"chrome"}]'
           || '[{"os":"ubuntu-latest","browser":"chrome"},
           {"os":"macos-latest","browser":"chrome"},
           {"os":"windows-latest","browser":"chrome"},
