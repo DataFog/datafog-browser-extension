@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, loseDeviceKeys, test } from "./fixtures";
 
 const emails = ["first@example.org", "second@example.org", "third@example.org"];
 
@@ -394,4 +394,45 @@ test("says up front when names and addresses weren't checked in a PDF", async ({
   );
   await expect(panel.locator("#pdf-insert")).toBeEnabled();
   await panel.screenshot({ path: testInfo.outputPath("pdf-model-down.png") });
+});
+
+test("without the vault, PDF review warns up front and inserts only masked values", async ({
+  extension,
+  chat,
+}, testInfo) => {
+  // A check opens the vault, so there are keys to lose
+  await chat.locator("#prompt-textarea").fill("first@example.org");
+  const badge = extension.badge(chat);
+  await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
+  await loseDeviceKeys(extension.worker);
+  await extension.restart();
+  const restarted = await extension.newChat();
+  const panel = await extension.panel(undefined, restarted);
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(
+      pagedPdf([["first@example.org"], ["second@example.org"]], "two.pdf"),
+    );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled({ timeout: 30000 });
+  await expect(panel.locator("#pdf-vault-down")).toContainText(
+    "The vault can't be opened right now",
+  );
+  const reversible = panel.locator('#pdf-all [data-all="replace"]');
+  await expect(reversible).toBeDisabled();
+  await expect(reversible).toHaveAttribute(
+    "title",
+    "Unavailable because the vault can't be opened right now",
+  );
+  await expect(panel.locator('#pdf-all [data-all="redact"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await panel.screenshot({ path: testInfo.outputPath("pdf-vault-down.png") });
+  await panel.locator("#pdf-insert").click();
+  await expect(panel.locator("#pdf-status")).toHaveText(
+    "Inserted with every included value masked.",
+  );
+  const composer = restarted.locator("#prompt-textarea");
+  await expect(composer).toContainText("[EMAIL]");
+  await expect(composer).not.toContainText("@example.org");
 });

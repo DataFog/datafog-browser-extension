@@ -1,4 +1,4 @@
-import { redactAll } from "./fixtures";
+import { loseDeviceKeys, redactAll } from "./fixtures";
 import { test, expect } from "./fixtures";
 
 const EMAIL = "jane@example.com";
@@ -170,11 +170,11 @@ test("deletion cancellation preserves originals and confirmation removes them", 
   );
 });
 
-test("missing automatic key preserves existing storage and reports checking unavailable", async ({
+test("missing automatic key preserves existing storage and still masks for good", async ({
   extension,
   chat,
   badge,
-}) => {
+}, testInfo) => {
   await chat.locator("#prompt-textarea").fill(EMAIL);
   await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
   await badge.click(".dot");
@@ -185,38 +185,51 @@ test("missing automatic key preserves existing storage and reports checking unav
   const route = await extension.worker.evaluate(
     async () => (await chrome.storage.local.get("vault")).vault,
   );
-  await extension.worker.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("datafog-device");
-      request.addEventListener("success", () => resolve(request.result));
-      request.addEventListener("error", () => reject(request.error));
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("devices", "readwrite");
-      const request = tx.objectStore("devices").openCursor();
-      request.addEventListener("success", () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        cursor.update({ ...cursor.value, key: null });
-        cursor.continue();
-      });
-      tx.addEventListener("complete", () => resolve());
-      tx.addEventListener("error", () => reject(tx.error));
-    });
-    db.close();
-  });
+  await loseDeviceKeys(extension.worker);
   await extension.restart();
   const restarted = await extension.newChat();
+  const restartedBadge = extension.badge(restarted);
   await restarted.locator("#prompt-textarea").fill(EMAIL);
   await expect
-    .poll(async () => (await extension.badge(restarted).state(".dot")).title)
-    .toMatch(/failed|unavailable|couldn't|unable/i);
+    .poll(async () => (await restartedBadge.state(".dot")).text)
+    .toBe("1");
+  // The popup opens on its own to say the vault can't be opened
+  await expect
+    .poll(async () => (await restartedBadge.state(".notices")).text)
+    .toContain("The vault can't be opened right now");
+  expect((await restartedBadge.state(".panel")).visible).toBe(true);
+  expect((await restartedBadge.state(".dot .warn")).visible).toBe(true);
+  expect((await restartedBadge.state(".dot")).title).toBe(
+    "1 found · The vault can't be opened right now",
+  );
+  // Let the popup finish sliding in
+  await restarted.waitForTimeout(180);
+  await restarted.screenshot({
+    path: testInfo.outputPath("vault-down.png"),
+  });
+  const reversible = await restartedBadge.state(
+    '.preview .mode[data-mode="replace"]',
+  );
+  expect(reversible.disabled).toBe(true);
+  expect(reversible.title).toBe(
+    "Unavailable because the vault can't be opened right now",
+  );
   await expect(restarted.locator("#prompt-textarea")).toHaveText(EMAIL);
+  await restartedBadge.click(".pseudonymize");
+  await expect(restarted.locator("#prompt-textarea")).toContainText("[EMAIL]");
+  await expect(restarted.locator("#prompt-textarea")).not.toContainText("@");
   expect(
     await extension.worker.evaluate(
       async () => (await chrome.storage.local.get("vault")).vault,
     ),
   ).toEqual(route);
+  const panel = await extension.panel(undefined, restarted);
+  await panel.locator('[data-view="data"]').click();
+  await expect(panel.locator("#vault-error")).toContainText(
+    "The vault is unavailable right now. Everything in it stays as it was.",
+  );
+  await expect(panel.locator("#retry-access")).toBeVisible();
+  await panel.screenshot({ path: testInfo.outputPath("vault-down-panel.png") });
 });
 
 test("another tab expiring a preview preserves the first draft until its refreshed preview is accepted", async ({

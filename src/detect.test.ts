@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import {
   checkFindings,
   countFindings as countWith,
+  maskFindings,
   ready,
   redact as redactWith,
   scanConfig,
@@ -215,6 +216,28 @@ describe("skipChoices", () => {
       EMAIL: 1,
       CREDIT_CARD: 1,
     });
+  });
+});
+
+describe("maskFindings", () => {
+  test("lists each value with the mask Redact would use, in text order", async () => {
+    const { findings, unresolved } = await maskFindings(
+      prompt,
+      settings,
+      scanRules,
+    );
+    expect(unresolved).toEqual([]);
+    expect(
+      findings.map(({ start, end, original, marker, action }) => [
+        prompt.slice(start, end),
+        original,
+        marker,
+        action,
+      ]),
+    ).toEqual([
+      ["jane@example.com", "jane@example.com", "[EMAIL]", "redact"],
+      ["4111 1111 1111 1111", "4111 1111 1111 1111", "[CREDIT_CARD]", "redact"],
+    ]);
   });
 });
 

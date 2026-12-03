@@ -14,7 +14,7 @@ import { LABELS } from "./settings";
 import { siteFor, type BadgeShape, type Site } from "./site";
 import { followTheme } from "./theme";
 import { HOST_TOKENS } from "./tokens";
-import type { Notice } from "./notices";
+import { VAULT_DOWN_REASON, type Notice } from "./notices";
 
 const HELP_EMAIL = "help@datafog.ai";
 
@@ -326,6 +326,23 @@ function items(count: number): string {
   return `${count} item${count === 1 ? "" : "s"}`;
 }
 
+/**
+ * Say on a Reversible mask button why it's off while the vault can't be
+ * opened, as a tooltip and to screen readers.
+ *
+ * @param button The button.
+ * @param vaultDown Whether it's off because the vault can't be opened.
+ */
+function explainVaultDown(button: HTMLButtonElement, vaultDown: boolean): void {
+  if (vaultDown) {
+    button.title = VAULT_DOWN_REASON;
+    button.setAttribute("aria-description", VAULT_DOWN_REASON);
+  } else {
+    button.removeAttribute("title");
+    button.removeAttribute("aria-description");
+  }
+}
+
 export type CircleSurface = "circle" | "tooltip" | "popup";
 
 export class Badge {
@@ -363,6 +380,8 @@ export class Badge {
   private readonly toast: HTMLDivElement;
   private readonly previewList: HTMLUListElement;
   private readonly progress: HTMLParagraphElement;
+  /** Whether only Mask works, since originals can't be saved right now. */
+  private maskOnlyMode = false;
   private choiceFocus = -1;
   private modeFocus: "replace" | "redact" | null = null;
   private readonly mode:
@@ -832,6 +851,18 @@ export class Badge {
     this.place();
   }
 
+  /**
+   * Say whether only Mask works right now, and turn Reversible mask off if
+   * so. The popup's notices say why.
+   *
+   * @param on Whether originals can't be saved right now.
+   */
+  setMaskOnly(on: boolean): void {
+    this.maskOnlyMode = on;
+    this.syncLists();
+    this.showActions();
+  }
+
   /** Values are confined to the extension-owned popup and inserted as text. */
   preview(
     findings: readonly {
@@ -903,7 +934,8 @@ export class Badge {
               "aria-pressed",
               String((action ?? "replace") === mode),
             );
-            button.disabled = Boolean(kept);
+            button.disabled =
+              Boolean(kept) || (this.maskOnlyMode && mode === "replace");
             button.addEventListener("click", () => {
               this.choiceFocus = index;
               this.modeFocus = mode;
@@ -1063,6 +1095,10 @@ export class Badge {
         ? "Send as is"
         : "Apply & send"
       : "Apply";
+    for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
+      '.mode[data-mode="replace"]',
+    ))
+      explainVaultDown(control, this.maskOnlyMode);
     for (const control of this.previewList.querySelectorAll<HTMLButtonElement>(
       ".choose, .mode",
     ))
@@ -1070,14 +1106,17 @@ export class Badge {
         this.busy ||
         rechecking ||
         (control.classList.contains("mode") &&
-          control.closest("li")?.dataset.kept === "true");
+          (control.closest("li")?.dataset.kept === "true" ||
+            (this.maskOnlyMode && control.dataset.mode === "replace")));
     for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
       ".choose-all, .mode-all",
     ))
       control.disabled =
         this.busy ||
         rechecking ||
-        (control.classList.contains("mode-all") && chosen === 0);
+        (control.classList.contains("mode-all") &&
+          (chosen === 0 ||
+            (this.maskOnlyMode && control.dataset.mode === "replace")));
     this.actions.hidden = false;
     this.buttons.pseudonymize.disabled =
       this.busy || rechecking || (skipped > 0 && chosen === 0 && !intercepted);
