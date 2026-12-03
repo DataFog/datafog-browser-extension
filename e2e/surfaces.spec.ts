@@ -517,9 +517,16 @@ test("circle hover explains status, click opens actions, Escape and outside clic
   expect((await badge.state(".tooltip")).text).toContain("found");
   await badge.click(".dot");
   expect((await badge.state(".panel")).visible).toBe(true);
-  expect((await badge.state('.mode[data-mode="redact"]')).visible).toBe(true);
+  expect(
+    (await badge.state('.preview .mode[data-mode="redact"]')).visible,
+  ).toBe(true);
   await badge.click(".mode-help");
   expect((await badge.state(".mode-tooltip")).visible).toBe(true);
+  // The tooltip opens under the info button, which sits on the right here
+  const help = (await badge.state(".mode-help")).rect;
+  const tip = (await badge.state(".mode-tooltip")).rect;
+  expect(tip.x).toBeLessThanOrEqual(help.x);
+  expect(tip.x + tip.width).toBeGreaterThanOrEqual(help.x + help.width);
   expect((await badge.state(".mode-tooltip")).text).toContain(
     "Mask hides details for good, without saving originals.",
   );
@@ -639,26 +646,28 @@ for (const colorScheme of ["light", "dark"] as const) {
           middle((await badge.state(selector)).rect),
       );
     await expect.poll(() => gap(".to")).toBeLessThanOrEqual(2);
-    await expect.poll(() => gap(".modes")).toBeLessThanOrEqual(2);
+    await expect.poll(() => gap(".preview .modes")).toBeLessThanOrEqual(2);
     const original = await badge.state(".original");
     expect(original.title).toBe(email);
     expect(original.textOverflow).toBe("ellipsis");
     expect(original.scrollWidth).toBeGreaterThan(original.clientWidth);
     const surface = (await badge.state(".panel")).backgroundColor;
-    const replaceMode = await badge.state('.mode[data-mode="replace"]');
+    const replaceMode = await badge.state(
+      '.preview .mode[data-mode="replace"]',
+    );
     expect(replaceMode.pressed).toBe("true");
     expect(
       contrast(replaceMode.color, replaceMode.backgroundColor, surface),
     ).toBeGreaterThanOrEqual(4.5);
-    await badge.click('.mode[data-mode="redact"]');
+    await badge.click('.preview .mode[data-mode="redact"]');
     await expect
       .poll(async () => (await badge.state(".pseudonymize")).disabled)
       .toBe(false);
-    const redactMode = await badge.state('.mode[data-mode="redact"]');
+    const redactMode = await badge.state('.preview .mode[data-mode="redact"]');
     expect(redactMode.pressed).toBe("true");
-    expect((await badge.state('.mode[data-mode="replace"]')).pressed).toBe(
-      "false",
-    );
+    expect(
+      (await badge.state('.preview .mode[data-mode="replace"]')).pressed,
+    ).toBe("false");
     expect(
       contrast(redactMode.color, redactMode.backgroundColor, surface),
     ).toBeGreaterThanOrEqual(4.5);
@@ -695,7 +704,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await chat.setViewportSize({ width: 390, height: 760 });
     await chat.waitForTimeout(180);
     const panel = (await badge.state(".panel")).rect;
-    for (const selector of [".original", ".to", ".modes"]) {
+    for (const selector of [".original", ".to", ".preview .modes"]) {
       const item = (await badge.state(selector)).rect;
       expect(item.x).toBeGreaterThanOrEqual(panel.x);
       expect(item.x + item.width).toBeLessThanOrEqual(panel.x + panel.width);

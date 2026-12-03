@@ -142,6 +142,8 @@ const badge = new Badge({
   send: sendAnyway,
   choose: (index) => void chooseFinding(index),
   mode: (index, mode) => void chooseFinding(index, mode),
+  chooseAll: (include) => void chooseAll(include),
+  modeAll: (mode) => void modeAll(mode),
   retry: () => void refreshPolicy(),
 });
 
@@ -743,6 +745,31 @@ async function chooseFinding(
       ]
     : redacted;
   await select(next, nextRedacted);
+}
+
+/** Where each value in the preview sits in the draft. */
+function previewPlaces(): KeepPlace[] {
+  return findings.flatMap(({ start, end }) =>
+    start === undefined || end === undefined ? [] : [{ start, end }],
+  );
+}
+
+/**
+ * Include every value, or leave them all out.
+ *
+ * @param include Whether to include them.
+ */
+async function chooseAll(include: boolean): Promise<void> {
+  await select(include ? [] : previewPlaces(), redacted);
+}
+
+/**
+ * Set the same action for every value.
+ *
+ * @param mode The action.
+ */
+async function modeAll(mode: "replace" | "redact"): Promise<void> {
+  await select(kept, mode === "redact" ? previewPlaces() : []);
 }
 
 /**
