@@ -1,4 +1,4 @@
-import { redactAll } from "./fixtures";
+import { loseDeviceKeys, redactAll } from "./fixtures";
 import { test, expect } from "./fixtures";
 
 const EMAIL = "jane@example.com";
@@ -185,26 +185,7 @@ test("missing automatic key preserves existing storage and still masks for good"
   const route = await extension.worker.evaluate(
     async () => (await chrome.storage.local.get("vault")).vault,
   );
-  await extension.worker.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("datafog-device");
-      request.addEventListener("success", () => resolve(request.result));
-      request.addEventListener("error", () => reject(request.error));
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("devices", "readwrite");
-      const request = tx.objectStore("devices").openCursor();
-      request.addEventListener("success", () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        cursor.update({ ...cursor.value, key: null });
-        cursor.continue();
-      });
-      tx.addEventListener("complete", () => resolve());
-      tx.addEventListener("error", () => reject(tx.error));
-    });
-    db.close();
-  });
+  await loseDeviceKeys(extension.worker);
   await extension.restart();
   const restarted = await extension.newChat();
   const restartedBadge = extension.badge(restarted);
