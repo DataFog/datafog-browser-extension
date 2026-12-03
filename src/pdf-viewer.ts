@@ -62,7 +62,13 @@ function render(): void {
   el("original").setAttribute("aria-pressed", String(state.mode !== "as-sent"));
   el("as-sent").setAttribute("aria-pressed", String(state.mode === "as-sent"));
   renderPdfView(el("document-text"), state, command);
-  renderAllControls(el("all-controls"), state.pages, state.working, command);
+  renderAllControls(
+    el("all-controls"),
+    state.pages,
+    state.working,
+    command,
+    state.maskOnly,
+  );
   const list = el("finding-list");
   list.replaceChildren();
   el("finding-count").textContent =
@@ -88,7 +94,9 @@ function render(): void {
       replacement.textContent = findingDisplay(finding, "as-sent");
       row.append(replacement);
     }
-    row.append(findingControls(finding, state.working, command));
+    row.append(
+      findingControls(finding, state.working, command, state.maskOnly),
+    );
     list.append(row);
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>(

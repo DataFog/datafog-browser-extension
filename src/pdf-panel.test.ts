@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PdfPreviewResponse, PdfRequest } from "./messages";
-import { MODEL_DOWN } from "./notices";
+import { MODEL_DOWN, VAULT_DOWN, VAULT_DOWN_REASON } from "./notices";
 const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
@@ -470,6 +470,74 @@ test("controls for all pages change every value at once", async () => {
   get("pdf-insert").click();
   await vi.waitFor(() =>
     expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  const inserted = JSON.stringify(
+    requests().find((request) => request.type === "pdf-insert"),
+  );
+  expect(inserted.match(/\[EMAIL\]/g)).toHaveLength(2);
+  expect(inserted).not.toContain(original);
+});
+
+test("without the vault, a PDF review warns up front and only masks", async () => {
+  extraction.mockResolvedValue({
+    pages: [
+      { pageNumber: 1, text: `Hello ${original}.`, blocks: [], warnings: [] },
+      { pageNumber: 2, text: `Bye ${original}.`, blocks: [], warnings: [] },
+    ],
+    warnings: [],
+  });
+  send.mockImplementation(async (request: PdfRequest) => {
+    const usual = await answer(request);
+    if (request.type === "pdf-apply") return { ...usual, saved: false };
+    if (request.type !== "pdf-scan") return usual;
+    const at = request.text.indexOf(original);
+    return {
+      ...usual,
+      maskOnly: true,
+      findings:
+        at < 0
+          ? []
+          : [
+              {
+                start: at,
+                end: at + original.length,
+                entityType: "EMAIL",
+                original,
+                action: "redact",
+              },
+            ],
+    };
+  });
+  await load();
+  expect(get("pdf-vault-down").hidden).toBe(false);
+  expect(get("pdf-vault-down").textContent).toBe(
+    VAULT_DOWN.title + VAULT_DOWN.body,
+  );
+  expect(allControl("replace").disabled).toBe(true);
+  expect(allControl("replace").title).toBe(VAULT_DOWN_REASON);
+  expect(allControl("replace").getAttribute("aria-description")).toBe(
+    VAULT_DOWN_REASON,
+  );
+  expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
+  document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
+  const reversible = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".pdf-value-controls button"),
+  ).find((button) => button.textContent === "Reversible mask")!;
+  expect(reversible.disabled).toBe(true);
+  expect(reversible.title).toBe(VAULT_DOWN_REASON);
+
+  // Values brought back are masked, since nothing can be reversibly masked
+  allControl("include").click();
+  await settled();
+  allControl("include").click();
+  await settled();
+  expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(get("pdf-status").textContent).toBe(
+    "Inserted with every included value masked.",
   );
   const inserted = JSON.stringify(
     requests().find((request) => request.type === "pdf-insert"),

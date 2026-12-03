@@ -334,6 +334,7 @@ body {
   border-color: var(--muted);
   font-weight: 600;
 }
+#pdf-vault-down:not([hidden]),
 #pdf-model-down:not([hidden]) {
   display: block;
   margin: 0;
@@ -343,6 +344,7 @@ body {
   background: var(--token-bg);
   font-size: 12px;
 }
+#pdf-vault-down strong,
 #pdf-model-down strong {
   display: block;
   color: var(--accent-text);
