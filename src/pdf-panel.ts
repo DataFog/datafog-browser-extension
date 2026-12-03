@@ -1,5 +1,5 @@
 /** File contents and review state live only in extension-owned documents. */
-import { extractPdf, type PdfPage } from "./pdf";
+import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
 import { LABELS } from "./settings";
 import type {
   PdfDraft,
@@ -675,6 +675,8 @@ picker.addEventListener("change", () => {
   const file = picker.files?.[0];
   if (file) void loadFile(file);
 });
+// The limit comes from the same number the reader checks, so they agree
+el("pdf-size-limit").textContent = `Up to ${MAX_PDF_MB} MB`;
 el("pdf-drop").addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();

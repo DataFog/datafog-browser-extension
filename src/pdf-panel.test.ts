@@ -6,7 +6,7 @@ const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
 const viewerReject = vi.hoisted(() => vi.fn());
-vi.mock("./pdf", () => ({ extractPdf: extraction }));
+vi.mock("./pdf", () => ({ extractPdf: extraction, MAX_PDF_MB: 50 }));
 vi.mock("./pdf-viewer-client", () => ({
   closePdfViewer: vi.fn(),
   updatePdfViewer: vi.fn(),
@@ -214,6 +214,12 @@ test("larger-view Copy rejects pending clipboard data when saving fails", async 
   expect(get("pdf-status").textContent).toContain("vault_write_failed");
 });
 
+test("shows the size limit before a PDF is chosen", () => {
+  expect(get("pdf-size-limit").textContent).toBe("Up to 50 MB");
+  expect(get("pdf-drop").getAttribute("aria-describedby")).toBe(
+    "pdf-size-limit",
+  );
+});
 test("new users can drop a PDF without accepting terms", async () => {
   expect(document.querySelector<HTMLInputElement>("#pdf-file")!.disabled).toBe(
     false,
