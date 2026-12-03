@@ -72,7 +72,7 @@ npm run test:integration
 Pull requests run them in Chrome on Linux. The merge queue runs them in Chrome
 on Linux and Windows, and in Microsoft Edge on Windows. Chrome on macOS runs
 after each merge to main and nightly, so a failure there shows on main without
-holding the queue. Changes to documentation only skip them. `E2E_BROWSER=msedge` runs them in Edge locally.
+holding the queue. Changes to documentation only skip them. Maintainers can run them from Actions → CI → Run workflow on every OS and browser, or on one alone, such as `gh workflow run ci.yml --ref main -f target=macos-chrome`. `E2E_BROWSER=msedge` runs them in Edge locally.
 Failed runs upload a Playwright report; `npm run test:e2e:report` opens a local
 one.
 
