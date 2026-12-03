@@ -70,8 +70,9 @@ npm run test:integration
 ```
 
 Pull requests run them in Chrome on Linux. The merge queue runs them in Chrome
-on Linux, macOS, and Windows, and in Microsoft Edge on Windows. Changes to
-documentation only skip them. `E2E_BROWSER=msedge` runs them in Edge locally.
+on Linux and Windows, and in Microsoft Edge on Windows. Chrome on macOS runs
+after each merge to main and nightly, so a failure there shows on main without
+holding the queue. Changes to documentation only skip them. `E2E_BROWSER=msedge` runs them in Edge locally.
 Failed runs upload a Playwright report; `npm run test:e2e:report` opens a local
 one.
 
