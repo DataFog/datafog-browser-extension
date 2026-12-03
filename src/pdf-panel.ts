@@ -14,6 +14,7 @@ import {
   pdfChunks,
   pdfPieces,
   setAsideOverlaps,
+  splitChunk,
   type PdfChunk,
   type PdfRange,
 } from "./pdf-review";
@@ -412,30 +413,69 @@ interface ChunkScan {
   unresolved?: UnresolvedSpan[];
   blockSends: boolean;
 }
+/** The most extra checks one file gets for narrowing down failures. */
+const MAX_SPLITS = 64;
 /**
- * Scan one chunk. A chunk whose scan fails is left unchecked so the rest of
- * the file can be reviewed, unless scanning no text fails too: then nothing
- * about the chunk caused it, so the failure stops the review.
+ * Check one part of a page. A part whose check fails is split in two and
+ * each half checked again, down to a small size or until the file's extra
+ * checks run out, so only the text that fails stays unchecked. A failure
+ * stops the review instead when checking no text fails too, since then
+ * nothing in the part caused it.
  *
- * @param text The chunk's text.
+ * @param entry The page.
+ * @param chunk The part.
  * @param target The chat draft the review is for.
- * @returns What was found, or nothing if this chunk couldn't be checked.
- * @throws The chunk's error, when it isn't caused by the chunk.
+ * @param splits Extra checks left for this file.
+ * @param splits.left How many.
+ * @returns The parts that were checked, with what was found in them.
+ * @throws The part's error, when it isn't caused by the part.
  */
-async function scanChunk(
-  text: string,
+async function checkPart(
+  entry: PageEntry,
+  chunk: PdfChunk,
   target: PdfDraft,
-): Promise<ChunkScan | undefined> {
+  splits: { left: number },
+): Promise<PdfChunk[]> {
+  const mine = generation;
+  let response: ChunkScan;
   try {
-    return await ask<ChunkScan>({ type: "pdf-scan", text, draft: target });
+    response = await ask<ChunkScan>({
+      type: "pdf-scan",
+      text: chunk.text,
+      draft: target,
+    });
   } catch (error) {
     try {
       await ask<ChunkScan>({ type: "pdf-scan", text: "", draft: target });
     } catch {
       throw error;
     }
-    return undefined;
+    if (mine !== generation) return [];
+    const halves =
+      splits.left >= 2 ? splitChunk(entry.page.text, chunk) : undefined;
+    if (!halves) {
+      entry.unchecked.push({ start: chunk.coreStart, end: chunk.coreEnd });
+      return [];
+    }
+    splits.left -= 2;
+    const checked: PdfChunk[] = [];
+    for (const half of halves)
+      checked.push(...(await checkPart(entry, half, target, splits)));
+    return checked;
   }
+  chunk.findings = response.findings;
+  chunk.policyVersion = response.policyVersion;
+  holdUnchecked = response.blockSends;
+  entry.setAside.push(
+    ...(response.unresolved ?? [])
+      .map((span) => ({
+        ...span,
+        start: span.start + chunk.start,
+        end: span.end + chunk.start,
+      }))
+      .filter(({ start }) => start >= chunk.coreStart && start < chunk.coreEnd),
+  );
+  return [chunk];
 }
 /**
  * Set aside findings that overlap one found by a neighboring chunk, keeping
@@ -503,36 +543,21 @@ async function loadFile(file: File): Promise<void> {
     }));
     if (!pages.some((entry) => entry.page.text.trim()))
       throw new Error("pdf_no_readable_text");
-    let checked = 0;
-    for (const entry of pages)
+    const splits = { left: MAX_SPLITS };
+    for (const entry of pages) {
+      const checked: PdfChunk[] = [];
       for (const chunk of entry.chunks) {
         if (mine !== generation) return;
         status(`Checking page ${entry.page.pageNumber}…`);
-        const response = await scanChunk(chunk.text, target);
+        checked.push(...(await checkPart(entry, chunk, target, splits)));
         if (mine !== generation) return;
-        if (response) {
-          checked++;
-          chunk.findings = response.findings;
-          chunk.policyVersion = response.policyVersion;
-          holdUnchecked = response.blockSends;
-          entry.setAside.push(
-            ...(response.unresolved ?? [])
-              .map((span) => ({
-                ...span,
-                start: span.start + chunk.start,
-                end: span.end + chunk.start,
-              }))
-              .filter(
-                ({ start }) =>
-                  start >= chunk.coreStart && start < chunk.coreEnd,
-              ),
-          );
-        } else
-          entry.unchecked.push({ start: chunk.coreStart, end: chunk.coreEnd });
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
+      entry.chunks = checked;
+    }
     if (mine !== generation) return;
-    if (!checked) throw new Error("pdf_failed");
+    if (!pages.some((entry) => entry.chunks.length))
+      throw new Error("pdf_failed");
     for (const entry of pages) setAsideCrossChunk(entry);
     for (const [index, entry] of pages.entries()) {
       const option = document.createElement("option");

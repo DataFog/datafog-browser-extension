@@ -36,19 +36,24 @@ async function answer(request: PdfRequest): Promise<object> {
       revision: 1,
       documentId: "doc",
     };
-  if (request.type === "pdf-scan")
+  if (request.type === "pdf-scan") {
+    const at = request.text.indexOf(original);
     return {
       policyVersion: "p1",
-      findings: [
-        {
-          start: 6,
-          end: 22,
-          entityType: "EMAIL",
-          original,
-          action: "replace",
-        },
-      ],
+      findings:
+        at < 0
+          ? []
+          : [
+              {
+                start: at,
+                end: at + original.length,
+                entityType: "EMAIL",
+                original,
+                action: "replace",
+              },
+            ],
     };
+  }
   if (request.type === "pdf-preview") {
     exact = {
       previewId: String(++previewCount),
@@ -58,14 +63,15 @@ async function answer(request: PdfRequest): Promise<object> {
         if (!finding) return { id: chunk.id, text: chunk.text, edits: [] };
         const replacement =
           finding.action === "redact" ? "[EMAIL]" : "[[EMAIL_A]]";
+        if (finding.action === "keep")
+          return { id: chunk.id, text: chunk.text, edits: [] };
         return {
           id: chunk.id,
           text:
-            finding.action === "keep" ? chunk.text : `Hello ${replacement}.`,
-          edits:
-            finding.action === "keep"
-              ? []
-              : [{ start: 6, end: 22, replacement }],
+            chunk.text.slice(0, finding.start) +
+            replacement +
+            chunk.text.slice(finding.end),
+          edits: [{ start: finding.start, end: finding.end, replacement }],
         };
       }),
     };
@@ -228,6 +234,27 @@ test("new users can drop a PDF without accepting terms", async () => {
   expect(extraction).toHaveBeenCalled();
 });
 
+/**
+ * The requests the panel sent.
+ *
+ * @returns Each request, in order.
+ */
+function requests(): PdfRequest[] {
+  return send.mock.calls.flatMap(([request]: unknown[]) =>
+    isRequest(request) ? [request] : [],
+  );
+}
+
+/**
+ * Whether a value is a request the panel sends.
+ *
+ * @param value The value.
+ * @returns True for a request.
+ */
+function isRequest(value: unknown): value is PdfRequest {
+  return typeof value === "object" && value !== null && "type" in value;
+}
+
 const LONG = `Hello ${original}.${"a".repeat(9000)} end`;
 
 /**
@@ -248,7 +275,44 @@ function scanWith(scan: (text: string, usual: object) => unknown): void {
   );
 }
 
-test("a chunk that can't be checked is flagged, and the rest is still reviewed", async () => {
+test("only the text that fails stays unchecked, even on a short page", async () => {
+  const filler = "word ".repeat(300);
+  const text = `Hello ${original}. ${filler}BROKEN ${filler}`;
+  scanWith((scanned, usual) =>
+    scanned.includes("BROKEN") ? { error: "model_failed" } : usual,
+  );
+  extraction.mockResolvedValue({
+    pages: [{ pageNumber: 1, text, blocks: [], warnings: [] }],
+    warnings: [],
+  });
+
+  await load();
+
+  expect(get("pdf-page-warning").textContent).toContain(
+    "Part of this page couldn't be checked",
+  );
+  const previewed = requests().find(
+    (request) => request.type === "pdf-preview",
+  );
+  const checked =
+    previewed?.type === "pdf-preview"
+      ? previewed.chunks.reduce((sum, chunk) => sum + chunk.text.length, 0)
+      : 0;
+  // Only a few hundred characters around the failing word stay unchecked
+  expect(checked).toBeGreaterThan(text.length - 400);
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "pdf-insert",
+      text: text.replace(original, "[[EMAIL_A]]"),
+    }),
+  );
+});
+
+test("a part that can't be checked on a long page is flagged, and the rest is still reviewed", async () => {
   scanWith((text, usual) =>
     text.endsWith(" end") ? { error: "model_failed" } : usual,
   );
@@ -257,9 +321,6 @@ test("a chunk that can't be checked is flagged, and the rest is still reviewed",
 
   expect(get("pdf-status").textContent).toContain(
     "1 page has text that couldn't be checked",
-  );
-  expect(get("pdf-page-warning").textContent).toContain(
-    "Part of this page couldn't be checked",
   );
   expect(send).not.toHaveBeenCalledWith(
     expect.objectContaining({
@@ -276,9 +337,33 @@ test("a chunk that can't be checked is flagged, and the rest is still reviewed",
   expect(send).toHaveBeenCalledWith(
     expect.objectContaining({
       type: "pdf-insert",
-      text: `Hello [[EMAIL_A]].${LONG.slice(8000)}`,
+      text: LONG.replace(original, "[[EMAIL_A]]"),
     }),
   );
+});
+
+test("stops splitting once the file's extra checks run out", async () => {
+  scanWith((text, usual) => (text ? { error: "model_failed" } : usual));
+  extraction.mockResolvedValue({
+    pages: [
+      { pageNumber: 1, text: `Hello ${original}.`, blocks: [], warnings: [] },
+      { pageNumber: 2, text: "word ".repeat(20_000), blocks: [], warnings: [] },
+    ],
+    warnings: [],
+  });
+
+  choose();
+
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain(
+      "PDF could not be reviewed",
+    ),
+  );
+  const scans = requests().filter(
+    (request) => request.type === "pdf-scan",
+  ).length;
+  // Each failed check also checks no text; splits cost at most 64 checks
+  expect(scans).toBeLessThan(2 * (64 + 20));
 });
 
 test("stops the review when even no text can be checked", async () => {
