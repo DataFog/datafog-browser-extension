@@ -19,7 +19,9 @@ import {
   type PdfRange,
 } from "./pdf-review";
 import {
+  renderAllControls,
   renderPdfView,
+  type PdfAllAction,
   type PdfViewerSnapshot,
   type PdfViewerCommand,
   type PdfViewMode,
@@ -253,6 +255,7 @@ function render(): void {
   if (phase !== "review") return;
   const state = snapshot();
   renderPdfView(el("pdf-preview"), state, command);
+  renderAllControls(el("pdf-all"), state.pages, state.working, command);
   updatePdfViewer(state);
   el("pdf-original").setAttribute("aria-pressed", String(mode === "original"));
   el("pdf-as-sent").setAttribute("aria-pressed", String(mode === "as-sent"));
@@ -392,7 +395,12 @@ function command(action: PdfViewerCommand): void {
     }
     return;
   }
-  if (working || previewPending || action.type !== "action") return;
+  if (working || previewPending) return;
+  if (action.type === "all") {
+    setAll(action.action);
+    return;
+  }
+  if (action.type !== "action") return;
   for (const [pageIndex, entry] of pages.entries())
     for (const chunk of entry.chunks)
       for (const finding of chunk.findings) {
@@ -405,6 +413,30 @@ function command(action: PdfViewerCommand): void {
           return;
         }
       }
+}
+/**
+ * Change every value in the document at once, refreshing the preview only
+ * if something changed.
+ *
+ * @param action The action for every value, or include to bring back the
+ * ones left out with the default action.
+ */
+function setAll(action: PdfAllAction): void {
+  let changed = false;
+  for (const entry of pages)
+    for (const chunk of entry.chunks)
+      for (const finding of chunk.findings) {
+        if (!owned(chunk, finding)) continue;
+        const next =
+          action !== "include"
+            ? action
+            : finding.action === "keep"
+              ? "replace"
+              : finding.action;
+        changed ||= finding.action !== next;
+        finding.action = next;
+      }
+  if (changed) void refreshPreview();
 }
 /** What a PDF scan finds in one chunk. */
 interface ChunkScan {

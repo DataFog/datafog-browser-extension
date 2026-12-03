@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from "vitest";
 import {
+  renderAllControls,
   renderPdfView,
   validViewFindings,
   type PdfViewerSnapshot,
@@ -92,5 +93,37 @@ describe("PDF shared document rendering", () => {
     expect(
       isViewerCommand({ type: "action", id: "first", action: "redact" }),
     ).toBe(true);
+    expect(isViewerCommand({ type: "all", action: "include" })).toBe(true);
+    expect(isViewerCommand({ type: "all", action: "send" })).toBe(false);
+    expect(
+      isViewerCommand({ type: "action", id: "first", action: "include" }),
+    ).toBe(false);
+  });
+  it("shows controls for every value on all pages, and only with two or more", () => {
+    const snapshot = state();
+    const container = document.createElement("div");
+    const onCommand = vi.fn();
+    renderAllControls(container, snapshot.pages, false, onCommand);
+    expect(container.hidden).toBe(false);
+    const check = container.querySelector<HTMLButtonElement>(".pdf-all-check")!;
+    expect(check.getAttribute("aria-checked")).toBe("mixed");
+    const mode = (action: string) =>
+      container.querySelector<HTMLButtonElement>(`[data-all="${action}"]`)!;
+    expect(mode("replace").getAttribute("aria-pressed")).toBe("true");
+    expect(mode("redact").getAttribute("aria-pressed")).toBe("false");
+    check.click();
+    mode("redact").click();
+    expect(onCommand.mock.calls).toEqual([
+      [{ type: "all", action: "include" }],
+      [{ type: "all", action: "redact" }],
+    ]);
+    renderAllControls(
+      container,
+      [{ ...snapshot.pages[0], findings: [snapshot.pages[0].findings[0]] }],
+      false,
+      onCommand,
+    );
+    expect(container.hidden).toBe(true);
+    expect(container.childElementCount).toBe(0);
   });
 });
