@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PdfPreviewChunk, PdfPreviewResponse } from "./messages";
+import type { PdfPreviewResponse, PdfRequest } from "./messages";
 const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
@@ -20,6 +20,60 @@ const BODY = readFileSync("panel.html", "utf8")
 const original = "jane@example.org";
 let send: ReturnType<typeof vi.fn>;
 let exact: PdfPreviewResponse;
+let previewCount = 0;
+/**
+ * Answer the panel's requests as the service worker would.
+ *
+ * @param request The request.
+ * @returns The answer.
+ */
+async function answer(request: PdfRequest): Promise<object> {
+  if (request.type === "pdf-target")
+    return {
+      tabId: 7,
+      url: "https://chatgpt.com/c/1",
+      text: "My draft",
+      revision: 1,
+      documentId: "doc",
+    };
+  if (request.type === "pdf-scan")
+    return {
+      policyVersion: "p1",
+      findings: [
+        {
+          start: 6,
+          end: 22,
+          entityType: "EMAIL",
+          original,
+          action: "replace",
+        },
+      ],
+    };
+  if (request.type === "pdf-preview") {
+    exact = {
+      previewId: String(++previewCount),
+      policyVersion: "p1",
+      chunks: request.chunks.map((chunk) => {
+        const finding = chunk.findings[0];
+        if (!finding) return { id: chunk.id, text: chunk.text, edits: [] };
+        const replacement =
+          finding.action === "redact" ? "[EMAIL]" : "[[EMAIL_A]]";
+        return {
+          id: chunk.id,
+          text:
+            finding.action === "keep" ? chunk.text : `Hello ${replacement}.`,
+          edits:
+            finding.action === "keep"
+              ? []
+              : [{ start: 6, end: 22, replacement }],
+        };
+      }),
+    };
+    return exact;
+  }
+  if (request.type === "pdf-apply") return { ...exact, saved: true };
+  return {};
+}
 const tick = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
@@ -36,53 +90,8 @@ beforeEach(async () => {
   viewerCopy.mockReset().mockResolvedValue(undefined);
   viewerReject.mockReset();
   viewerOpen.mockReset().mockResolvedValue(undefined);
-  let previewCount = 0;
-  send = vi.fn(async (request) => {
-    if (request.type === "pdf-target")
-      return {
-        tabId: 7,
-        url: "https://chatgpt.com/c/1",
-        text: "My draft",
-        revision: 1,
-        documentId: "doc",
-      };
-    if (request.type === "pdf-scan")
-      return {
-        policyVersion: "p1",
-        findings: [
-          {
-            start: 6,
-            end: 22,
-            entityType: "EMAIL",
-            original,
-            action: "replace",
-          },
-        ],
-      };
-    if (request.type === "pdf-preview") {
-      exact = {
-        previewId: String(++previewCount),
-        policyVersion: "p1",
-        chunks: request.chunks.map((chunk: PdfPreviewChunk) => {
-          const finding = chunk.findings[0];
-          const replacement =
-            finding.action === "redact" ? "[EMAIL]" : "[[EMAIL_A]]";
-          return {
-            id: chunk.id,
-            text:
-              finding.action === "keep" ? chunk.text : `Hello ${replacement}.`,
-            edits:
-              finding.action === "keep"
-                ? []
-                : [{ start: 6, end: 22, replacement }],
-          };
-        }),
-      };
-      return exact;
-    }
-    if (request.type === "pdf-apply") return { ...exact, saved: true };
-    return {};
-  });
+  previewCount = 0;
+  send = vi.fn(answer);
   vi.stubGlobal("chrome", {
     runtime: { sendMessage: send },
     storage: { local: { get: async () => ({}), set: async () => {} } },
@@ -95,12 +104,15 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-async function load(): Promise<void> {
+function choose(): void {
   const input = document.querySelector<HTMLInputElement>("#pdf-file")!;
   Object.defineProperty(input, "files", {
     value: [new File(["%PDF"], "contract.pdf", { type: "application/pdf" })],
   });
   input.dispatchEvent(new Event("change"));
+}
+async function load(): Promise<void> {
+  choose();
   await vi.waitFor(() =>
     expect(
       document.querySelector<HTMLButtonElement>("#pdf-insert")!.disabled,
@@ -214,4 +226,72 @@ test("new users can drop a PDF without accepting terms", async () => {
   );
   expect(get("pdf-file-name").textContent).toBe("dropped.pdf");
   expect(extraction).toHaveBeenCalled();
+});
+
+const LONG = `Hello ${original}.${"a".repeat(9000)} end`;
+
+/**
+ * Answer PDF scans with a function of each chunk's text, and give the file
+ * one long page.
+ *
+ * @param scan The answer for a chunk.
+ */
+function scanWith(scan: (text: string, usual: object) => unknown): void {
+  extraction.mockResolvedValue({
+    pages: [{ pageNumber: 1, text: LONG, blocks: [], warnings: [] }],
+    warnings: [],
+  });
+  send.mockImplementation(async (request: PdfRequest) =>
+    request.type === "pdf-scan"
+      ? scan(request.text, await answer(request))
+      : answer(request),
+  );
+}
+
+test("a chunk that can't be checked is flagged, and the rest is still reviewed", async () => {
+  scanWith((text, usual) =>
+    text.endsWith(" end") ? { error: "model_failed" } : usual,
+  );
+
+  await load();
+
+  expect(get("pdf-status").textContent).toContain(
+    "1 page has text that couldn't be checked",
+  );
+  expect(get("pdf-page-warning").textContent).toContain(
+    "Part of this page couldn't be checked",
+  );
+  expect(send).not.toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "pdf-preview",
+      chunks: expect.arrayContaining([
+        expect.objectContaining({ text: expect.stringMatching(/ end$/) }),
+      ]),
+    }),
+  );
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "pdf-insert",
+      text: `Hello [[EMAIL_A]].${LONG.slice(8000)}`,
+    }),
+  );
+});
+
+test("stops the review when even no text can be checked", async () => {
+  scanWith(() => ({ error: "vault_unavailable" }));
+
+  choose();
+
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain(
+      "PDF could not be reviewed (vault_unavailable)",
+    ),
+  );
+  expect(send).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "pdf-preview" }),
+  );
 });
