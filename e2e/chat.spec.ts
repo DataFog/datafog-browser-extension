@@ -736,3 +736,43 @@ test("manual Undo toast leaves the nearby native Send hit target unobstructed", 
   await expect(chat.locator("#sent-count")).toHaveText("1");
   await expect(chat.locator("#sent-text")).toHaveText(replaced);
 });
+
+test("says up front when the model that finds names and addresses is down", async ({
+  extension,
+  chat,
+  badge,
+}, testInfo) => {
+  // Report the model down at the service worker's boundary with the
+  // offscreen document, as a failed model would
+  await extension.worker.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    Object.defineProperty(chrome.runtime, "sendMessage", {
+      configurable: true,
+      value: async (message: {
+        target?: string;
+        request?: { type: string };
+      }) => {
+        const response = await original(message);
+        return message.target === "offscreen" &&
+          message.request?.type === "scan" &&
+          response?.result
+          ? {
+              ...response,
+              result: { ...response.result, modelUnavailable: true },
+            }
+          : response;
+      },
+    });
+  });
+  await chat.locator("#prompt-textarea").fill("Hello there");
+  await expect
+    .poll(async () => (await badge.state(".notices")).text)
+    .toContain("Names and addresses aren't being checked");
+  expect((await badge.state(".panel")).visible).toBe(true);
+  expect((await badge.state(".dot .warn")).visible).toBe(true);
+  expect((await badge.state(".dot")).title).toContain(
+    "Names and addresses aren't being checked",
+  );
+  await chat.waitForTimeout(180);
+  await chat.screenshot({ path: testInfo.outputPath("model-down.png") });
+});

@@ -11,6 +11,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Keep the badge beside the chat box, not over its edge, on pages that scroll as a whole or save room for a scrollbar, such as ChatGPT when logged out.
 - Include, leave out, Mask, or Reversible mask every value at once from the top of the badge popup, without changing each one by one.
 - Include, leave out, Mask, or Reversible mask every value in a PDF at once with the All pages controls, in the sidebar or the larger view.
+- Keep checking every other type when names and addresses can't be checked, such as when the model fails to load. The badge and PDF review warn up front that names and addresses aren't being checked, and the model is tried again shortly after.
 
 ## [1.2.1] - 2026-11-24
 

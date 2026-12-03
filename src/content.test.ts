@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { OFF_TITLE } from "./badge";
+import { MODEL_DOWN } from "./notices";
 import { DEFAULT_SETTINGS } from "./settings";
 let savedSettings = { ...DEFAULT_SETTINGS };
 let settingsFailure = false;
@@ -2180,4 +2181,59 @@ test("clears values that couldn't be checked once the text is clean", async () =
   response = CLEAN;
   await type(box, "Mail me today");
   expect(unresolvedRows()).toEqual([]);
+});
+
+test("says up front that names and addresses aren't checked while the model is down", async () => {
+  let down = true;
+  const box = await start(async (request) =>
+    request.type === "scan"
+      ? {
+          seq: request.seq,
+          blockSends: false,
+          enabled: true,
+          counts: {},
+          modelUnavailable: down,
+        }
+      : {},
+  );
+  await type(box, "Ann lives on Elm St");
+
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const dot = root.querySelector(".dot")!;
+  expect(dot.getAttribute("title")).toBe(`Nothing found · ${MODEL_DOWN.title}`);
+  // A warning in place of the all-clear check
+  expect(dot.querySelector(".warn")).not.toBeNull();
+  expect(dot.querySelector(".ok")).toBeNull();
+  // The popup opens to say so, with what still works
+  expect(root.querySelector<HTMLElement>(".panel")!.hidden).toBe(false);
+  expect(root.querySelector(".notice")!.textContent).toBe(
+    MODEL_DOWN.title + MODEL_DOWN.body,
+  );
+
+  // Closed, it stays closed while the model is still down
+  root.querySelector<HTMLButtonElement>(".close")!.click();
+  await type(box, "Ann lives on Oak St");
+  expect(root.querySelector<HTMLElement>(".panel")!.hidden).toBe(true);
+  expect(root.querySelector(".notice")).not.toBeNull();
+
+  // Back up, the warning goes
+  down = false;
+  await type(box, "Ann lives on Elm Rd");
+  expect(root.querySelector(".notice")).toBeNull();
+  expect(dot.querySelector(".warn")).toBeNull();
+  expect(dot.querySelector(".ok")).not.toBeNull();
+});
+
+test("doesn't hold a send only because the model is down", async () => {
+  const { box, sent } = await startBlocking(() => ({
+    ...CLEAN,
+    modelUnavailable: true,
+  }));
+  box.value = "Ann lives on Elm St";
+  box.dispatchEvent(new Event("input"));
+
+  expect(pressEnter(box)).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(sent).toHaveBeenCalledOnce();
 });

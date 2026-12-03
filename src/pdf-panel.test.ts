@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PdfPreviewResponse, PdfRequest } from "./messages";
+import { MODEL_DOWN } from "./notices";
 const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
@@ -475,4 +476,22 @@ test("controls for all pages change every value at once", async () => {
   );
   expect(inserted.match(/\[EMAIL\]/g)).toHaveLength(2);
   expect(inserted).not.toContain(original);
+});
+
+test("says up front when names and addresses weren't checked in a PDF", async () => {
+  scanWith((_text, usual) => ({ ...usual, modelUnavailable: true }));
+  await load();
+  expect(get("pdf-model-down").hidden).toBe(false);
+  expect(get("pdf-model-down").textContent).toBe(
+    MODEL_DOWN.title + MODEL_DOWN.body,
+  );
+  // Nothing is held for it: every other type was checked
+  expect(
+    document.querySelector<HTMLButtonElement>("#pdf-insert")!.disabled,
+  ).toBe(false);
+});
+
+test("shows no model warning when the model checked the PDF", async () => {
+  await load();
+  expect(get("pdf-model-down").hidden).toBe(true);
 });

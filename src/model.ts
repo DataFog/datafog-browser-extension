@@ -25,15 +25,39 @@ export function needsModel(entities: string[]): boolean {
   return entities.some((type) => MODEL_ENTITIES.includes(type));
 }
 
-/** Finds values with the model when names or addresses are selected. */
+/** How long to use the rules alone after the model fails, before retrying. */
+export const MODEL_RETRY_MS = 30_000;
+
+/**
+ * Finds values with the model when names or addresses are selected. If the
+ * model fails, every other type is still found with the rules, and
+ * `unavailable` says names and addresses weren't checked.
+ */
 export class ModelScanner {
   private session: Promise<ModelSession> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  /** When to try the model again after it failed. */
+  private retryAt = 0;
+  private down = false;
 
   /**
    * @param open Starts a session with the model loaded.
+   * @param now The current time, in milliseconds.
    */
-  constructor(private open: () => Promise<ModelSession>) {}
+  constructor(
+    private open: () => Promise<ModelSession>,
+    private now: () => number = Date.now,
+  ) {}
+
+  /**
+   * Whether the latest scan that needed the model couldn't use it, so names
+   * and addresses weren't checked.
+   *
+   * @returns True while the model is down.
+   */
+  get unavailable(): boolean {
+    return this.down;
+  }
 
   /** Switch the lazy session factory after all previously queued scans finish. */
   selectModel(open: () => Promise<ModelSession>): Promise<void> {
@@ -41,6 +65,8 @@ export class ModelScanner {
       if (this.open === open) return;
       await this.close();
       this.open = open;
+      // A different model gets its own chance
+      this.retryAt = 0;
     });
     this.queue = next.catch(() => {});
     return next;
@@ -61,7 +87,8 @@ export class ModelScanner {
   };
 
   /**
-   * Find values with the model, or with the rules when it isn't needed.
+   * Find values with the model, or with the rules when it isn't needed or
+   * isn't working.
    *
    * @param text The prompt.
    * @param entities The types to find.
@@ -76,11 +103,23 @@ export class ModelScanner {
     if (!needsModel(entities)) {
       // Free the model's Worker while names and addresses are off
       await this.close();
+      this.down = false;
       return scanRules(text, entities, deny);
     }
-    const session = await this.ready();
-    const result = await session.scan(text, scanConfig(entities, deny));
-    return result.findings;
+    // Don't reload a failed model on every keystroke
+    if (this.now() < this.retryAt) return scanRules(text, entities, deny);
+    try {
+      const session = await this.ready();
+      const result = await session.scan(text, scanConfig(entities, deny));
+      this.down = false;
+      return result.findings;
+    } catch {
+      this.down = true;
+      this.retryAt = this.now() + MODEL_RETRY_MS;
+      await this.close();
+      // The rules leave out names and addresses
+      return scanRules(text, entities, deny);
+    }
   }
 
   /**

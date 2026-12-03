@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   })),
   select: vi.fn(async () => ({ findings: [], previewId: "selected" })),
   unresolvedIn: vi.fn((_text: string): unknown[] => []),
+  modelDown: false,
   forget: vi.fn(async () => {}),
   preview: vi.fn(async () => ({
     findings: [
@@ -39,6 +40,15 @@ vi.mock("./detect", () => ({
   skipChoices: vi.fn((scanner: unknown) => scanner),
 }));
 vi.mock("@datafog/wasm/cnn", () => ({ CnnSession: { open: vi.fn() } }));
+vi.mock("./model", () => ({
+  ModelScanner: class {
+    scan = vi.fn(async () => []);
+    selectModel = vi.fn(async () => {});
+    get unavailable() {
+      return state.modelDown;
+    }
+  },
+}));
 vi.mock("./device", () => ({
   DeviceKeys: class {
     async load() {}
@@ -64,6 +74,7 @@ vi.mock("./vault", () => ({
     select = state.select;
     forget = state.forget;
     unresolvedIn = state.unresolvedIn;
+    pdfReview = vi.fn(async () => ({ findings: [], unresolved: [] }));
     status() {
       return { state: "locked", notSensitive: [] };
     }
@@ -431,4 +442,41 @@ test("reports values set aside by detection and by the review, alongside the res
     },
   );
   expect(state.unresolvedIn).toHaveBeenCalledWith("a@b.co");
+});
+
+test("says when names and addresses weren't checked because the model is down", async () => {
+  state.modelDown = true;
+  try {
+    expect(
+      await forward({ type: "scan", seq: 5, text: "Ann on Elm St" }),
+    ).toMatchObject({
+      result: { modelUnavailable: true, counts: { EMAIL: 1 } },
+    });
+  } finally {
+    state.modelDown = false;
+  }
+  expect(
+    await forward({ type: "scan", seq: 6, text: "Ann on Elm St" }),
+  ).toMatchObject({ result: { modelUnavailable: false } });
+});
+
+test("says when a PDF part was checked without the model", async () => {
+  const draft = {
+    tabId: 1,
+    url: "https://chatgpt.com/",
+    text: "",
+    revision: 1,
+    documentId: "doc",
+  };
+  state.modelDown = true;
+  try {
+    expect(
+      await forward({ type: "pdf-scan", text: "Ann on Elm St", draft }),
+    ).toMatchObject({ result: { modelUnavailable: true } });
+  } finally {
+    state.modelDown = false;
+  }
+  expect(
+    await forward({ type: "pdf-scan", text: "Ann on Elm St", draft }),
+  ).toMatchObject({ result: { modelUnavailable: false } });
 });
