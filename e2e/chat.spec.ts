@@ -596,6 +596,33 @@ test("held mixed Apply & send commits exactly the chosen preview and sends once"
   );
 });
 
+test("Mask in the header masks every value for good", async ({
+  chat,
+  badge,
+}, testInfo) => {
+  const composer = chat.locator("#prompt-textarea");
+  await composer.fill(SAMPLE);
+  await found(badge, 2);
+  await openBadge(badge);
+  await badge.click('.mode-all[data-mode="redact"]');
+  await expect
+    .poll(
+      async () => (await badge.state('.mode-all[data-mode="redact"]')).pressed,
+    )
+    .toBe("true");
+  await chat.screenshot({ path: testInfo.outputPath("mask-all.png") });
+  // Beside All, the tooltip opens under the info button too
+  await badge.click(".mode-help");
+  const help = (await badge.state(".mode-help")).rect;
+  const tip = (await badge.state(".mode-tooltip")).rect;
+  expect(tip.x).toBeLessThanOrEqual(help.x);
+  expect(tip.x + tip.width).toBeGreaterThanOrEqual(help.x + help.width);
+  await badge.click(".pseudonymize");
+  await expect(composer).toHaveText(
+    "my email is [EMAIL] and card [CREDIT_CARD]",
+  );
+});
+
 test("proactive Enter replaces without sending and quick Undo restores the draft", async ({
   chat,
   badge,

@@ -187,6 +187,28 @@ test("keeps only Close in the popup header and shows Apply for findings", () => 
   ).toBe(true);
 });
 
+test("shows the header's controls for all values only with two or more", () => {
+  const { badge, wrap } = mount();
+  const head = wrap.querySelector<HTMLElement>(".preview-head")!;
+  const hidden = (): boolean[] =>
+    Array.from(
+      head.querySelectorAll<HTMLElement>(".choose-all, .all-label, .modes"),
+      (control) => control.hidden === true,
+    );
+  const row = { original: "jane@example.com", marker: "[EMAIL]" };
+  badge.show({ kind: "found", counts: { EMAIL: 1 } });
+  badge.preview([row]);
+  expect(hidden()).toEqual([true, true, true]);
+  expect(head.classList.contains("bulk")).toBe(false);
+  expect(head.querySelector<HTMLElement>(".mode-help")!.hidden).toBe(false);
+  badge.preview([row, { ...row, kept: true }]);
+  expect(hidden()).toEqual([false, false, false]);
+  expect(head.classList.contains("bulk")).toBe(true);
+  expect(head.querySelector(".choose-all")!.getAttribute("aria-checked")).toBe(
+    "mixed",
+  );
+});
+
 test.each([
   {
     name: "clamps a narrow viewport and opens below a badge near the top",

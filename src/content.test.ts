@@ -1549,7 +1549,9 @@ test("row modes refresh the reservation and popup has no Always allow shortcut",
   choices()[1].click();
   await vi.advanceTimersByTimeAsync(0);
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  root.querySelector<HTMLButtonElement>('.mode[data-mode="redact"]')!.click();
+  root
+    .querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
+    .click();
   await vi.advanceTimersByTimeAsync(0);
   expect(seen).toContainEqual(
     expect.objectContaining({
@@ -1559,6 +1561,65 @@ test("row modes refresh the reservation and popup has no Always allow shortcut",
     }),
   );
   expect(root.querySelector(".allow")).toBeNull();
+});
+test("header buttons mask every value one way at once", async () => {
+  const seen: Request[] = [];
+  const box = await start(async (request) => {
+    seen.push(request);
+    return selectionReply(request);
+  });
+  await type(box, "jane@example.com john@example.com");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const all = (mode: string): HTMLButtonElement =>
+    root.querySelector<HTMLButtonElement>(`.mode-all[data-mode="${mode}"]`)!;
+  expect(all("replace").getAttribute("aria-pressed")).toBe("true");
+  all("redact").click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen.at(-1)).toEqual(
+    expect.objectContaining({
+      type: "select",
+      keep: [],
+      redact: [
+        { start: 0, end: 16 },
+        { start: 17, end: 33 },
+      ],
+    }),
+  );
+  expect(all("redact").getAttribute("aria-pressed")).toBe("true");
+  expect(all("replace").getAttribute("aria-pressed")).toBe("false");
+  expect(
+    Array.from(root.querySelectorAll('li .mode[data-mode="redact"]')).map(
+      (button) => button.getAttribute("aria-pressed"),
+    ),
+  ).toEqual(["true", "true"]);
+  all("replace").click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen.at(-1)).toEqual(
+    expect.objectContaining({ type: "select", keep: [], redact: [] }),
+  );
+  expect(all("replace").getAttribute("aria-pressed")).toBe("true");
+});
+test("include all leaves every value out, then puts them all back", async () => {
+  const box = await start(async (request) => selectionReply(request));
+  await type(box, "jane@example.com john@example.com");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const includeAll = root.querySelector<HTMLButtonElement>(".choose-all")!;
+  choices()[1].click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(includeAll.getAttribute("aria-checked")).toBe("mixed");
+  includeAll.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(includeAll.getAttribute("aria-checked")).toBe("true");
+  includeAll.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(includeAll.getAttribute("aria-checked")).toBe("false");
+  expect(
+    Array.from(choices()).map((choice) => choice.getAttribute("aria-checked")),
+  ).toEqual(["false", "false"]);
+  expect(panelButton("pseudonymize").disabled).toBe(true);
+  expect(root.querySelector<HTMLButtonElement>(".mode-all")!.disabled).toBe(
+    true,
+  );
 });
 test("late selection response cannot restore a stale draft's checkbox choices or preview", async () => {
   let resolve!: (value: unknown) => void;
@@ -1968,16 +2029,16 @@ test("mixed row choices apply one saved batch and one Undo restores both occurre
   await type(box, original);
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   root
-    .querySelectorAll<HTMLButtonElement>('.mode[data-mode="redact"]')[1]
+    .querySelectorAll<HTMLButtonElement>('li .mode[data-mode="redact"]')[1]
     .click();
   await vi.advanceTimersByTimeAsync(0);
   expect(
     root
-      .querySelectorAll('.mode[data-mode="redact"]')[1]
+      .querySelectorAll('li .mode[data-mode="redact"]')[1]
       .getAttribute("aria-pressed"),
   ).toBe("true");
   expect(root.activeElement).toBe(
-    root.querySelectorAll('.mode[data-mode="redact"]')[1],
+    root.querySelectorAll('li .mode[data-mode="redact"]')[1],
   );
   panelButton("pseudonymize").click();
   expect(box.value).toBe(original);
@@ -2038,13 +2099,15 @@ test("late row mode response cannot revive choices after editing the draft", asy
   );
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  root.querySelector<HTMLButtonElement>('.mode[data-mode="redact"]')!.click();
+  root
+    .querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
+    .click();
   await type(box, "jane@example.com john@example.com!");
   finish(selectionReply(pending));
   await vi.advanceTimersByTimeAsync(0);
   expect(
     root
-      .querySelector('.mode[data-mode="replace"]')!
+      .querySelector('li .mode[data-mode="replace"]')!
       .getAttribute("aria-pressed"),
   ).toBe("true");
   expect(box.value).toBe("jane@example.com john@example.com!");

@@ -146,7 +146,16 @@ const STYLE = `
   .history { display: flex; gap: 2px; }
   .panel ul { margin: 0 0 8px; padding: 0; list-style: none; }
   .counts li { color: var(--df-muted); font-size: 12px; }
-  .preview-head { position: relative; display: flex; justify-content: flex-end; }
+  .preview-head { position: relative; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+  .preview-head.bulk { justify-content: flex-start; padding-bottom: 6px; border-bottom: 1px solid var(--df-line); }
+  .preview-head .choose-all { width:24px; height:24px; padding:3px; border:1px solid var(--df-line); border-radius:999px; background:transparent; color:var(--df-accent-text); cursor:pointer; }
+  .preview-head .choose-all[aria-checked="false"] svg { visibility:hidden; }
+  .preview-head .choose-all[aria-checked="mixed"] svg { opacity:.4; }
+  .preview-head .choose-all:focus-visible { outline:2px solid var(--df-focus); outline-offset:2px; }
+  .preview-head .all-label { color: var(--df-muted); font-size: 12px; }
+  .preview-head .modes { margin-left: auto; }
+  .preview-head [hidden] { display: none; }
+  .preview-head.bulk .mode-tooltip { left: 0; right: auto; }
   .mode-tooltip { display: none; position: absolute; right: 0; top: 100%; z-index: 2; max-width: 270px; padding: 8px 10px; border-radius: 8px; background: var(--df-text); color: var(--df-surface); font-size: 11px; box-shadow: 0 4px 16px #0002; }
   .mode-tooltip p { margin: 0; }
   .mode-tooltip p + p { margin-top: 6px; }
@@ -334,6 +343,8 @@ export class Badge {
   private readonly mode:
     ((index: number, mode: "replace" | "redact") => void) | undefined;
   private readonly choose: ((index: number) => void) | undefined;
+  private readonly chooseAll: ((include: boolean) => void) | undefined;
+  private readonly modeAll: ((mode: "replace" | "redact") => void) | undefined;
 
   /**
    * Build the badge and wire its buttons.
@@ -345,11 +356,15 @@ export class Badge {
       retry?: () => void;
       choose?: (index: number) => void;
       mode?: (index: number, mode: "replace" | "redact") => void;
+      chooseAll?: (include: boolean) => void;
+      modeAll?: (mode: "replace" | "redact") => void;
     },
     site: Site = siteFor(location.hostname),
   ) {
     this.choose = actions.choose;
     this.mode = actions.mode;
+    this.chooseAll = actions.chooseAll;
+    this.modeAll = actions.modeAll;
     this.shape = site.badge;
     const root = this.host.attachShadow({ mode: "closed" });
     followTheme(this.host);
@@ -371,7 +386,7 @@ export class Badge {
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
           <ul class="counts"></ul>
-          <div class="preview-head"><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div></div><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
+          <div class="preview-head"><button class="choose-all" type="button" role="checkbox" aria-label="Include all" aria-checked="true">${icon("check", 14)}</button><span class="all-label">All</span><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div><div class="modes" role="group" aria-label="Action for all"><button class="mode mode-all" type="button" data-mode="redact">Mask</button><button class="mode mode-all" type="button" data-mode="replace">Reversible mask</button></div></div><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
           <p class="report" hidden>
             Report this problem to
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
@@ -435,6 +450,15 @@ export class Badge {
     root
       .querySelector(".retry")!
       .addEventListener("click", () => actions.retry?.());
+    const head = root.querySelector<HTMLElement>(".preview-head")!;
+    const chooseAll = head.querySelector<HTMLButtonElement>(".choose-all")!;
+    chooseAll.addEventListener("click", () =>
+      this.chooseAll?.(chooseAll.getAttribute("aria-checked") !== "true"),
+    );
+    for (const mode of ["redact", "replace"] as const)
+      head
+        .querySelector(`.mode-all[data-mode="${mode}"]`)!
+        .addEventListener("click", () => this.modeAll?.(mode));
     root.addEventListener("keydown", (event) => {
       if (
         event instanceof KeyboardEvent &&
@@ -822,6 +846,7 @@ export class Badge {
         },
       ),
     );
+    this.syncAll(findings);
     this.showActions();
     if (focusIndex >= 0)
       this.previewList
@@ -857,6 +882,49 @@ export class Badge {
     );
     this.unresolvedBox.hidden = values.length === 0;
     this.place();
+  }
+
+  /**
+   * Show in the header whether every value is included, and which action
+   * every included value shares, if any. The header's controls show only
+   * for two or more values.
+   *
+   * @param findings The preview rows, in order.
+   */
+  private syncAll(
+    findings: readonly {
+      kept?: boolean;
+      action?: "replace" | "redact" | "keep";
+    }[],
+  ): void {
+    const head = this.panel.querySelector<HTMLElement>(".preview-head")!;
+    // With one value, its own row already says the same
+    for (const control of head.querySelectorAll<HTMLElement>(
+      ".choose-all, .all-label, .modes",
+    ))
+      control.hidden = findings.length < 2;
+    head.classList.toggle("bulk", findings.length >= 2);
+    const included = findings.filter((item) => !item.kept);
+    head
+      .querySelector(".choose-all")!
+      .setAttribute(
+        "aria-checked",
+        included.length === findings.length
+          ? "true"
+          : included.length === 0
+            ? "false"
+            : "mixed",
+      );
+    for (const button of head.querySelectorAll<HTMLButtonElement>(".mode-all"))
+      button.setAttribute(
+        "aria-pressed",
+        String(
+          included.length > 0 &&
+            included.every(
+              (item) => (item.action ?? "replace") === button.dataset.mode,
+            ),
+        ),
+      );
   }
 
   /** Per-type counts only when there are no preview rows saying the same. */
@@ -930,6 +998,13 @@ export class Badge {
         rechecking ||
         (control.classList.contains("mode") &&
           control.closest("li")?.dataset.kept === "true");
+    for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
+      ".choose-all, .mode-all",
+    ))
+      control.disabled =
+        this.busy ||
+        rechecking ||
+        (control.classList.contains("mode-all") && chosen === 0);
     this.actions.hidden = false;
     this.buttons.pseudonymize.disabled =
       this.busy || rechecking || (skipped > 0 && chosen === 0 && !intercepted);

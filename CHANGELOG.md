@@ -9,6 +9,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Keep checking the rest of a message when some values can't be checked, such as two findings that overlap. Those values are listed in the badge and stay as typed, and a held send waits for you to deal with them.
 - Keep reviewing the rest of a PDF when part of it can't be checked. Each page lists what couldn't be checked, which goes in as written, and with sends held, Insert and Copy wait until you choose Insert anyway.
 - Keep the badge beside the chat box, not over its edge, on pages that scroll as a whole or save room for a scrollbar, such as ChatGPT when logged out.
+- Include, leave out, Mask, or Reversible mask every value at once from the top of the badge popup, without changing each one by one.
 - Include, leave out, Mask, or Reversible mask every value in a PDF at once with the All pages controls, in the sidebar or the larger view.
 
 ## [1.2.1] - 2026-11-24
