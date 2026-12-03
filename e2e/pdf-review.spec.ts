@@ -368,3 +368,30 @@ test("All pages controls change every value in the PDF from the sidebar or the l
   await expect(composer).not.toContainText("first@example.org");
   await expect(composer).not.toContainText("second@example.org");
 });
+
+test("says up front when names and addresses weren't checked in a PDF", async ({
+  extension,
+}, testInfo) => {
+  const panel = await extension.panel();
+  // Report the model down at the panel's messaging boundary
+  await panel.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    Object.defineProperty(chrome.runtime, "sendMessage", {
+      value: async (message: { type: string }) => {
+        const response = await original(message);
+        return message.type === "pdf-scan" && !("error" in response)
+          ? { ...response, modelUnavailable: true }
+          : response;
+      },
+    });
+  });
+  await panel
+    .locator('input[type="file"]')
+    .setInputFiles(pagedPdf([["first@example.org"]], "one.pdf"));
+  await expect(panel.locator("#pdf-model-down")).toBeVisible();
+  await expect(panel.locator("#pdf-model-down")).toContainText(
+    "Names and addresses aren't being checked",
+  );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  await panel.screenshot({ path: testInfo.outputPath("pdf-model-down.png") });
+});
