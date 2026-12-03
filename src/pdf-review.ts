@@ -25,6 +25,76 @@ export function pdfChunks(text: string): PdfChunk[] {
   }
   return chunks;
 }
+/** The smallest part of a page that's checked on its own. */
+export const MIN_CORE = 100;
+
+/** The most context a part borrows from each side. */
+const MARGIN = 512;
+
+/**
+ * A part of a page to check, with context from each side so values that
+ * cross its edges are seen whole.
+ *
+ * @param text The page's text.
+ * @param coreStart Where the part starts.
+ * @param coreEnd Where the part ends.
+ * @param margin How much context to borrow from each side.
+ * @returns The part, not yet checked.
+ */
+function chunkOf(
+  text: string,
+  coreStart: number,
+  coreEnd: number,
+  margin: number,
+): PdfChunk {
+  const start = Math.max(0, coreStart - margin);
+  return {
+    text: text.slice(start, Math.min(text.length, coreEnd + margin)),
+    start,
+    coreStart,
+    coreEnd,
+    findings: [],
+    policyVersion: "",
+  };
+}
+
+/**
+ * Split a part whose check failed in two, so each half can be checked on
+ * its own and only the text that fails stays unchecked. It splits at a space
+ * near the middle where there is one, so no word is cut, and each half
+ * borrows less context, so a failing value isn't checked again with both.
+ *
+ * @param text The page's text.
+ * @param chunk The part that failed.
+ * @returns The two halves, or nothing if the part is already too small.
+ */
+export function splitChunk(
+  text: string,
+  chunk: PdfChunk,
+): [PdfChunk, PdfChunk] | undefined {
+  const length = chunk.coreEnd - chunk.coreStart;
+  if (length < 2 * MIN_CORE) return undefined;
+  const middle = chunk.coreStart + Math.floor(length / 2);
+  // The nearest space within a few words of the middle
+  const reach = Math.floor(MIN_CORE / 2);
+  let split = middle;
+  for (let offset = 0; offset <= reach; offset++) {
+    if (/\s/.test(text[middle + offset] ?? "")) {
+      split = middle + offset;
+      break;
+    }
+    if (/\s/.test(text[middle - offset] ?? "")) {
+      split = middle - offset;
+      break;
+    }
+  }
+  const margin = Math.min(MARGIN, Math.floor(length / 8));
+  return [
+    chunkOf(text, chunk.coreStart, split, margin),
+    chunkOf(text, split, chunk.coreEnd, margin),
+  ];
+}
+
 export function owned(chunk: PdfChunk, finding: PdfFinding): boolean {
   const start = chunk.start + finding.start;
   return start >= chunk.coreStart && start < chunk.coreEnd;

@@ -5,6 +5,7 @@ import {
   pdfChunks,
   pdfPieces,
   setAsideOverlaps,
+  splitChunk,
 } from "./pdf-review";
 
 test("overlapping chunks own each exact original span once without dropping source text", () => {
@@ -119,4 +120,50 @@ test("pieces cover the page in order with no gaps", () => {
     expect(piece.end).toBeGreaterThan(piece.start);
     if (i) expect(piece.start).toBe(pieces[i - 1].end);
   }
+});
+
+test("splits a failed part at a space near its middle", () => {
+  const text = `${"a".repeat(499)} ${"b".repeat(500)}`;
+  const [chunk] = pdfChunks(text);
+
+  const halves = splitChunk(text, chunk)!;
+
+  expect(halves.map(({ coreStart, coreEnd }) => [coreStart, coreEnd])).toEqual([
+    [0, 499],
+    [499, 1000],
+  ]);
+});
+
+test("the halves cover the part, each with less context from its sides", () => {
+  const text = "word ".repeat(4000);
+  const chunk = pdfChunks(text)[1];
+
+  const [left, right] = splitChunk(text, chunk)!;
+
+  expect(left.coreStart).toBe(chunk.coreStart);
+  expect(left.coreEnd).toBe(right.coreStart);
+  expect(right.coreEnd).toBe(chunk.coreEnd);
+  for (const half of [left, right]) {
+    expect(half.text).toBe(
+      text.slice(half.start, half.start + half.text.length),
+    );
+    expect(half.coreStart - half.start).toBeLessThanOrEqual(512);
+    expect(half.start + half.text.length - half.coreEnd).toBeLessThanOrEqual(
+      512,
+    );
+  }
+});
+
+test("splits text with no spaces at its middle", () => {
+  const text = "x".repeat(1000);
+
+  const [left] = splitChunk(text, pdfChunks(text)[0])!;
+
+  expect(left.coreEnd).toBe(500);
+});
+
+test("doesn't split a part that's already small", () => {
+  const text = "x".repeat(199);
+
+  expect(splitChunk(text, pdfChunks(text)[0])).toBeUndefined();
 });
