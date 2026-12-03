@@ -6,8 +6,8 @@
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { MASK_ONLY_NOTE, OFF_TITLE } from "./badge";
-import { MODEL_DOWN } from "./notices";
+import { OFF_TITLE } from "./badge";
+import { MODEL_DOWN, VAULT_DOWN, VAULT_DOWN_REASON } from "./notices";
 import { DEFAULT_SETTINGS } from "./settings";
 let savedSettings = { ...DEFAULT_SETTINGS };
 let settingsFailure = false;
@@ -2277,7 +2277,7 @@ function maskOnlyReply(request: Request): unknown {
   };
 }
 
-test("without the vault, Reversible mask is off, the popup says why, and Mask applies", async () => {
+test("without the vault, the popup warns up front, Reversible mask says why it's off, and Mask applies", async () => {
   const seen: Request[] = [];
   const box = await start(async (request) => {
     seen.push(request);
@@ -2285,13 +2285,25 @@ test("without the vault, Reversible mask is off, the popup says why, and Mask ap
   });
   await type(box, "my email is jane@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  const note = root.querySelector<HTMLElement>(".mask-only")!;
-  expect(note.hidden).toBe(false);
-  expect(note.textContent).toBe(MASK_ONLY_NOTE);
+  expect(root.querySelector(".notices")!.textContent).toContain(
+    VAULT_DOWN.title,
+  );
+  expect(root.querySelector(".notices")!.textContent).toContain(
+    VAULT_DOWN.body,
+  );
+  expect(root.querySelector<HTMLElement>(".dot")!.title).toBe(
+    `1 found · ${VAULT_DOWN.title}`,
+  );
+  const reversible = root.querySelector<HTMLButtonElement>(
+    'li .mode[data-mode="replace"]',
+  )!;
+  expect(reversible.disabled).toBe(true);
+  expect(reversible.title).toBe(VAULT_DOWN_REASON);
+  expect(reversible.getAttribute("aria-description")).toBe(VAULT_DOWN_REASON);
   expect(
-    root.querySelector<HTMLButtonElement>('li .mode[data-mode="replace"]')!
-      .disabled,
-  ).toBe(true);
+    root.querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
+      .title,
+  ).toBe("");
   expect(
     root.querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
       .disabled,
@@ -2302,9 +2314,52 @@ test("without the vault, Reversible mask is off, the popup says why, and Mask ap
     expect.objectContaining({ type: "apply", previewId: "mask-only" }),
   );
   expect(box.value).toBe("my email is [EMAIL]");
-  expect(root.querySelector(".progress")!.textContent).toContain(
-    "Nothing was saved.",
+  expect(root.querySelector(".progress")!.textContent).toBe(
+    "Applied. 1 masked; 0 reversibly masked.",
   );
+});
+
+test("without the vault and the model, both warnings show and the All Reversible mask says why it's off", async () => {
+  const email = {
+    original: "jane@example.com",
+    entityType: "EMAIL",
+    marker: "[EMAIL]",
+    action: "redact",
+    kept: false,
+  };
+  const box = await start(async (request) =>
+    request.type === "scan"
+      ? {
+          seq: request.seq,
+          enabled: true,
+          counts: { EMAIL: 2 },
+          blockSends: false,
+          previewId: "mask-only",
+          maskOnly: true,
+          modelUnavailable: true,
+          findings: [
+            { ...email, start: 12, end: 28 },
+            { ...email, start: 33, end: 49 },
+          ],
+        }
+      : maskOnlyReply(request),
+  );
+  await type(box, "my email is jane@example.com and jane@example.com");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  expect(
+    [...root.querySelectorAll(".notice strong")].map(
+      (title) => title.textContent,
+    ),
+  ).toEqual([VAULT_DOWN.title, MODEL_DOWN.title]);
+  const all = root.querySelector<HTMLButtonElement>(
+    '.mode-all[data-mode="replace"]',
+  )!;
+  expect(all.disabled).toBe(true);
+  expect(all.title).toBe(VAULT_DOWN_REASON);
+  expect(
+    root.querySelector<HTMLButtonElement>('.mode-all[data-mode="redact"]')!
+      .disabled,
+  ).toBe(false);
 });
 
 test("without the vault, a paste isn't masked automatically", async () => {
