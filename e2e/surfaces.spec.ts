@@ -738,9 +738,12 @@ test("the side panel opens only on supported sites that checking is on for", asy
     `panel.html?tab=${tabId}`,
   ]);
 
-  // Turning the site off closes its panel, and the icon shows the popup
+  // Turning the site off closes its panel, and the icon shows the popup. Edge
+  // closes a hidden panel only once its tab is shown again, so check from the
+  // chat tab, as a user would see it.
   const options = await extension.options();
   await options.locator('input[value="chatgpt.com"]').uncheck();
+  await chat.bringToFront();
   await expect.poll(() => extension.openViews("SIDE_PANEL")).toEqual([]);
   await extension.clickToolbar(chat);
   await expect
