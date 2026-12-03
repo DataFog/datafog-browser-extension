@@ -157,6 +157,38 @@ function showStatus(text: string): void {
 let saving = Promise.resolve();
 
 /**
+ * Whether the vault can't be opened right now.
+ *
+ * @returns Whether it's unavailable; false if that can't be told.
+ */
+async function vaultDown(): Promise<boolean> {
+  try {
+    const response: unknown = await chrome.runtime.sendMessage({
+      type: "vault-status",
+    });
+    return (
+      typeof response === "object" &&
+      response !== null &&
+      "access" in response &&
+      response.access === "unavailable"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Say a change couldn't be saved, and that the vault is why when it is.
+ */
+async function saveFailed(): Promise<void> {
+  showStatus(
+    (await vaultDown())
+      ? "Couldn't save, since the vault is unavailable right now. datafog will keep trying to open the vault. Try again later."
+      : "Couldn't save. Try again.",
+  );
+}
+
+/**
  * Save one change, leaving the rest as saved, since the side panel may have
  * changed a list since this page loaded.
  *
@@ -170,7 +202,7 @@ function save(change: Partial<Settings>): Promise<void> {
       showStatus("Saved");
     })
     // A failed save leaves the rest to run
-    .catch(() => showStatus("Couldn't save. Try again."));
+    .catch(saveFailed);
   return saving;
 }
 

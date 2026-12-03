@@ -1,4 +1,6 @@
 /** Shared document view; only mounted inside extension-owned pages. */
+import { VAULT_DOWN_REASON } from "./notices";
+
 export type PdfViewMode = "original" | "as-sent";
 export type PdfViewAction = "replace" | "redact" | "keep";
 export interface PdfViewFinding {
@@ -24,6 +26,8 @@ export interface PdfViewerSnapshot {
   status: string;
   mode?: PdfViewMode;
   selectedId?: string;
+  /** Whether the vault can't be opened, so values can only be masked. */
+  maskOnly?: boolean;
 }
 /** An action for every value at once: include brings back left-out ones. */
 export type PdfAllAction = PdfViewAction | "include";
@@ -64,10 +68,22 @@ export function validViewFindings(page: PdfViewPage): PdfViewFinding[] {
       return true;
     });
 }
+/**
+ * Turn a Reversible mask button off while the vault can't be opened, saying
+ * why as a tooltip and to screen readers.
+ *
+ * @param button The button.
+ */
+function reversibleOff(button: HTMLButtonElement): void {
+  button.disabled = true;
+  button.title = VAULT_DOWN_REASON;
+  button.setAttribute("aria-description", VAULT_DOWN_REASON);
+}
 export function findingControls(
   finding: PdfViewFinding,
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
+  maskOnly = false,
 ): HTMLElement {
   const controls = document.createElement("div");
   controls.className = "pdf-value-controls";
@@ -83,7 +99,8 @@ export function findingControls(
     onCommand({
       type: "action",
       id: finding.id,
-      action: finding.action === "keep" ? "replace" : "keep",
+      action:
+        finding.action !== "keep" ? "keep" : maskOnly ? "redact" : "replace",
     }),
   );
   controls.append(check);
@@ -96,6 +113,7 @@ export function findingControls(
     button.textContent = label;
     button.setAttribute("aria-pressed", String(finding.action === action));
     button.disabled = working;
+    if (maskOnly && action === "replace") reversibleOff(button);
     button.addEventListener("click", () =>
       onCommand({ type: "action", id: finding.id, action }),
     );
@@ -138,7 +156,12 @@ export function renderPdfView(
     );
     wrap.append(mark);
     if (finding.id === selectedId) {
-      const controls = findingControls(finding, snapshot.working, onCommand);
+      const controls = findingControls(
+        finding,
+        snapshot.working,
+        onCommand,
+        snapshot.maskOnly,
+      );
       controls.classList.add("pdf-inline-controls");
       controls.setAttribute("aria-label", `Controls for ${finding.original}`);
       wrap.append(controls);
@@ -158,12 +181,15 @@ export function renderPdfView(
  * @param pages Every page, so the controls cover the whole document.
  * @param working Whether a change is in progress.
  * @param onCommand What to do with a choice.
+ * @param maskOnly Whether the vault can't be opened, so values can only be
+ * masked.
  */
 export function renderAllControls(
   container: HTMLElement,
   pages: readonly PdfViewPage[],
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
+  maskOnly = false,
 ): void {
   const focused = container.querySelector<HTMLElement>(":focus")?.dataset.all;
   const findings = pages.flatMap((page) => page.findings);
@@ -210,6 +236,7 @@ export function renderAllControls(
       ),
     );
     button.disabled = working || included.length === 0;
+    if (maskOnly && action === "replace") reversibleOff(button);
     button.addEventListener("click", () => onCommand({ type: "all", action }));
     modes.append(button);
   }

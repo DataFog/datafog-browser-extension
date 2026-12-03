@@ -1,6 +1,6 @@
 /** File contents and review state live only in extension-owned documents. */
 import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
-import { MODEL_DOWN } from "./notices";
+import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
 import { LABELS } from "./settings";
 import type {
   PdfDraft,
@@ -81,6 +81,8 @@ let phase: "empty" | "reading" | "review" | "inserted" = "empty";
 let holdUnchecked = false;
 /** Whether any part of the file was checked without names and addresses. */
 let modelDown = false;
+/** Whether the file was checked without the vault, so only Mask works. */
+let maskOnly = false;
 /** Set once the user chooses to insert unchecked text anyway. */
 let insertAnyway = false;
 
@@ -141,8 +143,10 @@ function clear(): void {
   holdUnchecked = false;
   insertAnyway = false;
   modelDown = false;
+  maskOnly = false;
   el("pdf-hold").hidden = true;
   el("pdf-model-down").hidden = true;
+  el("pdf-vault-down").hidden = true;
   pickerState();
   setPhase("empty");
 }
@@ -160,6 +164,7 @@ function snapshot(): PdfViewerSnapshot {
     working: working || previewPending,
     mode,
     selectedId,
+    maskOnly,
     status: el("pdf-status").textContent ?? "",
     pages: pages.map((entry, pageIndex) => ({
       pageNumber: entry.page.pageNumber,
@@ -260,7 +265,13 @@ function render(): void {
   if (phase !== "review") return;
   const state = snapshot();
   renderPdfView(el("pdf-preview"), state, command);
-  renderAllControls(el("pdf-all"), state.pages, state.working, command);
+  renderAllControls(
+    el("pdf-all"),
+    state.pages,
+    state.working,
+    command,
+    maskOnly,
+  );
   updatePdfViewer(state);
   el("pdf-original").setAttribute("aria-pressed", String(mode === "original"));
   el("pdf-as-sent").setAttribute("aria-pressed", String(mode === "as-sent"));
@@ -274,6 +285,7 @@ function render(): void {
     state.pages[state.pageIndex]?.warnings.join(" ") ?? "";
   el("pdf-hold").hidden = !holding();
   el("pdf-model-down").hidden = !modelDown;
+  el("pdf-vault-down").hidden = !maskOnly;
   anyway.disabled = working;
   insert.disabled = working || previewPending || !preview || holding();
   copy.disabled = insert.disabled;
@@ -402,6 +414,8 @@ function command(action: PdfViewerCommand): void {
     return;
   }
   if (working || previewPending) return;
+  // Nothing can be reversibly masked without the vault
+  if (maskOnly && "action" in action && action.action === "replace") return;
   if (action.type === "all") {
     setAll(action.action);
     return;
@@ -437,7 +451,9 @@ function setAll(action: PdfAllAction): void {
           action !== "include"
             ? action
             : finding.action === "keep"
-              ? "replace"
+              ? maskOnly
+                ? "redact"
+                : "replace"
               : finding.action;
         changed ||= finding.action !== next;
         finding.action = next;
@@ -452,6 +468,8 @@ interface ChunkScan {
   blockSends: boolean;
   /** Names and addresses weren't checked in this part. */
   modelUnavailable?: boolean;
+  /** The vault couldn't be opened, so values can only be masked. */
+  maskOnly?: boolean;
 }
 /** The most extra checks one file gets for narrowing down failures. */
 const MAX_SPLITS = 64;
@@ -507,6 +525,7 @@ async function checkPart(
   chunk.policyVersion = response.policyVersion;
   holdUnchecked = response.blockSends;
   modelDown ||= response.modelUnavailable === true;
+  maskOnly ||= response.maskOnly === true;
   entry.setAside.push(
     ...(response.unresolved ?? [])
       .map((span) => ({
@@ -685,9 +704,15 @@ async function finish(
     status("Inserting approved text…");
     insertionDispatched = true;
     await ask({ type: "pdf-insert", draft: target, text });
+    // Said after clearing, which forgets the review
+    const masked = maskOnly;
     clear();
     setPhase("inserted");
-    status("Inserted into your draft.");
+    status(
+      masked
+        ? "Inserted with every included value masked."
+        : "Inserted into your draft.",
+    );
   } catch (error) {
     if (mine !== generation) return;
     const code = error instanceof Error ? error.message : "pdf_failed";
@@ -718,12 +743,20 @@ picker.addEventListener("change", () => {
 });
 // The limit comes from the same number the reader checks, so they agree
 el("pdf-size-limit").textContent = `Up to ${MAX_PDF_MB} MB`;
-{
-  // The same words as the badge, so the two never disagree
+/**
+ * Fill a banner with a notice, in the same words as the badge so the two
+ * never disagree.
+ *
+ * @param id The banner.
+ * @param notice What isn't working.
+ */
+function showNotice(id: string, { title, body }: Notice): void {
   const heading = document.createElement("strong");
-  heading.textContent = MODEL_DOWN.title;
-  el("pdf-model-down").replaceChildren(heading, MODEL_DOWN.body);
+  heading.textContent = title;
+  el(id).replaceChildren(heading, body);
 }
+showNotice("pdf-vault-down", VAULT_DOWN);
+showNotice("pdf-model-down", MODEL_DOWN);
 el("pdf-drop").addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();

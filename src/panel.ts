@@ -60,9 +60,14 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-info]")) {
 const chip = element("vault-chip");
 chip.addEventListener("click", () => toggleInfo(chip, "vault-info"));
 
+/**
+ * Say the vault can't be opened, what still works, and why, by code.
+ *
+ * @param code Why it can't be opened.
+ */
 function failure(code: string): void {
   error.hidden = false;
-  error.textContent = `Your vault couldn't open. Nothing was lost. (${code})`;
+  error.textContent = `The vault is unavailable right now. Everything in it stays as it was. Masking still works in the chat box and PDF review, but Reversible mask and restoring originals are unavailable until the vault is accessible again. (${code})`;
 }
 async function ask<T>(
   request:
@@ -391,8 +396,12 @@ async function refresh(): Promise<void> {
     ])
       element(id).replaceChildren();
   } else {
-    access = response.state === "unlocked" ? "ready" : "unavailable";
-    error.hidden = true;
+    access =
+      response.state === "unlocked" && response.access !== "unavailable"
+        ? "ready"
+        : "unavailable";
+    if (access === "ready") error.hidden = true;
+    else failure(response.reviewError ?? "vault_unavailable");
     renderOriginals(response);
     // Older tokens still restore through search, so only an empty list
     // needs words
@@ -456,7 +465,7 @@ element("lookup").addEventListener("submit", (event) => {
     if (version !== renderVersion) return;
     element("lookup-result").textContent =
       "error" in response
-        ? "Couldn't read your vault. Try again."
+        ? "Originals are unavailable while the vault can't be opened. datafog will keep trying to open the vault. Try again later."
         : response.restored
           ? response.text
           : "No original saved for this placeholder.";

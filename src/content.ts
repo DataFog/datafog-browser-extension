@@ -7,7 +7,7 @@
  */
 
 import { Badge } from "./badge";
-import { MODEL_DOWN } from "./notices";
+import { MODEL_DOWN, VAULT_DOWN } from "./notices";
 import {
   type BlockSendsResponse,
   type ErrorResponse,
@@ -92,6 +92,8 @@ let kept: KeepPlace[] = [];
 let redacted: KeepPlace[] = [];
 let choicesText = "";
 let previewId: string | undefined;
+// Whether the last check was made without the vault, so only Mask works
+let maskOnly = false;
 /** Whether checking is on. Assumed on if the setting can't be read, so a scan reports why. */
 let enabled = true;
 let autoReplaceOnPaste = false;
@@ -317,6 +319,8 @@ async function scanNow(force = false): Promise<void> {
   blockSends = response.blockSends;
   findings = response.findings ?? [];
   previewId = response.previewId;
+  maskOnly = response.maskOnly === true;
+  badge.setMaskOnly(maskOnly);
   badge.preview(findings);
   // Values that couldn't be checked stay as typed, so they count as found:
   // a held send waits for the user to deal with them
@@ -324,7 +328,10 @@ async function scanNow(force = false): Promise<void> {
   const found = Object.keys(response.counts).length > 0 || setAside.length > 0;
   scanState = { kind: "checked", text, found };
   // What isn't working is said up front, whatever was found
-  const notices = response.modelUnavailable ? [MODEL_DOWN] : [];
+  const notices = [
+    ...(response.maskOnly ? [VAULT_DOWN] : []),
+    ...(response.modelUnavailable ? [MODEL_DOWN] : []),
+  ];
   if (!response.enabled) badge.show({ kind: "off" });
   else
     badge.show(
@@ -354,7 +361,9 @@ async function scanNow(force = false): Promise<void> {
     found &&
     previewId &&
     autoReplaceOnPaste &&
-    response.enabled
+    response.enabled &&
+    // Without the vault, pasted values aren't masked for good unasked
+    !response.maskOnly
   ) {
     pasteIntent = null;
     dropHeldSend();
@@ -847,6 +856,8 @@ async function select(
   redacted = nextRedacted;
   findings = response.findings ?? [];
   previewId = response.previewId;
+  maskOnly = response.maskOnly === true;
+  badge.setMaskOnly(maskOnly);
   badge.preview(findings);
   updateAction({ kind: "idle" });
 }
@@ -959,7 +970,7 @@ async function transform(
     kind: applied ? "complete" : "failed",
     message: applied
       ? mixed
-        ? `Applied. ${response.redacted ?? 0} masked; ${response.replaced ?? 0} reversibly masked.${response.saved ? " Originals saved in your vault." : " Nothing was saved."}`
+        ? `Applied. ${response.redacted ?? 0} masked; ${response.replaced ?? 0} reversibly masked.${response.saved ? " Originals saved in your vault." : maskOnly ? "" : " Nothing was saved."}`
         : response.warning
           ? "Masked. Originals saved; storage will retry a detail. Placeholders still restore."
           : "Masked. Originals saved in your vault."

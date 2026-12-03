@@ -49,6 +49,9 @@ function click(selector: string): void {
 }
 
 /** Load a fresh settings page. */
+// Whether the vault can't be opened, so saves fail
+let vaultUnavailable = false;
+
 async function start(): Promise<void> {
   await import("./options");
   await vi.waitFor(() => expect($('input[value="EMAIL"]')).not.toBeNull());
@@ -60,6 +63,7 @@ beforeEach(() => {
   document.body.innerHTML = BODY;
   stored = {};
   storageChanges = [];
+  vaultUnavailable = false;
   vi.stubGlobal("chrome", {
     runtime: {
       getManifest: () => ({ version: "1.2.3" }),
@@ -68,7 +72,12 @@ beforeEach(() => {
         if (request.type === "settings-get")
           return { ...DEFAULT_SETTINGS, ...stored.settings };
         if (request.type === "vault-delete") return deleteReply();
+        if (request.type === "vault-status")
+          return vaultUnavailable
+            ? { state: "locked", access: "unavailable" }
+            : { state: "unlocked", access: "ready" };
         if (request.type === "settings-save") {
+          if (vaultUnavailable) return { error: "vault_key_missing" };
           await chrome.storage.local.set({ settings: request.settings });
           return {};
         }
@@ -142,6 +151,17 @@ test("saves a checkbox right away, and only what it changed", async () => {
   expect(stored.settings?.off).toEqual(["claude.ai"]);
   await vi.advanceTimersByTimeAsync(1500);
   expect($("#status").textContent).toBe("");
+});
+
+test("says when a change couldn't be saved because the vault can't be opened", async () => {
+  await start();
+  vaultUnavailable = true;
+  click('input[value="DATE"]');
+  await vi.waitFor(() =>
+    expect($("#status").textContent).toBe(
+      "Couldn't save, since the vault is unavailable right now. datafog will keep trying to open the vault. Try again later.",
+    ),
+  );
 });
 
 test("says when a change couldn't be saved, and keeps saving later ones", async () => {

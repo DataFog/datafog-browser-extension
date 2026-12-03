@@ -1,7 +1,7 @@
 /** The offscreen boundary serializes encrypted state and fails closed. */
 import { beforeEach, expect, test, vi } from "vitest";
 import { checkFindings, redact } from "./detect";
-import type { OffscreenRequest, Request } from "./messages";
+import type { OffscreenRequest, PdfFinding, Request } from "./messages";
 import { DEFAULT_SETTINGS } from "./settings";
 
 const state = vi.hoisted(() => ({
@@ -36,6 +36,22 @@ vi.mock("./detect", () => ({
   checkFindings: vi.fn(async () => ({ counts: { EMAIL: 1 }, unresolved: [] })),
   unresolvedSpans: vi.fn((spans: unknown[]) => spans),
   redact: vi.fn(async () => ({ text: "[EMAIL]", edits: [] })),
+  maskFindings: vi.fn(async (text: string) => ({
+    findings: text.includes("a@b.co")
+      ? [
+          {
+            start: text.indexOf("a@b.co"),
+            end: text.indexOf("a@b.co") + 6,
+            original: "a@b.co",
+            entityType: "EMAIL",
+            marker: "[EMAIL]",
+            action: "redact",
+            kept: false,
+          },
+        ]
+      : [],
+    unresolved: [],
+  })),
   workspaceFindings: vi.fn(async () => []),
   skipChoices: vi.fn((scanner: unknown) => scanner),
 }));
@@ -162,16 +178,228 @@ test("keeps legacy global off semantics after encrypted migration", async () => 
   });
   expect(checkFindings).not.toHaveBeenCalled();
 });
-test("missing existing key refuses checking without resetting the store", async () => {
+test("missing existing key checks Mask only without resetting the store", async () => {
   state.access.mockRejectedValueOnce(
     Object.assign(new Error(), { code: "vault_key_missing" }),
   );
-  expect(await forward({ type: "scan", seq: 4, text: "a@b.co" })).toEqual({
-    error: "vault_key_missing",
+  const response = await forward({ type: "scan", seq: 4, text: "a@b.co" });
+  expect(response).toEqual({
+    result: expect.objectContaining({
+      seq: 4,
+      maskOnly: true,
+      counts: { EMAIL: 1 },
+      findings: [expect.objectContaining({ marker: "[EMAIL]" })],
+    }),
   });
   expect(state.create).not.toHaveBeenCalled();
   expect(state.write).not.toHaveBeenCalled();
-  expect(checkFindings).not.toHaveBeenCalled();
+  expect(state.preview).not.toHaveBeenCalled();
+});
+
+/**
+ * The preview ID in a scan or selection's response.
+ *
+ * @param response The response.
+ * @returns Its preview ID.
+ */
+function previewIdOf(response: unknown): string {
+  const result =
+    typeof response === "object" && response !== null && "result" in response
+      ? response.result
+      : undefined;
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("previewId" in result) ||
+    typeof result.previewId !== "string"
+  )
+    throw new Error("no preview");
+  return result.previewId;
+}
+
+/** Make every request find the vault out of reach. */
+function vaultDown(): void {
+  state.access.mockRejectedValue(
+    Object.assign(new Error(), { code: "vault_key_missing" }),
+  );
+}
+
+test("without the vault, choices and Apply mask for good and save nothing", async () => {
+  vaultDown();
+  const text = "mail a@b.co";
+  const scanned = await forward({ type: "scan", seq: 1, text, tabId: 3 });
+  const kept = await forward({
+    type: "select",
+    seq: 2,
+    text,
+    tabId: 3,
+    previewId: previewIdOf(scanned),
+    keep: [{ start: 5, end: 11 }],
+    // Reversible mask can't be chosen without the vault
+    redact: [],
+  });
+  expect(kept).toMatchObject({
+    result: { findings: [{ kept: true, action: "keep" }] },
+  });
+  const masked = await forward({
+    type: "select",
+    seq: 3,
+    text,
+    tabId: 3,
+    previewId: previewIdOf(kept),
+    keep: [],
+  });
+  expect(
+    await forward({
+      type: "apply",
+      text,
+      tabId: 3,
+      previewId: previewIdOf(masked),
+    }),
+  ).toEqual({
+    result: expect.objectContaining({
+      text: "mail [EMAIL]",
+      saved: false,
+      replaced: 0,
+      redacted: 1,
+    }),
+  });
+  expect(state.apply).not.toHaveBeenCalled();
+  expect(state.write).not.toHaveBeenCalled();
+});
+
+/**
+ * A PDF scan's result.
+ *
+ * @param response The response.
+ * @returns Its result.
+ */
+function pdfScanOf(response: unknown): {
+  policyVersion: string;
+  findings: PdfFinding[];
+} {
+  const result =
+    typeof response === "object" && response !== null && "result" in response
+      ? response.result
+      : undefined;
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("policyVersion" in result) ||
+    typeof result.policyVersion !== "string" ||
+    !("findings" in result) ||
+    !Array.isArray(result.findings)
+  )
+    throw new Error("no scan");
+  return { policyVersion: result.policyVersion, findings: result.findings };
+}
+
+test("without the vault, a PDF review masks for good and saves nothing", async () => {
+  vaultDown();
+  const draft = {
+    tabId: 1,
+    url: "https://chatgpt.com/",
+    text: "",
+    revision: 1,
+    documentId: "doc",
+  };
+  const text = "mail a@b.co";
+  const scanned = await forward({ type: "pdf-scan", text, draft });
+  expect(scanned).toMatchObject({
+    result: {
+      maskOnly: true,
+      findings: [{ start: 5, end: 11, action: "redact" }],
+    },
+  });
+  const { policyVersion, findings } = pdfScanOf(scanned);
+  const chunk = { id: "c1", text, findings, policyVersion };
+
+  // Reversible mask can't be chosen without the vault
+  expect(
+    await forward({
+      type: "pdf-preview",
+      draft,
+      chunks: [{ ...chunk, findings: [{ ...findings[0], action: "replace" }] }],
+    }),
+  ).toEqual({ error: "pdf_review_expired" });
+
+  const previewed = await forward({
+    type: "pdf-preview",
+    draft,
+    chunks: [chunk],
+  });
+  expect(previewed).toMatchObject({
+    result: {
+      policyVersion,
+      chunks: [{ id: "c1", text: "mail [EMAIL]" }],
+    },
+  });
+  const applied = await forward({
+    type: "pdf-apply",
+    draft,
+    previewId: previewIdOf(previewed),
+    policyVersion,
+  });
+  expect(applied).toMatchObject({
+    result: { saved: false, chunks: [{ text: "mail [EMAIL]" }] },
+  });
+  // The same preview can't be inserted twice
+  expect(
+    await forward({
+      type: "pdf-apply",
+      draft,
+      previewId: previewIdOf(previewed),
+      policyVersion,
+    }),
+  ).toEqual({ error: "pdf_review_expired" });
+  expect(state.write).not.toHaveBeenCalled();
+});
+
+test("without the vault, an old preview can't be applied", async () => {
+  vaultDown();
+  expect(
+    await forward({ type: "apply", text: "a@b.co", tabId: 3, previewId: "x" }),
+  ).toEqual({ error: "preview_expired" });
+});
+
+test("without the vault, reversible masking and restore still fail", async () => {
+  vaultDown();
+  expect(
+    await forward({ type: "pseudonymize", text: "a@b.co", tabId: 3 }),
+  ).toEqual({ error: "vault_key_missing" });
+  expect(await forward({ type: "restore", text: "[[EMAIL_A]]" })).toEqual({
+    error: "vault_key_missing",
+  });
+});
+
+test("without the vault, saved settings are read but never written", async () => {
+  state.preferences = {
+    version: 1,
+    policyVersion: "saved",
+    settings: { ...DEFAULT_SETTINGS, blockSends: true },
+    markers: [],
+  };
+  vaultDown();
+  expect(await forward({ type: "settings-get" })).toEqual({
+    result: expect.objectContaining({ blockSends: true }),
+  });
+  expect(state.write).not.toHaveBeenCalled();
+});
+
+test("without the vault, unreadable settings fall back to the defaults", async () => {
+  state.read.mockRejectedValue(
+    Object.assign(new Error(), { code: "preferences_key_missing" }),
+  );
+  vaultDown();
+  expect(
+    await forward(
+      { type: "settings-get" },
+      { ...DEFAULT_SETTINGS, blockSends: true },
+    ),
+  ).toEqual({
+    result: expect.objectContaining({ blockSends: true, enabled: true }),
+  });
+  expect(state.write).not.toHaveBeenCalled();
 });
 test("migration write failure retains legacy source and prevents scanning", async () => {
   state.write.mockRejectedValueOnce(
