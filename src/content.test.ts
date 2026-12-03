@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { OFF_TITLE } from "./badge";
+import { OFF_TITLE, PARTIAL_NOTE } from "./badge";
 import { DEFAULT_SETTINGS } from "./settings";
 let savedSettings = { ...DEFAULT_SETTINGS };
 let settingsFailure = false;
@@ -2180,4 +2180,39 @@ test("clears values that couldn't be checked once the text is clean", async () =
   response = CLEAN;
   await type(box, "Mail me today");
   expect(unresolvedRows()).toEqual([]);
+});
+
+test("says names and addresses weren't checked while the model is down", async () => {
+  const box = await start(async (request) =>
+    request.type === "scan"
+      ? {
+          seq: request.seq,
+          blockSends: false,
+          enabled: true,
+          counts: {},
+          modelUnavailable: true,
+        }
+      : {},
+  );
+  await type(box, "Ann lives on Elm St");
+
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  expect(root.querySelector(".dot")!.getAttribute("title")).toBe(
+    "Checked · names and addresses not checked",
+  );
+  expect(root.querySelector(".note")!.textContent).toBe(PARTIAL_NOTE);
+});
+
+test("doesn't hold a send only because the model is down", async () => {
+  const { box, sent } = await startBlocking(() => ({
+    ...CLEAN,
+    modelUnavailable: true,
+  }));
+  box.value = "Ann lives on Elm St";
+  box.dispatchEvent(new Event("input"));
+
+  expect(pressEnter(box)).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(sent).toHaveBeenCalledOnce();
 });

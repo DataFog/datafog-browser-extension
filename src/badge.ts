@@ -26,7 +26,11 @@ export type BadgeState =
   | { kind: "off" }
   | { kind: "idle" }
   | { kind: "checking" }
-  | { kind: "clean" }
+  | {
+      kind: "clean";
+      /** Names and addresses weren't checked. */
+      partial?: boolean;
+    }
   | {
       kind: "failed";
       code?: string;
@@ -39,7 +43,13 @@ export type BadgeState =
       counts: Record<string, number>;
       /** How many values couldn't be checked with the rest. */
       unresolved?: number;
+      /** Names and addresses weren't checked. */
+      partial?: boolean;
     };
+
+/** What the badge says while the model is down. */
+export const PARTIAL_NOTE =
+  "Names and addresses couldn't be checked right now. Everything else was.";
 
 /** The badge's gap from the chat box, in pixels. */
 const GAP = 8;
@@ -592,7 +602,9 @@ export class Badge {
       this.dot.replaceChildren(count);
       if (total > this.total) this.bump();
       this.total = total;
-      this.dot.title = `${total} found · click to review`;
+      this.dot.title = state.partial
+        ? `${total} found · names and addresses not checked`
+        : `${total} found · click to review`;
       this.title.textContent = `${items(total)} found`;
       this.listCounts(state.counts);
     } else if (state.kind === "failed") {
@@ -630,7 +642,11 @@ export class Badge {
       if (state.kind === "off") this.dot.title = OFF_TITLE;
       else
         this.dot.title =
-          state.kind === "clean" ? "Checked · nothing found" : "datafog";
+          state.kind !== "clean"
+            ? "datafog"
+            : state.partial
+              ? "Checked · names and addresses not checked"
+              : "Checked · nothing found";
       this.title.textContent =
         state.kind === "clean" ? "Nothing found" : "Waiting for text";
       this.list.replaceChildren();
@@ -651,7 +667,10 @@ export class Badge {
         : action;
     } else {
       // The lock icon in the header says this; no repeated footer copy
-      this.note.textContent = "";
+      this.note.textContent =
+        (state.kind === "found" || state.kind === "clean") && state.partial
+          ? PARTIAL_NOTE
+          : "";
     }
     // Reloading fixes an update, so there's nothing to report
     this.report.hidden =

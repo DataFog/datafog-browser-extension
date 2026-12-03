@@ -307,6 +307,8 @@ export interface ScanResponse {
   counts: Record<string, number>;
   /** Values that couldn't be checked; none when everything was. */
   unresolved?: UnresolvedSpan[];
+  /** Names and addresses weren't checked, because the model is down. */
+  modelUnavailable?: boolean;
   blockSends: boolean;
 }
 

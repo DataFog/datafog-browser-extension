@@ -330,8 +330,9 @@ async function scanNow(force = false): Promise<void> {
             kind: "found",
             counts: response.counts,
             unresolved: setAside.length,
+            partial: response.modelUnavailable,
           }
-        : { kind: "clean" },
+        : { kind: "clean", partial: response.modelUnavailable },
     );
   badge.setUnresolved(
     response.enabled

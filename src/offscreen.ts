@@ -516,6 +516,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
               ...host.unresolvedIn(request.text),
             ])
           : [],
+        modelUnavailable: settings.enabled && model.unavailable,
         ...preview,
         policyVersion: version,
         blockSends: blockingSends(settings),
