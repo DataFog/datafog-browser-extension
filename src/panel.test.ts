@@ -127,11 +127,13 @@ test("failed access offers retry without creating or deleting data", async () =>
   await start(() => (failed ? { error: "automatic_key_missing" } : READY));
   expect($("retry-access").hidden).toBe(false);
   expect($("unlocked").hidden).toBe(true);
+  expect($("vault-error").textContent).toContain("(automatic_key_missing)");
   expect(document.querySelector('input[type="password"]')).toBeNull();
   failed = false;
   $("retry-access").click();
   await settle();
   expect($("unlocked").hidden).toBe(false);
+  expect($("vault-error").hidden).toBe(true);
   expect(send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "vault-delete" }),
   );
@@ -415,7 +417,7 @@ test("connects as the active tab's panel when its address names none", async () 
   expect(connect).toHaveBeenCalledWith({ name: "3" });
 });
 
-test("a lookup while the vault can't be reached says originals are unavailable right now", async () => {
+test("a lookup while the vault can't be opened says originals are unavailable", async () => {
   await start((request) =>
     request.type === "restore"
       ? { error: "vault_key_missing" }
@@ -425,6 +427,21 @@ test("a lookup while the vault can't be reached says originals are unavailable r
   await submit("lookup");
   await settle();
   expect($("lookup-result").textContent).toBe(
-    "Originals are unavailable right now. Try again.",
+    "Originals are unavailable while the vault can't be opened. datafog will keep trying to open the vault. Try again later.",
   );
+});
+
+test("while the vault can't be opened, says what still works and why", async () => {
+  await start(() => ({
+    ...READY,
+    state: "locked",
+    access: "unavailable",
+    reviewError: "vault_key_missing",
+  }));
+  expect($("vault-error").hidden).toBe(false);
+  expect($("vault-error").textContent).toBe(
+    "The vault is unavailable right now. Everything in it stays as it was. Masking still works in the chat box and PDF review, but Reversible mask and restoring originals are unavailable until the vault is accessible again. (vault_key_missing)",
+  );
+  expect($("retry-access").hidden).toBe(false);
+  expect($("unlocked").hidden).toBe(true);
 });
