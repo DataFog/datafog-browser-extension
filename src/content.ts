@@ -315,13 +315,30 @@ async function scanNow(force = false): Promise<void> {
   findings = response.findings ?? [];
   previewId = response.previewId;
   badge.preview(findings);
-  const found = Object.keys(response.counts).length > 0;
+  // Values that couldn't be checked stay as typed, so they count as found:
+  // a held send waits for the user to deal with them
+  const setAside = response.unresolved ?? [];
+  const found = Object.keys(response.counts).length > 0 || setAside.length > 0;
   scanState = { kind: "checked", text, found };
   if (!response.enabled) badge.show({ kind: "off" });
   else
     badge.show(
-      found ? { kind: "found", counts: response.counts } : { kind: "clean" },
+      found
+        ? {
+            kind: "found",
+            counts: response.counts,
+            unresolved: setAside.length,
+          }
+        : { kind: "clean" },
     );
+  badge.setUnresolved(
+    response.enabled
+      ? setAside.map(({ start, end, entityType }) => ({
+          entityType,
+          original: text.slice(start, end),
+        }))
+      : [],
+  );
   const pasted = pasteIntent;
   if (
     pasted &&

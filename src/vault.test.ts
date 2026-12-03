@@ -1347,3 +1347,84 @@ test("PDF preview rejects omitted or duplicated findings", async () => {
     host.pdfPreview(chunks, PDF_DRAFT, DEFAULT_SETTINGS, "policy"),
   ).rejects.toMatchObject({ code: "pdf_review_expired" });
 });
+
+/**
+ * Make the review refuse any set of findings that includes certain values,
+ * as Core does for findings it can't review together.
+ *
+ * @param refused The values it refuses.
+ * @param code The error it throws.
+ */
+function refuseReviewOf(refused: string[], code = "review_conflict"): void {
+  const original = owner.prepareReview;
+  owner.prepareReview = (inputs, operationId) => {
+    if (
+      inputs.some((input) =>
+        input.scannerFindings.some((finding) =>
+          refused.includes(finding.matchedText),
+        ),
+      )
+    )
+      throw Object.assign(new Error(code), { code });
+    return original(inputs, operationId);
+  };
+}
+
+test("sets aside a value the review won't take, and reviews the rest", async () => {
+  const routing = await create();
+  refuseReviewOf(["al@example.org"]);
+
+  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
+
+  expect(host.status(routing).review?.map((item) => item.original)).toEqual([
+    "jane@example.com",
+  ]);
+  const at = TEXT.indexOf("al@example.org");
+  expect(host.unresolvedIn(TEXT)).toEqual([
+    { start: at, end: at + "al@example.org".length, entityType: "EMAIL" },
+  ]);
+  expect(host.unresolvedIn("other text")).toEqual([]);
+});
+
+test("lists every value set aside when the review takes none", async () => {
+  const routing = await create();
+  refuseReviewOf(["jane@example.com", "al@example.org"]);
+
+  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
+
+  expect(host.status(routing)).toMatchObject({
+    review: null,
+    reviewError: "nothing_found",
+  });
+  expect(host.unresolvedIn(TEXT).map(({ start }) => start)).toEqual([
+    TEXT.indexOf("jane@example.com"),
+    TEXT.indexOf("al@example.org"),
+  ]);
+});
+
+test("still reports a review failure no value causes", async () => {
+  const routing = await create();
+  owner.prepareReview = () => {
+    throw Object.assign(new Error("internal_error"), {
+      code: "internal_error",
+    });
+  };
+
+  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
+
+  expect(host.status(routing)).toMatchObject({
+    review: null,
+    reviewError: "internal_error",
+  });
+  expect(host.unresolvedIn(TEXT)).toEqual([]);
+});
+
+test("forgets what was set aside when the review is cancelled", async () => {
+  await create();
+  refuseReviewOf(["al@example.org"]);
+  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
+
+  host.cancel();
+
+  expect(host.unresolvedIn(TEXT)).toEqual([]);
+});

@@ -34,7 +34,12 @@ export type BadgeState =
       /** What failed, when it was an action on found values. */
       action?: "redact" | "pseudonymize";
     }
-  | { kind: "found"; counts: Record<string, number> };
+  | {
+      kind: "found";
+      counts: Record<string, number>;
+      /** How many values couldn't be checked with the rest. */
+      unresolved?: number;
+    };
 
 /** The badge's gap from the chat box, in pixels. */
 const GAP = 8;
@@ -179,6 +184,12 @@ const STYLE = `
     border-radius: var(--df-radius-pill); background: var(--df-token-bg);
     color: var(--df-token-text); font: 11px/1.5 var(--df-mono);
   }
+  .unresolved { margin: 0 0 8px; }
+  .unresolved p { margin: 0 0 4px; color: var(--df-accent-text); font-size: 12px; font-weight: 600; }
+  .unresolved li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 4px 0; border-top: 1px solid var(--df-line); }
+  .unresolved li:first-child { border-top: 0; }
+  .unresolved .type { flex: none; color: var(--df-muted); font: 10px/1.2 var(--df-mono); text-transform: uppercase; letter-spacing: 0.08em; }
+  .unresolved .original { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--df-text); font-weight: 500; }
   .note, .progress { margin: 0; color: var(--df-muted); font-size: 12px; }
   .note:empty, .progress:empty { display: none; }
   .files, .paused {
@@ -309,6 +320,9 @@ export class Badge {
   private settled: BadgeState["kind"] = "hidden";
   /** The last count shown, so a rise can be pointed out. */
   private total = 0;
+  /** How many found values can be masked, leaving out any set aside. */
+  private maskable = 0;
+  private readonly unresolvedBox: HTMLDivElement;
   private resize = new ResizeObserver(() => this.reposition());
   private frame = 0;
   private busy = false;
@@ -357,7 +371,7 @@ export class Badge {
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
           <ul class="counts"></ul>
-          <div class="preview-head"><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div></div><ul class="preview"></ul><p class="progress" role="status"></p><p class="note"></p>
+          <div class="preview-head"><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div></div><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
           <p class="report" hidden>
             Report this problem to
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
@@ -397,6 +411,7 @@ export class Badge {
     this.toast.append(toastText, toastUndo);
     this.wrap.append(this.toast);
     this.previewList = root.querySelector(".preview")!;
+    this.unresolvedBox = root.querySelector(".unresolved")!;
     this.progress = root.querySelector(".progress")!;
     const tooltip = root.querySelector<HTMLElement>(".tooltip")!;
     const showTooltip = () => {
@@ -538,11 +553,15 @@ export class Badge {
     if (recheck) this.dot.dataset.previous = previous;
     else delete this.dot.dataset.previous;
 
+    // Values set aside belong to a result; a re-check keeps them in view
+    if (state.kind !== "found" && state.kind !== "checking")
+      this.setUnresolved([]);
     if (state.kind === "found") {
-      const total = Object.values(state.counts).reduce(
+      this.maskable = Object.values(state.counts).reduce(
         (sum, count) => sum + count,
         0,
       );
+      const total = this.maskable + (state.unresolved ?? 0);
       const count = document.createElement("span");
       count.className = "count";
       count.textContent = total > 99 ? "99+" : String(total);
@@ -813,6 +832,33 @@ export class Badge {
     this.place();
   }
 
+  /**
+   * List the values that couldn't be checked with the rest, which stay as
+   * typed.
+   *
+   * @param values Each value's type and text, in text order.
+   */
+  setUnresolved(
+    values: readonly { entityType: string; original: string }[],
+  ): void {
+    this.unresolvedBox.querySelector("ul")!.replaceChildren(
+      ...values.map(({ entityType, original }) => {
+        const row = document.createElement("li");
+        const type = document.createElement("span");
+        type.className = "type";
+        type.textContent = LABELS[entityType] ?? entityType;
+        const value = document.createElement("span");
+        value.className = "original";
+        value.title = original;
+        value.textContent = original;
+        row.append(type, value);
+        return row;
+      }),
+    );
+    this.unresolvedBox.hidden = values.length === 0;
+    this.place();
+  }
+
   /** Per-type counts only when there are no preview rows saying the same. */
   private syncLists(): void {
     this.previewList.hidden = this.previewList.childElementCount === 0;
@@ -864,7 +910,8 @@ export class Badge {
     const rechecking =
       this.kind === "checking" && this.dot.dataset.previous === "found";
     const found = this.kind === "found" || rechecking;
-    this.buttons.pseudonymize.hidden = !found;
+    // Nothing to apply when every value found was set aside
+    this.buttons.pseudonymize.hidden = !found || this.maskable === 0;
     const intercepted = !this.paused.hidden;
     this.buttons.send.disabled = this.busy;
     const skipped =
