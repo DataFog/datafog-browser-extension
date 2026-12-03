@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { OFF_TITLE } from "./badge";
+import { MASK_ONLY_NOTE, OFF_TITLE } from "./badge";
 import { MODEL_DOWN } from "./notices";
 import { DEFAULT_SETTINGS } from "./settings";
 let savedSettings = { ...DEFAULT_SETTINGS };
@@ -2236,4 +2236,91 @@ test("doesn't hold a send only because the model is down", async () => {
   await vi.advanceTimersByTimeAsync(0);
 
   expect(sent).toHaveBeenCalledOnce();
+});
+
+/**
+ * Answer as the offscreen document does while the vault can't be reached:
+ * every value masked for good, unless left out.
+ *
+ * @param request The request.
+ * @returns The answer.
+ */
+function maskOnlyReply(request: Request): unknown {
+  if (request.type === "apply")
+    return {
+      text: "my email is [EMAIL]",
+      edits: [{ start: 12, end: 28, replacement: "[EMAIL]" }],
+      applied: true,
+      replaced: 0,
+      redacted: 1,
+      saved: false,
+    };
+  if (request.type !== "scan" && request.type !== "select") return {};
+  return {
+    seq: request.seq,
+    enabled: true,
+    counts: { EMAIL: 1 },
+    blockSends: false,
+    previewId: "mask-only",
+    maskOnly: true,
+    findings: [
+      {
+        start: 12,
+        end: 28,
+        original: "jane@example.com",
+        entityType: "EMAIL",
+        marker: "[EMAIL]",
+        action: "redact",
+        kept: false,
+      },
+    ],
+  };
+}
+
+test("without the vault, Reversible mask is off, the popup says why, and Mask applies", async () => {
+  const seen: Request[] = [];
+  const box = await start(async (request) => {
+    seen.push(request);
+    return maskOnlyReply(request);
+  });
+  await type(box, "my email is jane@example.com");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const note = root.querySelector<HTMLElement>(".mask-only")!;
+  expect(note.hidden).toBe(false);
+  expect(note.textContent).toBe(MASK_ONLY_NOTE);
+  expect(
+    root.querySelector<HTMLButtonElement>('li .mode[data-mode="replace"]')!
+      .disabled,
+  ).toBe(true);
+  expect(
+    root.querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
+      .disabled,
+  ).toBe(false);
+  panelButton("pseudonymize").click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toContainEqual(
+    expect.objectContaining({ type: "apply", previewId: "mask-only" }),
+  );
+  expect(box.value).toBe("my email is [EMAIL]");
+  expect(root.querySelector(".progress")!.textContent).toContain(
+    "Nothing was saved.",
+  );
+});
+
+test("without the vault, a paste isn't masked automatically", async () => {
+  const seen: Request[] = [];
+  const box = await start(async (request) => {
+    seen.push(request);
+    return maskOnlyReply(request);
+  });
+  savedSettings.autoReplaceOnPaste = true;
+  await fromWorker({ type: "recheck" });
+  await vi.advanceTimersByTimeAsync(0);
+  await pasteText(box, "my email is jane@example.com");
+  expect(
+    seen.some(
+      (request) => request.type === "pseudonymize" || request.type === "apply",
+    ),
+  ).toBe(false);
+  expect(box.value).toBe("my email is jane@example.com");
 });

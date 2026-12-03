@@ -215,6 +215,7 @@ const STYLE = `
   .unresolved .type { flex: none; color: var(--df-muted); font: 10px/1.2 var(--df-mono); text-transform: uppercase; letter-spacing: 0.08em; }
   .unresolved .original { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--df-text); font-weight: 500; }
   .note, .progress { margin: 0; color: var(--df-muted); font-size: 12px; }
+  .mask-only { margin: 0 0 8px; color: var(--df-accent-text); font-size: 12px; font-weight: 600; }
   .note:empty, .progress:empty { display: none; }
   .files, .paused {
     display: flex; gap: 6px; align-items: flex-start;
@@ -326,6 +327,9 @@ function items(count: number): string {
   return `${count} item${count === 1 ? "" : "s"}`;
 }
 
+export const MASK_ONLY_NOTE =
+  "Reversible mask is unavailable right now, so values can only be masked for good.";
+
 export type CircleSurface = "circle" | "tooltip" | "popup";
 
 export class Badge {
@@ -363,6 +367,8 @@ export class Badge {
   private readonly toast: HTMLDivElement;
   private readonly previewList: HTMLUListElement;
   private readonly progress: HTMLParagraphElement;
+  /** Whether only Mask works, since originals can't be saved right now. */
+  private maskOnlyMode = false;
   private choiceFocus = -1;
   private modeFocus: "replace" | "redact" | null = null;
   private readonly mode:
@@ -412,7 +418,7 @@ export class Badge {
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
           <ul class="counts"></ul>
-          <div class="preview-head"><button class="choose-all" type="button" role="checkbox" aria-label="Include all" aria-checked="true">${icon("check", 14)}</button><span class="all-label">All</span><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div><div class="modes" role="group" aria-label="Action for all"><button class="mode mode-all" type="button" data-mode="redact">Mask</button><button class="mode mode-all" type="button" data-mode="replace">Reversible mask</button></div></div><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
+          <div class="preview-head"><button class="choose-all" type="button" role="checkbox" aria-label="Include all" aria-checked="true">${icon("check", 14)}</button><span class="all-label">All</span><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div><div class="modes" role="group" aria-label="Action for all"><button class="mode mode-all" type="button" data-mode="redact">Mask</button><button class="mode mode-all" type="button" data-mode="replace">Reversible mask</button></div></div><p class="mask-only" hidden>${MASK_ONLY_NOTE}</p><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
           <p class="report" hidden>
             Report this problem to
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
@@ -832,6 +838,17 @@ export class Badge {
     this.place();
   }
 
+  /**
+   * Say whether only Mask works right now, and turn Reversible mask off if so.
+   *
+   * @param on Whether originals can't be saved right now.
+   */
+  setMaskOnly(on: boolean): void {
+    this.maskOnlyMode = on;
+    this.syncLists();
+    this.showActions();
+  }
+
   /** Values are confined to the extension-owned popup and inserted as text. */
   preview(
     findings: readonly {
@@ -903,7 +920,8 @@ export class Badge {
               "aria-pressed",
               String((action ?? "replace") === mode),
             );
-            button.disabled = Boolean(kept);
+            button.disabled =
+              Boolean(kept) || (this.maskOnlyMode && mode === "replace");
             button.addEventListener("click", () => {
               this.choiceFocus = index;
               this.modeFocus = mode;
@@ -1005,6 +1023,9 @@ export class Badge {
     this.previewList.hidden = this.previewList.childElementCount === 0;
     this.panel.querySelector<HTMLElement>(".preview-head")!.hidden =
       this.previewList.hidden;
+    // The note explains the rows' controls, so it shows only with them
+    this.panel.querySelector<HTMLElement>(".mask-only")!.hidden =
+      this.previewList.hidden || !this.maskOnlyMode;
     this.list.hidden =
       this.list.childElementCount === 0 || !this.previewList.hidden;
   }
@@ -1070,14 +1091,17 @@ export class Badge {
         this.busy ||
         rechecking ||
         (control.classList.contains("mode") &&
-          control.closest("li")?.dataset.kept === "true");
+          (control.closest("li")?.dataset.kept === "true" ||
+            (this.maskOnlyMode && control.dataset.mode === "replace")));
     for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
       ".choose-all, .mode-all",
     ))
       control.disabled =
         this.busy ||
         rechecking ||
-        (control.classList.contains("mode-all") && chosen === 0);
+        (control.classList.contains("mode-all") &&
+          (chosen === 0 ||
+            (this.maskOnlyMode && control.dataset.mode === "replace")));
     this.actions.hidden = false;
     this.buttons.pseudonymize.disabled =
       this.busy || rechecking || (skipped > 0 && chosen === 0 && !intercepted);

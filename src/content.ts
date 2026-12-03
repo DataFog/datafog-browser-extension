@@ -317,6 +317,7 @@ async function scanNow(force = false): Promise<void> {
   blockSends = response.blockSends;
   findings = response.findings ?? [];
   previewId = response.previewId;
+  badge.setMaskOnly(response.maskOnly === true);
   badge.preview(findings);
   // Values that couldn't be checked stay as typed, so they count as found:
   // a held send waits for the user to deal with them
@@ -354,7 +355,9 @@ async function scanNow(force = false): Promise<void> {
     found &&
     previewId &&
     autoReplaceOnPaste &&
-    response.enabled
+    response.enabled &&
+    // Without the vault, pasted values aren't masked for good unasked
+    !response.maskOnly
   ) {
     pasteIntent = null;
     dropHeldSend();
@@ -847,6 +850,7 @@ async function select(
   redacted = nextRedacted;
   findings = response.findings ?? [];
   previewId = response.previewId;
+  badge.setMaskOnly(response.maskOnly === true);
   badge.preview(findings);
   updateAction({ kind: "idle" });
 }
