@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Show the PDF size limit before you choose a file.
 - Open the side panel only on supported chat sites that are turned on in settings. Each tab now has its own panel, and elsewhere the toolbar icon says the panel doesn't open there, with a link to settings.
 - Keep checking the rest of a message when some values can't be checked, such as two findings that overlap. Those values are listed in the badge and stay as typed, and a held send waits for you to deal with them.
 - Keep reviewing the rest of a PDF when part of it can't be checked. Each page lists what couldn't be checked, which goes in as written, and with sends held, Insert and Copy wait until you choose Insert anyway.

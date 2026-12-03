@@ -23,13 +23,15 @@ export type PdfOptions = {
   signal?: AbortSignal;
   onProgress?: (progress: PdfProgress) => void;
 };
+/** The largest PDF that can be read, in megabytes of 1024 × 1024 bytes. */
+export const MAX_PDF_MB = 50;
 export async function extractPdf(
   file: File,
   options: PdfOptions = {},
 ): Promise<PdfDocument> {
   options.signal?.throwIfAborted();
-  if (file.size > 50 * 1024 * 1024)
-    throw new Error("Choose a PDF smaller than 50 MB.");
+  if (file.size > MAX_PDF_MB * 1024 * 1024)
+    throw new Error(`Choose a PDF of ${MAX_PDF_MB} MB or less.`);
   const bytes = await file.arrayBuffer();
   options.signal?.throwIfAborted();
   return new Promise((resolve, reject) => {

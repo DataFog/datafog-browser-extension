@@ -341,7 +341,9 @@ test("new users can choose a PDF immediately with a single upload label", async 
   const picker = document.querySelector<HTMLInputElement>("#pdf-file")!;
   expect(picker.disabled).toBe(false);
   expect(document.querySelector("#pdf-license-accept")).toBeNull();
-  expect($("pdf-empty").textContent?.trim()).toBe("Choose or drop a PDF");
+  expect($("pdf-empty").textContent?.replaceAll(/\s+/g, " ").trim()).toBe(
+    "Choose or drop a PDF Up to 50 MB",
+  );
   expect(chrome.storage.local.get).not.toHaveBeenCalledWith("pdfOcrLicense");
   expect(chrome.storage.local.set).not.toHaveBeenCalled();
   const choose = vi.spyOn(picker, "click");

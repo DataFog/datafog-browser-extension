@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { extractPdf } from "./pdf";
+import { extractPdf, MAX_PDF_MB } from "./pdf";
 const created: {
   terminate: ReturnType<typeof vi.fn>;
   postMessage: ReturnType<typeof vi.fn>;
@@ -59,4 +59,28 @@ describe("PDF worker lifecycle", () => {
     expect(await promise).toEqual({ pages: [], warnings: [] });
     expect(created[0].terminate).toHaveBeenCalledOnce();
   });
+  it("refuses a PDF over the size limit without starting a worker", async () => {
+    setup();
+    await expect(
+      extractPdf(sized(MAX_PDF_MB * 1024 * 1024 + 1)),
+    ).rejects.toThrow(`Choose a PDF of ${MAX_PDF_MB} MB or less.`);
+    expect(created).toHaveLength(0);
+  });
+  it("reads a PDF exactly at the size limit", async () => {
+    setup();
+    void extractPdf(sized(MAX_PDF_MB * 1024 * 1024));
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+  });
 });
+
+/**
+ * A small file that reports the given size.
+ *
+ * @param size The size it reports, in bytes.
+ * @returns The file.
+ */
+function sized(size: number): File {
+  const file = new File(["pdf"], "test.pdf");
+  Object.defineProperty(file, "size", { value: size });
+  return file;
+}

@@ -25,6 +25,11 @@ body {
   cursor: pointer;
   font-size: 14px;
 }
+#pdf-size-limit {
+  margin-top: -6px;
+  color: var(--muted);
+  font-size: 12px;
+}
 #pdf-drop[data-dragging="true"],
 #pdf-drop:focus-visible {
   border-color: var(--accent);
