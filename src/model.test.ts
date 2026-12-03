@@ -6,7 +6,12 @@ import type { Finding, ScanConfig } from "@datafog/wasm";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { scanRules } from "./detect";
-import { ModelScanner, needsModel, type ModelSession } from "./model";
+import {
+  MODEL_RETRY_MS,
+  ModelScanner,
+  needsModel,
+  type ModelSession,
+} from "./model";
 
 vi.mock("./detect", () => ({
   scanRules: vi.fn(async () => []),
@@ -131,14 +136,85 @@ test("closes the session when names and addresses are turned off", async () => {
   expect(sessions[0].closed).toBe(1);
 });
 
-test("passes a model failure on, without falling back to the rules", async () => {
+test("finds the other types with the rules when the model fails to load", async () => {
   scanner = new ModelScanner(async () => {
     throw Object.assign(new Error(), { code: "model_load_failed" });
   });
-  await expect(scanner.scan("one", ["PERSON"])).rejects.toMatchObject({
-    code: "model_load_failed",
+
+  await scanner.scan("one", ["PERSON", "EMAIL"], ["Atlas"]);
+
+  expect(scanRules).toHaveBeenCalledWith("one", ["PERSON", "EMAIL"], ["Atlas"]);
+  expect(scanner.unavailable).toBe(true);
+});
+
+test("finds the other types with the rules when a model scan fails", async () => {
+  const first = scanner.scan("one", ["PERSON"]);
+  await settle();
+  sessions[0].scan = async () => {
+    throw new Error("worker crashed");
+  };
+  sessions[0].next();
+  await first;
+
+  await scanner.scan("two", ["PERSON"]);
+
+  expect(scanRules).toHaveBeenCalledWith("two", ["PERSON"], []);
+  expect(scanner.unavailable).toBe(true);
+  expect(sessions[0].closed).toBe(1);
+});
+
+test("waits before trying a failed model again, then recovers", async () => {
+  let now = 0;
+  let fail = true;
+  const open = vi.fn(async () => {
+    if (fail) throw new Error("model_load_failed");
+    const session = new FakeSession();
+    sessions.push(session);
+    return session;
   });
-  expect(scanRules).not.toHaveBeenCalledWith("one", ["PERSON"]);
+  scanner = new ModelScanner(open, () => now);
+
+  await scanner.scan("one", ["PERSON"]);
+  now = MODEL_RETRY_MS - 1;
+  await scanner.scan("two", ["PERSON"]);
+  expect(open).toHaveBeenCalledOnce();
+  expect(scanner.unavailable).toBe(true);
+
+  fail = false;
+  now = MODEL_RETRY_MS;
+  const third = scanner.scan("three", ["PERSON"]);
+  await settle();
+  sessions[0].next();
+  expect(await third).toEqual([NAME]);
+  expect(scanner.unavailable).toBe(false);
+});
+
+test("tries a newly chosen model at once", async () => {
+  const open = vi.fn(async (): Promise<ModelSession> => {
+    throw new Error("model_load_failed");
+  });
+  scanner = new ModelScanner(open, () => 0);
+  await scanner.scan("one", ["PERSON"]);
+
+  const replacement = new FakeSession();
+  await scanner.selectModel(async () => replacement);
+  const second = scanner.scan("two", ["PERSON"]);
+  await settle();
+  replacement.next();
+
+  expect(await second).toEqual([NAME]);
+  expect(scanner.unavailable).toBe(false);
+});
+
+test("isn't unavailable when names and addresses are off", async () => {
+  scanner = new ModelScanner(async () => {
+    throw new Error("model_load_failed");
+  });
+  await scanner.scan("one", ["PERSON"]);
+
+  await scanner.scan("two", ["EMAIL"]);
+
+  expect(scanner.unavailable).toBe(false);
 });
 
 test("passes deny list phrases to the model's scan", async () => {
