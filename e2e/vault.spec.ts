@@ -212,17 +212,27 @@ test("missing automatic key preserves existing storage and still masks for good"
   await expect
     .poll(async () => (await restartedBadge.state(".dot")).text)
     .toBe("1");
-  await restartedBadge.click(".dot");
-  expect((await restartedBadge.state(".mask-only")).visible).toBe(true);
+  // The popup opens on its own to say the vault can't be opened
+  await expect
+    .poll(async () => (await restartedBadge.state(".notices")).text)
+    .toContain("The vault can't be opened right now");
+  expect((await restartedBadge.state(".panel")).visible).toBe(true);
+  expect((await restartedBadge.state(".dot .warn")).visible).toBe(true);
+  expect((await restartedBadge.state(".dot")).title).toBe(
+    "1 found · The vault can't be opened right now",
+  );
   // Let the popup finish sliding in
   await restarted.waitForTimeout(180);
   await restarted.screenshot({
-    path: testInfo.outputPath("mask-only.png"),
+    path: testInfo.outputPath("vault-down.png"),
   });
-  expect(
-    (await restartedBadge.state('.preview .mode[data-mode="replace"]'))
-      .disabled,
-  ).toBe(true);
+  const reversible = await restartedBadge.state(
+    '.preview .mode[data-mode="replace"]',
+  );
+  expect(reversible.disabled).toBe(true);
+  expect(reversible.title).toBe(
+    "Unavailable because the vault can't be opened right now",
+  );
   await expect(restarted.locator("#prompt-textarea")).toHaveText(EMAIL);
   await restartedBadge.click(".pseudonymize");
   await expect(restarted.locator("#prompt-textarea")).toContainText("[EMAIL]");
@@ -232,6 +242,13 @@ test("missing automatic key preserves existing storage and still masks for good"
       async () => (await chrome.storage.local.get("vault")).vault,
     ),
   ).toEqual(route);
+  const panel = await extension.panel(undefined, restarted);
+  await panel.locator('[data-view="data"]').click();
+  await expect(panel.locator("#vault-error")).toContainText(
+    "The vault is unavailable right now. Everything in it stays as it was.",
+  );
+  await expect(panel.locator("#retry-access")).toBeVisible();
+  await panel.screenshot({ path: testInfo.outputPath("vault-down-panel.png") });
 });
 
 test("another tab expiring a preview preserves the first draft until its refreshed preview is accepted", async ({
