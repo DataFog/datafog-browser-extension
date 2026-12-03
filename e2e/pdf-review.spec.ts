@@ -4,16 +4,32 @@ const emails = ["first@example.org", "second@example.org", "third@example.org"];
 
 // A single native-text page with known offsets and three independent decisions.
 function emailPdf() {
-  const stream =
-    "BT /F1 16 Tf 40 740 Td 24 TL " +
-    emails.map((email) => "(" + email + ") Tj T*").join(" ") +
-    " ET";
+  return pagedPdf([emails], "choices.pdf");
+}
+
+// Native-text pages, one line per value.
+function pagedPdf(pages: string[][], name: string) {
+  const count = pages.length;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    `<< /Type /Pages /Count ${count} /Kids [${pages
+      .map((_, i) => `${4 + i * 2} 0 R`)
+      .join(" ")}] >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + stream.length + " >>\nstream\n" + stream + "\nendstream",
+    ...pages.flatMap((lines, i) => {
+      const stream =
+        "BT /F1 16 Tf 40 740 Td 24 TL " +
+        lines.map((line) => "(" + line + ") Tj T*").join(" ") +
+        " ET";
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+        "<< /Length " +
+          stream.length +
+          " >>\nstream\n" +
+          stream +
+          "\nendstream",
+      ];
+    }),
   ];
   let source = "%PDF-1.4\n";
   const offsets = [0];
@@ -23,19 +39,15 @@ function emailPdf() {
   }
   const start = source.length;
   source +=
-    "xref\n0 6\n0000000000 65535 f \n" +
+    `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` +
     offsets
       .slice(1)
       .map((x) => String(x).padStart(10, "0") + " 00000 n \n")
       .join("") +
-    "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" +
+    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n` +
     start +
     "\n%%EOF\n";
-  return {
-    name: "choices.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from(source),
-  };
+  return { name, mimeType: "application/pdf", buffer: Buffer.from(source) };
 }
 
 test("approved PDF text enters the provider only on insertion and leaves only on send", async ({
@@ -264,5 +276,49 @@ test("dropping a PDF and undoing insertion restores the original chat draft", as
     .toContain("Inserted");
   await badge.click(".toast-undo");
   await expect(editor).toHaveText("Draft introduction");
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+});
+
+test("a page that can't be checked is flagged, held when sends are held, and goes in as written", async ({
+  extension,
+  chat,
+}) => {
+  const options = await extension.options();
+  await options.locator("#block-sends").check();
+  await expect(options.locator("#status")).toHaveText("Saved");
+  await options.close();
+  await chat.bringToFront();
+  const panel = await extension.panel();
+  // Inject a scan failure for the second page at the panel's messaging
+  // boundary, as an unexpected error would
+  await panel.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    Object.defineProperty(chrome.runtime, "sendMessage", {
+      value: (message: { type: string; text?: string }) =>
+        message.type === "pdf-scan" && message.text?.includes("second@")
+          ? Promise.resolve({ error: "model_failed" })
+          : original(message),
+    });
+  });
+  await panel
+    .locator('input[type="file"]')
+    .setInputFiles(
+      pagedPdf([["first@example.org"], ["second@example.org"]], "two.pdf"),
+    );
+
+  await expect(panel.locator("#pdf-hold")).toBeVisible();
+  await expect(panel.locator("#pdf-status")).toContainText(
+    "1 page has text that couldn't be checked",
+  );
+  await expect(panel.locator("#pdf-insert")).toBeDisabled();
+  await panel.locator("#pdf-page").selectOption("1");
+  await expect(panel.locator("#pdf-page-warning")).toContainText(
+    "Part of this page couldn't be checked",
+  );
+  await panel.locator("#pdf-insert-anyway").click();
+
+  const editor = chat.locator("#prompt-textarea");
+  await expect(editor).toContainText("second@example.org");
+  await expect(editor).not.toContainText("first@example.org");
   await expect(chat.locator("#sent-count")).toHaveText("0");
 });
