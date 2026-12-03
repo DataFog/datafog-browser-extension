@@ -716,10 +716,45 @@ function updateAction(state: ActionState): void {
   );
 }
 
-/** Transform a captured draft, applying only after a confirmed response. */
+/**
+ * Include or leave out one value, or set its action.
+ *
+ * @param index The value's row in the preview.
+ * @param mode The action to set, or none to flip whether it's included.
+ */
 async function chooseFinding(
   index: number,
   mode?: "replace" | "redact",
+): Promise<void> {
+  const finding = findings[index];
+  if (finding?.start === undefined || finding.end === undefined) return;
+  const place = { start: finding.start, end: finding.end };
+  const same = (other: KeepPlace): boolean =>
+    other.start === place.start && other.end === place.end;
+  const next = mode
+    ? kept
+    : kept.some(same)
+      ? kept.filter((other) => !same(other))
+      : [...kept, place];
+  const nextRedacted = mode
+    ? [
+        ...redacted.filter((other) => !same(other)),
+        ...(mode === "redact" ? [place] : []),
+      ]
+    : redacted;
+  await select(next, nextRedacted);
+}
+
+/**
+ * Refresh the preview with new choices, keeping them only once the preview
+ * confirms them.
+ *
+ * @param next The values to leave out.
+ * @param nextRedacted The values to mask for good.
+ */
+async function select(
+  next: KeepPlace[],
+  nextRedacted: KeepPlace[],
 ): Promise<void> {
   if (
     !composer ||
@@ -728,31 +763,10 @@ async function chooseFinding(
     !previewId
   )
     return;
-  const finding = findings[index];
-  if (finding?.start === undefined || finding.end === undefined) return;
   const text = readText(composer);
   const capturedRevision = revision;
   const mine = ++operationId;
   const scan = ++seq;
-  const next = mode
-    ? kept
-    : kept.some(
-          (place) => place.start === finding.start && place.end === finding.end,
-        )
-      ? kept.filter(
-          (place) => place.start !== finding.start || place.end !== finding.end,
-        )
-      : [...kept, { start: finding.start, end: finding.end }];
-  const nextRedacted = mode
-    ? [
-        ...redacted.filter(
-          (place) => place.start !== finding.start || place.end !== finding.end,
-        ),
-        ...(mode === "redact"
-          ? [{ start: finding.start, end: finding.end }]
-          : []),
-      ]
-    : redacted;
   const reservation = previewId;
   previewId = undefined;
   updateAction({
