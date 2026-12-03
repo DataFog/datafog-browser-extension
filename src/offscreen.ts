@@ -403,6 +403,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       result = {
         policyVersion: await policyVersion(stored),
         ...(await host.pdfReview(request.text, settings)),
+        blockSends: blockingSends(settings),
       };
       break;
     }

@@ -295,3 +295,42 @@ test("stops the review when even no text can be checked", async () => {
     expect.objectContaining({ type: "pdf-preview" }),
   );
 });
+
+test("with sends held, unchecked values wait for Insert anyway", async () => {
+  scanWith((text, usual) => ({
+    ...usual,
+    blockSends: true,
+    unresolved: text.startsWith("Hello")
+      ? [{ start: 0, end: 5, entityType: "PERSON" }]
+      : [],
+  }));
+
+  choose();
+
+  await vi.waitFor(() => expect(get("pdf-hold").hidden).toBe(false));
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("1 page has"),
+  );
+  expect(get("pdf-page-warning").textContent).toContain("“Hello”");
+  expect(
+    document.querySelector<HTMLButtonElement>("#pdf-insert")!.disabled,
+  ).toBe(true);
+  expect(document.querySelector<HTMLButtonElement>("#pdf-copy")!.disabled).toBe(
+    true,
+  );
+  get("pdf-insert-anyway").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "pdf-insert" }),
+  );
+});
+
+test("with sends held, a file with nothing unchecked inserts as usual", async () => {
+  scanWith((_text, usual) => ({ ...usual, blockSends: true }));
+
+  await load();
+
+  expect(get("pdf-hold").hidden).toBe(true);
+});

@@ -38,6 +38,7 @@ const copy = document.querySelector<HTMLButtonElement>("#pdf-copy")!;
 const cancel = document.querySelector<HTMLButtonElement>("#pdf-cancel")!;
 const pageSelect = document.querySelector<HTMLSelectElement>("#pdf-page")!;
 const progress = document.querySelector<HTMLProgressElement>("#pdf-progress")!;
+const anyway = document.querySelector<HTMLButtonElement>("#pdf-insert-anyway")!;
 let generation = 0;
 let previewRevision = 0;
 let abort: AbortController | undefined;
@@ -72,6 +73,10 @@ let finalizing = false;
 let mode: PdfViewMode = "original";
 let selectedId: string | undefined;
 let phase: "empty" | "reading" | "review" | "inserted" = "empty";
+/** Whether to hold Insert and Copy while text couldn't be checked. */
+let holdUnchecked = false;
+/** Set once the user chooses to insert unchecked text anyway. */
+let insertAnyway = false;
 
 async function ask<T>(request: PdfRequest): Promise<T> {
   const response = await chrome.runtime.sendMessage(request);
@@ -127,6 +132,9 @@ function clear(): void {
   finalizing = false;
   mode = "original";
   selectedId = undefined;
+  holdUnchecked = false;
+  insertAnyway = false;
+  el("pdf-hold").hidden = true;
   pickerState();
   setPhase("empty");
 }
@@ -215,6 +223,14 @@ function flaggedPages(): number {
   ).length;
 }
 /**
+ * Whether Insert and Copy wait for the user to choose Insert anyway.
+ *
+ * @returns True while unchecked text would go in without that choice.
+ */
+function holding(): boolean {
+  return holdUnchecked && !insertAnyway && flaggedPages() > 0;
+}
+/**
  * What the status line says once the preview is ready.
  *
  * @returns The status.
@@ -247,7 +263,9 @@ function render(): void {
   el("pdf-finding-count").hidden = false;
   el("pdf-page-warning").textContent =
     state.pages[state.pageIndex]?.warnings.join(" ") ?? "";
-  insert.disabled = working || previewPending || !preview;
+  el("pdf-hold").hidden = !holding();
+  anyway.disabled = working;
+  insert.disabled = working || previewPending || !preview || holding();
   copy.disabled = insert.disabled;
   pageSelect.disabled = working;
   cancel.disabled = finalizing;
@@ -392,6 +410,7 @@ interface ChunkScan {
   findings: PdfFinding[];
   policyVersion: string;
   unresolved?: UnresolvedSpan[];
+  blockSends: boolean;
 }
 /**
  * Scan one chunk. A chunk whose scan fails is left unchecked so the rest of
@@ -495,6 +514,7 @@ async function loadFile(file: File): Promise<void> {
           checked++;
           chunk.findings = response.findings;
           chunk.policyVersion = response.policyVersion;
+          holdUnchecked = response.blockSends;
           entry.setAside.push(
             ...(response.unresolved ?? [])
               .map((span) => ({
@@ -560,7 +580,7 @@ async function finish(
   action: "insert" | "copy",
   fromViewer = false,
 ): Promise<void> {
-  if (working || previewPending || !preview || !draft) {
+  if (working || previewPending || !preview || !draft || holding()) {
     if (fromViewer) rejectPdfViewerCopy();
     return;
   }
@@ -665,6 +685,10 @@ el("pdf-as-sent").addEventListener("click", () =>
 );
 insert.addEventListener("click", () => void finish("insert"));
 copy.addEventListener("click", () => void finish("copy"));
+anyway.addEventListener("click", () => {
+  insertAnyway = true;
+  void finish("insert");
+});
 el("pdf-larger").addEventListener("click", () => {
   if (draft)
     void openPdfViewer(snapshot(), command, {
