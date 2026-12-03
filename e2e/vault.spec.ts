@@ -170,11 +170,11 @@ test("deletion cancellation preserves originals and confirmation removes them", 
   );
 });
 
-test("missing automatic key preserves existing storage and reports checking unavailable", async ({
+test("missing automatic key preserves existing storage and still masks for good", async ({
   extension,
   chat,
   badge,
-}) => {
+}, testInfo) => {
   await chat.locator("#prompt-textarea").fill(EMAIL);
   await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
   await badge.click(".dot");
@@ -207,11 +207,26 @@ test("missing automatic key preserves existing storage and reports checking unav
   });
   await extension.restart();
   const restarted = await extension.newChat();
+  const restartedBadge = extension.badge(restarted);
   await restarted.locator("#prompt-textarea").fill(EMAIL);
   await expect
-    .poll(async () => (await extension.badge(restarted).state(".dot")).title)
-    .toMatch(/failed|unavailable|couldn't|unable/i);
+    .poll(async () => (await restartedBadge.state(".dot")).text)
+    .toBe("1");
+  await restartedBadge.click(".dot");
+  expect((await restartedBadge.state(".mask-only")).visible).toBe(true);
+  // Let the popup finish sliding in
+  await restarted.waitForTimeout(180);
+  await restarted.screenshot({
+    path: testInfo.outputPath("mask-only.png"),
+  });
+  expect(
+    (await restartedBadge.state('.preview .mode[data-mode="replace"]'))
+      .disabled,
+  ).toBe(true);
   await expect(restarted.locator("#prompt-textarea")).toHaveText(EMAIL);
+  await restartedBadge.click(".pseudonymize");
+  await expect(restarted.locator("#prompt-textarea")).toContainText("[EMAIL]");
+  await expect(restarted.locator("#prompt-textarea")).not.toContainText("@");
   expect(
     await extension.worker.evaluate(
       async () => (await chrome.storage.local.get("vault")).vault,
