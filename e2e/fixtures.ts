@@ -1079,6 +1079,13 @@ export class Extension {
         }
       }
     }
+    // Close the test's pages before uninstalling: Edge crashes when an
+    // extension is removed while one of its pages is in front and a side
+    // panel is open in another tab. The live suite still needs its profile
+    // control page to uninstall.
+    for (const page of this.ownedPages)
+      if (page !== this.profileControl && !page.isClosed())
+        await attempt(() => page.close());
     const browser = this.borrowedBrowser ?? this.context?.browser();
     if (browser)
       await attempt(async () => {

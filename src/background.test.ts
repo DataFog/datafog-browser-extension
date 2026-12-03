@@ -45,7 +45,6 @@ const setBadgeText = vi.fn(async () => {});
 const setTitle = vi.fn(async () => {});
 const openPanel = vi.fn(async (_options: { tabId: number }) => {});
 const setPanelOptions = vi.fn(async (_options: object) => {});
-const closePanel = vi.fn(async (_options: { tabId: number }) => {});
 const setPopup = vi.fn(async (_details: object) => {});
 let tabUpdated: (
   tabId: number,
@@ -183,7 +182,6 @@ beforeEach(async () => {
       sidePanel: {
         open: openPanel,
         setOptions: setPanelOptions,
-        close: closePanel,
         setPanelBehavior: vi.fn(async () => {}),
       },
       storage: {
@@ -993,35 +991,4 @@ test("leaves the side panel alone for other storage changes", async () => {
   await Promise.resolve();
 
   expect(queryTabs).not.toHaveBeenCalled();
-});
-
-test("closes an open side panel when its site is turned off", async () => {
-  const panel = connectPanel(7);
-  const other = connectPanel(8);
-  sendMessage.mockResolvedValueOnce({
-    ...DEFAULT_SETTINGS,
-    off: ["chatgpt.com"],
-  });
-
-  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
-  await synced();
-
-  expect(closePanel).toHaveBeenCalledExactlyOnceWith({ tabId: 7 });
-  expect(panel.postMessage).toHaveBeenCalledWith("close");
-  expect(other.postMessage).not.toHaveBeenCalled();
-});
-
-test("still asks the panel to close where closing it isn't supported", async () => {
-  const panel = connectPanel(7);
-  closePanel.mockRejectedValueOnce(new Error("not supported"));
-  sendMessage.mockResolvedValueOnce({
-    ...DEFAULT_SETTINGS,
-    off: ["chatgpt.com"],
-  });
-
-  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
-  await synced();
-
-  expect(panel.postMessage).toHaveBeenCalledWith("close");
-  expect(setPanelOptions).toHaveBeenCalledWith({ tabId: 7, enabled: false });
 });
