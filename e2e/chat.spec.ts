@@ -165,6 +165,93 @@ for (const { entity, label, text } of modelDetectors) {
   });
 }
 
+// Core #274: model addresses must stop before the following date/contact field.
+const addressBoundaryCases = [
+  {
+    field: "DATE",
+    text: "Takahashi flagged a duplicate meal receipt submitted by logistics planner Robert A. Vance, who resided at 675 Cedar Ridge Road, Bellevue, WA 98004, born 1988-12-03, with personal contact email rob.vance.wa@inbox-sample.example.net and mobile number +1-206-555-0134.",
+    address: "675 Cedar Ridge Road, Bellevue, WA 98004",
+    email: "rob.vance.wa@inbox-sample.example.net",
+    phone: "+1-206-555-0134",
+    date: "1988-12-03",
+  },
+  {
+    field: "PHONE",
+    text: "Audit sign-off was countersigned by external compliance partner Dr. Amelia Earhart-Grant, residing at 880 Beacon Street, Boston, MA 02215, phone 617-555-0195, email a.grant@new-england-compliance.example.org, and verified against system gateway 203.0.113.199 under session identifier UUID 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.",
+    address: "880 Beacon Street, Boston, MA 02215",
+    email: "a.grant@new-england-compliance.example.org",
+    phone: "617-555-0195",
+    date: undefined,
+  },
+];
+
+for (const sample of addressBoundaryCases) {
+  for (const prefix of ["", "\n\n"]) {
+    test(`CNN address boundary: ${sample.field} with ${prefix.length} leading newlines`, async ({
+      extension,
+      chat,
+      badge,
+    }) => {
+      const options = await extension.options();
+      const entities = [
+        "ADDRESS",
+        "EMAIL",
+        "PERSON",
+        "DATE",
+        "PHONE",
+        "ZIP_CODE",
+      ];
+      await options.locator("#detector").selectOption("cnn");
+      const types = options.locator('#types input[type="checkbox"]');
+      for (let index = 0; index < (await types.count()); index++) {
+        const type = types.nth(index);
+        await type.setChecked(entities.includes(await type.inputValue()));
+      }
+      await expect
+        .poll(() =>
+          options.evaluate(async () => {
+            const settings = await chrome.runtime.sendMessage({
+              type: "settings-get",
+            });
+            return {
+              detector: settings.detector,
+              entities: settings.entities.toSorted(),
+            };
+          }),
+        )
+        .toEqual({ detector: "cnn", entities: entities.toSorted() });
+      await options.close();
+      await chat.reload();
+      const composer = chat.locator("#prompt-textarea");
+      await composer.fill(prefix + sample.text);
+      await expect
+        .poll(() => badge.state(".dot").then((state) => state.title))
+        .toContain("found");
+      await openBadge(badge);
+      await expect
+        .poll(() => badge.state(".unresolved").then((state) => state.visible))
+        .toBe(false);
+      await expect
+        .poll(() => badge.state(".counts").then((state) => state.text))
+        .toContain("Mailing address: 1");
+      await redactAll(badge);
+      await expect(composer).toContainText("[ADDRESS]");
+      await expect(composer).toContainText("[EMAIL]");
+      await expect(composer).toContainText("[PHONE]");
+      await expect(composer).not.toContainText(sample.address);
+      await expect(composer).not.toContainText(sample.email);
+      await expect(composer).not.toContainText(sample.phone);
+      if (sample.date) {
+        await expect(composer).toContainText(", born [DATE]");
+        await expect(composer).not.toContainText(sample.date);
+      } else {
+        await expect(composer).toContainText(", phone [PHONE]");
+      }
+      await expect(chat.locator("#sent-count")).toHaveText("0");
+    });
+  }
+}
+
 // One representative browser settings round trip; unit tests cover patterns.
 // UUID also verifies the explicit Core detect_uuid switch through messaging.
 const optInDetectors = [
