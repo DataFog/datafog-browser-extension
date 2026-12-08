@@ -3,8 +3,19 @@ import { expect, test } from "vitest";
 import { welcomeSteps, welcomeTarget } from "./welcome-state";
 
 test("shows only the steps an install needs", () => {
-  expect(welcomeSteps({ reload: false })).toEqual(["pin", "done"]);
-  expect(welcomeSteps({ reload: true })).toEqual(["pin", "reload", "done"]);
+  expect(welcomeSteps({ reload: false })).toEqual([
+    "pin",
+    "walkthrough",
+    "entities",
+    "done",
+  ]);
+  expect(welcomeSteps({ reload: true })).toEqual([
+    "pin",
+    "reload",
+    "walkthrough",
+    "entities",
+    "done",
+  ]);
 });
 
 test("welcome chooses the active supported tool without carrying private conversation paths", () => {

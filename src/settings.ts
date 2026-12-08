@@ -10,9 +10,9 @@ import { HOSTS } from "./site";
 export const MODEL_ENTITIES = ["PERSON", "ADDRESS"];
 
 /**
- * Detected by default: datafog-mcp's DEFAULT_ENTITIES, Core's labeled
- * account numbers and street addresses, and names and addresses, which
- * Core's model finds in the browser.
+ * Detected by default: datafog-mcp's DEFAULT_ENTITIES, phone numbers,
+ * Core's labeled account numbers and street addresses, and names and
+ * addresses, which Core's model finds in the browser.
  */
 export const DEFAULT_ENTITIES = [
   "ACCOUNT_NUMBER",
@@ -23,6 +23,7 @@ export const DEFAULT_ENTITIES = [
   "EMAIL",
   "JWT",
   "NPI",
+  "PHONE",
   "PRIVATE_KEY",
   "SSN",
   "STREET_ADDRESS",
@@ -33,13 +34,7 @@ export const DEFAULT_ENTITIES = [
 ];
 
 /** Supported but off by default: they also match timestamps and IDs. */
-export const OPT_IN_ENTITIES = [
-  "PHONE",
-  "DATE",
-  "ZIP_CODE",
-  "IP_ADDRESS",
-  "UUID",
-];
+export const OPT_IN_ENTITIES = ["DATE", "ZIP_CODE", "IP_ADDRESS", "UUID"];
 
 /**
  * Core's German identifiers. Supported, but not offered in settings for now.
@@ -55,54 +50,40 @@ export const GERMAN_ENTITIES = [
   "DE_RESIDENCE_PERMIT_NUMBER",
 ];
 
-/** Types the settings show together, by how accurately they're found. */
+/** Related types shown together in settings and onboarding. */
 export interface TypeGroup {
   name: string;
-  /** More about how they're found, shown on hover. */
-  about: string;
   types: string[];
 }
 
-/** The types the settings offer, from the most accurate to the least. */
+/** The offered types grouped by the kind of information they identify. */
 export const TYPE_GROUPS: TypeGroup[] = [
   {
-    name: "Pattern matched",
-    about:
-      "Found by their exact format, with check digits where the format has " +
-      "them.",
+    name: "Contact details",
     types: [
+      "PERSON",
       "EMAIL",
-      "CREDIT_CARD",
-      "SSN",
-      "US_ROUTING_NUMBER",
-      "NPI",
-      "API_KEY",
-      "BEARER_TOKEN",
-      "JWT",
-      "PRIVATE_KEY",
-      "CREDENTIAL_URI",
+      "PHONE",
+      "ADDRESS",
+      "STREET_ADDRESS",
+      "ZIP_CODE",
     ],
   },
   {
-    name: "Best with a label",
-    about:
-      'Found after a label, such as "Account number:" or "Shipping ' +
-      'address:". Sometimes missed without a label.',
-    types: ["ACCOUNT_NUMBER", "STREET_ADDRESS"],
+    name: "Financial",
+    types: ["ACCOUNT_NUMBER", "CREDIT_CARD", "US_ROUTING_NUMBER"],
   },
   {
-    name: "Best guess",
-    about:
-      "Found by a small model on your device. It may miss some, or flag " +
-      "well-known names.",
-    types: ["PERSON", "ADDRESS"],
+    name: "Identity",
+    types: ["SSN", "NPI"],
   },
   {
-    name: "May over-flag",
-    about:
-      "These can look like order numbers, timestamps or IDs, so they may be " +
-      "flagged when they aren't sensitive. Off by default.",
-    types: ["PHONE", "DATE", "ZIP_CODE", "IP_ADDRESS", "UUID"],
+    name: "Credentials",
+    types: ["API_KEY", "BEARER_TOKEN", "JWT", "PRIVATE_KEY", "CREDENTIAL_URI"],
+  },
+  {
+    name: "Other identifiers",
+    types: ["DATE", "IP_ADDRESS", "UUID"],
   },
 ];
 

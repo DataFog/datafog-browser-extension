@@ -1,7 +1,8 @@
 /**
- * The welcome page, opened on a new install: pin datafog, reload any
- * chat tab the service worker couldn't reach, then show where datafog
- * lives. See welcome-state.ts
+ * The welcome page, opened on a new install and developer reload: pin datafog,
+ * reload any chat tab the service worker couldn't reach, demonstrate the
+ * features, choose which sensitive details to identify, then open an AI chat.
+ * See welcome-state.ts
  * for the flow.
  */
 
@@ -9,13 +10,19 @@ import { icon, isIconName } from "./icons";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
 import { followTheme } from "./theme";
-import { HOSTS } from "./site";
+import { SITE_NAMES } from "./site";
+import {
+  DEFAULT_ENTITIES,
+  LABELS,
+  TYPE_GROUPS,
+  loadSettings,
+  saveSettings,
+} from "./settings";
 import { welcomeMedia } from "./welcome-media";
 import {
   ONBOARDED,
   UNREACHED_TABS,
   welcomeSteps,
-  welcomeTarget,
   type WelcomeStep,
 } from "./welcome-state";
 
@@ -50,7 +57,12 @@ async function ask<T>(request: object): Promise<T | ErrorResponse> {
 
 const walkthrough = welcomeMedia(element("walkthrough"));
 
-let steps: WelcomeStep[] = ["pin", "done"];
+let steps: WelcomeStep[] = welcomeSteps({ reload: false });
+let started = false;
+let entitiesLoaded = false;
+let entitiesBusy = false;
+let selectedEntities = new Set<string>();
+const offeredEntities = TYPE_GROUPS.flatMap(({ types }) => types);
 let index = 0;
 let shown: WelcomeStep | null = null;
 let pinTimer = 0;
@@ -58,7 +70,7 @@ let vaultReady = false;
 let tabs: chrome.tabs.Tab[] = [];
 
 function show(next: number): void {
-  index = Math.min(next, steps.length - 1);
+  index = Math.max(0, Math.min(next, steps.length - 1));
   const step = steps[index];
   for (const section of document.querySelectorAll<HTMLElement>("[data-step]"))
     section.hidden = section.dataset.step !== step;
@@ -67,6 +79,7 @@ function show(next: number): void {
   );
   if (heading) {
     heading.id = `welcome-${step}-title`;
+    heading.tabIndex = -1;
     document
       .querySelector(".dialog")!
       .setAttribute("aria-labelledby", heading.id);
@@ -91,14 +104,15 @@ function show(next: number): void {
   window.clearInterval(pinTimer);
   if (step === "pin") watchPin();
   if (step === "done") renderVaultLine();
-  walkthrough.setVisible(step === "done");
+  walkthrough.setVisible(step === "walkthrough");
   // Move focus only for a new step, so a late refresh of the same step
   // leaves keyboard users where they are
   if (step === shown) return;
   shown = step;
   (
-    document.querySelector<HTMLElement>(`[data-step="${step}"] .primary`) ??
-    document.querySelector<HTMLElement>(`[data-step="${step}"] button`)
+    document.querySelector<HTMLElement>(
+      `[data-step="${step}"] .primary:not(:disabled)`,
+    ) ?? heading
   )?.focus();
 }
 
@@ -138,9 +152,12 @@ function finish(): void {
 }
 
 for (const button of document.querySelectorAll<HTMLElement>("[data-next]"))
-  button.addEventListener("click", () => show(index + 1));
+  button.addEventListener("click", () => {
+    if (started) show(index + 1);
+  });
 
 element("reload-go").addEventListener("click", () => {
+  if (!started) return;
   for (const box of document.querySelectorAll<HTMLInputElement>(
     "#reload-list input:checked",
   ))
@@ -157,7 +174,153 @@ element("done-close").addEventListener("click", () => {
     })
     .catch(() => window.close());
 });
-element("done-try").addEventListener("click", finish);
+element("done-destinations").replaceChildren(
+  ...SITE_NAMES.map(({ name, host }) => {
+    const link = document.createElement("a");
+    link.className = "button";
+    link.href = `https://${host}/`;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = name;
+    link.insertAdjacentHTML("beforeend", icon("arrow", 14));
+    link.addEventListener("click", finish);
+    return link;
+  }),
+);
+
+/** Changes stay in a draft until Save succeeds. Hidden saved types survive manual edits. */
+function renderEntities(): void {
+  element("entity-types").replaceChildren(
+    ...TYPE_GROUPS.map((group) => {
+      const fieldset = document.createElement("fieldset");
+      const legend = document.createElement("legend");
+      legend.textContent = group.name;
+      fieldset.append(legend);
+      for (const type of group.types) {
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = type;
+        box.checked = selectedEntities.has(type);
+        box.addEventListener("change", () => {
+          if (box.checked) selectedEntities.add(type);
+          else selectedEntities.delete(type);
+          updateEntityControls();
+        });
+        label.append(box, ` ${LABELS[type] ?? type}`);
+        fieldset.append(label);
+      }
+      return fieldset;
+    }),
+  );
+  updateEntityControls();
+}
+
+function updateEntityControls(): void {
+  const matches = (types: string[]) =>
+    selectedEntities.size === types.length &&
+    types.every((type) => selectedEntities.has(type));
+  const preset = matches(DEFAULT_ENTITIES)
+    ? "Recommended"
+    : matches(offeredEntities)
+      ? "All"
+      : selectedEntities.size === 0
+        ? "None"
+        : "Custom";
+  const selectedCount = offeredEntities.filter((type) =>
+    selectedEntities.has(type),
+  ).length;
+  const hidden = selectedEntities.size - selectedCount;
+  element("entities-summary").textContent = entitiesLoaded
+    ? `${preset} · ${selectedCount} of ${offeredEntities.length} selected${hidden ? `, plus ${hidden} previously saved type${hidden === 1 ? "" : "s"}` : ""}`
+    : "";
+  element("entities-empty").hidden =
+    !entitiesLoaded || selectedEntities.size !== 0;
+  for (const [id, name] of [
+    ["entities-recommended", "Recommended"],
+    ["entities-all", "All"],
+    ["entities-none", "None"],
+  ]) {
+    element(id).setAttribute(
+      "aria-pressed",
+      String(preset === name && entitiesLoaded),
+    );
+  }
+  for (const control of document.querySelectorAll<
+    HTMLInputElement | HTMLButtonElement
+  >("#entity-types input, .entity-presets button, #entities-save"))
+    control.disabled = !entitiesLoaded || entitiesBusy;
+  document.querySelector<HTMLButtonElement>("#entities-back")!.disabled =
+    entitiesBusy;
+}
+
+async function readEntities(): Promise<void> {
+  const retryingHere = steps[index] === "entities";
+  entitiesLoaded = false;
+  entitiesBusy = true;
+  element("entities-retry").hidden = true;
+  element("entities-status").textContent = "Loading your settings…";
+  updateEntityControls();
+  try {
+    const settings = await loadSettings();
+    selectedEntities = new Set(settings.entities);
+    entitiesLoaded = true;
+    element("entities-status").textContent = "";
+    renderEntities();
+  } catch {
+    element("entities-status").textContent =
+      "Couldn't load your settings. Retry to keep your saved choices.";
+    element("entities-retry").hidden = false;
+  } finally {
+    entitiesBusy = false;
+    updateEntityControls();
+    if (retryingHere && steps[index] === "entities") {
+      if (entitiesLoaded) element("entities-save").focus();
+      else element("entities-retry").focus();
+    }
+  }
+}
+
+for (const [id, types] of [
+  ["entities-recommended", DEFAULT_ENTITIES],
+  ["entities-all", offeredEntities],
+  ["entities-none", []],
+] as const)
+  element(id).addEventListener("click", () => {
+    if (!entitiesLoaded || entitiesBusy) return;
+    selectedEntities = new Set(types);
+    renderEntities();
+  });
+element("entities-retry").addEventListener("click", () => void readEntities());
+element("entities-back").addEventListener("click", () => {
+  if (!entitiesBusy) show(index - 1);
+});
+element("entities-save").addEventListener("click", () => void commitEntities());
+
+async function commitEntities(): Promise<void> {
+  if (!entitiesLoaded || entitiesBusy) return;
+  entitiesBusy = true;
+  updateEntityControls();
+  element("entities-status").textContent = "Saving your choices…";
+  try {
+    // Fetch again so changes to other preferences in Settings aren't overwritten.
+    const current = await loadSettings();
+    await saveSettings({ ...current, entities: [...selectedEntities] });
+    element("entities-status").textContent = "";
+    element("done-selection").textContent =
+      selectedEntities.size === 0
+        ? "No built-in types are selected. Custom flagged phrases can still match. You can change this in Settings."
+        : `${selectedEntities.size} sensitive-detail types selected. You can change these in Settings.`;
+    show(index + 1);
+  } catch {
+    element("entities-status").textContent =
+      "Couldn't save your choices. Try again.";
+  } finally {
+    entitiesBusy = false;
+    updateEntityControls();
+    if (steps[index] === "entities") element("entities-save").focus();
+  }
+}
 
 function listTabs(): void {
   element("reload-list").replaceChildren(
@@ -196,14 +359,6 @@ async function checkVault(attempt = 0): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  const open = await chrome.tabs
-    .query({ url: HOSTS.map((host) => `https://${host}/*`) })
-    .catch(() => []);
-  const target = welcomeTarget(open);
-  const link = document.querySelector<HTMLAnchorElement>("#done-try")!;
-  link.href = target.url;
-  link.replaceChildren(`Try it on ${target.name}`);
-  link.insertAdjacentHTML("beforeend", icon("arrow", 14));
   const stored = await chrome.storage.local
     .get(UNREACHED_TABS)
     .catch((): Record<string, unknown> => ({}));
@@ -215,11 +370,17 @@ async function start(): Promise<void> {
   );
   tabs = found.filter((tab): tab is chrome.tabs.Tab => tab !== null);
   listTabs();
-  await checkVault();
+  void checkVault();
   // Keep the user where they are if they moved on while this loaded
   const current = steps[index];
   steps = welcomeSteps({ reload: tabs.length > 0 });
+  started = true;
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-next]",
+  ))
+    button.disabled = false;
   show(Math.max(0, steps.indexOf(current)));
+  void readEntities();
 }
 
 show(0);

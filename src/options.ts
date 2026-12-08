@@ -1,6 +1,6 @@
 /**
  * Options page: the chat sites to check, the types to look for, grouped by
- * how accurately they're found, whether to hold sends, the user's lists, and
+ * category, whether to hold sends, the user's lists, and
  * the version and where to get help.
  */
 
@@ -11,7 +11,6 @@ import {
   saveSettings,
   type Settings,
   TYPE_GROUPS,
-  type TypeGroup,
 } from "./settings";
 import { icon, isIconName } from "./icons";
 import { LOGO } from "./logo";
@@ -43,39 +42,18 @@ for (const target of document.querySelectorAll<HTMLElement>("[data-icon]")) {
 document.getElementById("brand")?.insertAdjacentHTML("afterbegin", LOGO);
 
 /**
- * A group's heading, with more about it in a tooltip on hover or focus.
- *
- * @param group The group.
- * @param id The tooltip's id.
- * @returns The heading.
- */
-function groupLegend(group: TypeGroup, id: string): HTMLLegendElement {
-  const legend = document.createElement("legend");
-  const info = document.createElement("span");
-  info.className = "info";
-  info.tabIndex = 0;
-  info.textContent = "?";
-  info.setAttribute("aria-describedby", id);
-  info.setAttribute("aria-label", `About ${group.name}`);
-  const tip = document.createElement("span");
-  tip.id = id;
-  tip.setAttribute("role", "tooltip");
-  tip.textContent = group.about;
-  legend.append(group.name, " ", info, tip);
-  return legend;
-}
-
-/**
- * Add one checkbox per entity type, grouped by how accurately each is found.
+ * Add one checkbox per entity type, grouped by category.
  *
  * @param list Where the groups go.
  * @param selected The types currently on.
  */
 function renderTypes(list: HTMLElement, selected: string[]): void {
-  for (const [index, group] of TYPE_GROUPS.entries()) {
+  for (const group of TYPE_GROUPS) {
     const fieldset = document.createElement("fieldset");
     fieldset.className = "group";
-    fieldset.append(groupLegend(group, `group-${index}`));
+    const legend = document.createElement("legend");
+    legend.textContent = group.name;
+    fieldset.append(legend);
     for (const type of group.types) {
       const label = document.createElement("label");
       const box = document.createElement("input");

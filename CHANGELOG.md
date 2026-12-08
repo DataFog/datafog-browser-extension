@@ -4,6 +4,9 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Enable phone detection by default and add entity selection after the onboarding walkthrough, with Recommended, All, None, and individual choices. Center the carousel controls and offer links to each supported AI chat.
+- Organize Settings detection types by category and remove secondary explanations and confidence labels.
+
 - Show the PDF size limit before you choose a file.
 - Open the side panel only on supported chat sites that are turned on in settings. Each tab now has its own panel, and elsewhere the toolbar icon says the panel doesn't open there, with a link to settings.
 - Keep checking the rest of a message when some values can't be checked, such as two findings that overlap. Those values are listed in the badge and stay as typed, and a held send waits for you to deal with them.

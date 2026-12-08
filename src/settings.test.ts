@@ -33,16 +33,25 @@ test("offers each type once", () => {
 
 test("groups every type the settings offer, once each", () => {
   const grouped = TYPE_GROUPS.flatMap(({ types }) => types);
+  expect(grouped).toHaveLength(19);
   expect(grouped.toSorted()).toEqual(
     [...DEFAULT_ENTITIES, ...OPT_IN_ENTITIES].toSorted(),
   );
 });
 
-test("keeps the types that may over-flag off by default", () => {
-  const overFlag = TYPE_GROUPS.at(-1)!.types;
-  expect(overFlag.filter((type) => DEFAULT_ENTITIES.includes(type))).toEqual(
-    [],
-  );
+test("enables phone numbers while leaving optional types unselected", () => {
+  expect(OPT_IN_ENTITIES).toEqual(["DATE", "ZIP_CODE", "IP_ADDRESS", "UUID"]);
+  expect(
+    OPT_IN_ENTITIES.filter((type) => DEFAULT_ENTITIES.includes(type)),
+  ).toEqual([]);
+  expect(normalizeSettings({}).entities).toContain("PHONE");
+});
+
+test("preserves saved entity selections, including phone opt-out and none", () => {
+  const previousDefaults = DEFAULT_ENTITIES.filter((type) => type !== "PHONE");
+  for (const entities of [previousDefaults, ["EMAIL"], ["PHONE"], []]) {
+    expect(normalizeSettings({ entities }).entities).toEqual(entities);
+  }
 });
 
 /**

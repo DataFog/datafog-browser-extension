@@ -5,13 +5,15 @@ import { SITE_NAMES } from "./site";
  * page. The service worker opens the welcome page on a new install, and in a
  * developer build on every reload and update too.
  *
- *   pin ──► [reload] ──► done
+ *   pin ──► [reload] ──► walkthrough ──► entities ──► done
  *
  * Reload appears only when a chat tab open at install couldn't be reached.
- * Every step can be skipped, and a release never reopens the page later.
+ * Pinning and reloading can be skipped. Entity choices are saved before completion.
+ * A release never reopens the page later.
  */
 
-export type WelcomeStep = "pin" | "reload" | "done";
+export type WelcomeStep =
+  "pin" | "reload" | "walkthrough" | "entities" | "done";
 
 /** Local storage: chat tabs the service worker couldn't reach at install. */
 export const UNREACHED_TABS = "unreachedTabs";
@@ -26,7 +28,13 @@ export const ONBOARDED = "onboarded";
  * @returns The steps.
  */
 export function welcomeSteps(needs: { reload: boolean }): WelcomeStep[] {
-  return needs.reload ? ["pin", "reload", "done"] : ["pin", "done"];
+  return [
+    "pin",
+    ...(needs.reload ? ["reload" as const] : []),
+    "walkthrough",
+    "entities",
+    "done",
+  ];
 }
 
 /** Prefer an already-open supported tool, exposing only its public home page. */

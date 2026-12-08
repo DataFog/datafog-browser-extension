@@ -279,10 +279,26 @@
         box-sizing: border-box;
       }
       .demo-controls {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(32px, 1fr) auto minmax(32px, 1fr);
         align-items: center;
-        justify-content: space-between;
         gap: 8px;
+      }
+      .demo-controls .demo-navigation {
+        grid-column: 2;
+      }
+      #demo-playback {
+        grid-column: 3;
+        justify-self: end;
+      }
+      @media (max-width: 390px) {
+        .demo-controls {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .demo-controls .demo-navigation,
+        #demo-playback {
+          grid-column: 1;
+        }
       }
       .demo-controls button {
         min-height: 32px;
@@ -293,6 +309,54 @@
         justify-content: center;
       }
       #demo-status:empty {
+        display: none;
+      }
+      .destinations {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .destinations a.button {
+        justify-content: space-between;
+        border: 1px solid var(--line);
+        color: var(--text);
+      }
+      .destinations a.button:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+      }
+      .entity-presets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .entity-presets button {
+        padding: 0 10px;
+        border: 1px solid var(--line);
+      }
+      .entity-presets button[aria-pressed="true"] {
+        color: var(--text);
+        border-color: var(--accent);
+      }
+      .entity-types {
+        max-height: min(40vh, 340px);
+        overflow-y: auto;
+        padding: 4px;
+      }
+      .entity-types fieldset {
+        border: 0;
+        padding: 0;
+        margin: 0 0 12px;
+      }
+      .entity-types legend {
+        font-weight: 500;
+      }
+      .entity-types label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+      }
+      #entities-status:empty {
         display: none;
       }
       .sr {
@@ -343,8 +407,14 @@
           </p>
           <p id="pin-status" class="status" role="status"></p>
           <div class="actions">
-            <button type="button" data-next>Skip</button
-            ><button type="button" class="primary" id="pin-next" data-next>
+            <button type="button" data-next disabled>Skip</button
+            ><button
+              type="button"
+              class="primary"
+              id="pin-next"
+              data-next
+              disabled
+            >
               Next
             </button>
           </div>
@@ -358,14 +428,14 @@
           </p>
           <ul id="reload-list"></ul>
           <div class="actions">
-            <button type="button" data-next>Skip</button
+            <button type="button" data-next disabled>Skip</button
             ><button type="button" class="primary" id="reload-go">
               Reload
             </button>
           </div>
         </section>
 
-        <section data-step="done" hidden>
+        <section data-step="walkthrough" hidden>
           <h1><span data-icon="allow"></span>Getting started</h1>
           <div
             class="walkthrough"
@@ -546,18 +616,75 @@
             </div>
             <p id="demo-status" class="status" role="status"></p>
           </div>
-          <p class="sr" id="vault-line"></p>
           <div class="actions">
-            <button type="button" id="done-close">Close</button
-            ><a
-              class="button primary"
-              id="done-try"
-              href="https://chatgpt.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-icon-after="arrow"
-              >Try it on ChatGPT</a
+            <button
+              type="button"
+              class="primary"
+              id="walkthrough-next"
+              data-next
             >
+              Continue
+            </button>
+          </div>
+        </section>
+
+        <section data-step="entities" hidden>
+          <h1>Choose what datafog identifies</h1>
+          <p>
+            Select the sensitive details to check for. You can change these in
+            Settings.
+          </p>
+          <div
+            class="entity-presets"
+            role="group"
+            aria-label="Entity selection"
+          >
+            <button type="button" id="entities-recommended">Recommended</button>
+            <button type="button" id="entities-all">Select all</button>
+            <button type="button" id="entities-none">Select none</button>
+          </div>
+          <p id="entities-summary" role="status" aria-live="polite"></p>
+          <div
+            id="entity-types"
+            class="entity-types"
+            aria-label="Sensitive details"
+            aria-describedby="entities-scroll-hint"
+          ></div>
+          <p id="entities-scroll-hint">Scroll to see all types.</p>
+          <p id="entities-empty" hidden>
+            No built-in types will be identified. Custom flagged phrases can
+            still match.
+          </p>
+          <p id="entities-status" role="status" aria-live="polite">
+            Loading your settings…
+          </p>
+          <button type="button" id="entities-retry" hidden>
+            Retry loading settings
+          </button>
+          <div class="actions">
+            <button type="button" id="entities-back">Back</button>
+            <button type="button" class="primary" id="entities-save" disabled>
+              Save and continue
+            </button>
+          </div>
+        </section>
+
+        <section data-step="done" hidden>
+          <h1><span data-icon="allow"></span>You’re ready</h1>
+          <p>
+            Your choices are saved. Open your AI chat to start using datafog.
+          </p>
+          <p id="done-selection"></p>
+          <p class="sr" id="vault-line"></p>
+          <p id="done-destinations-title">Try it on your favorite AI chat</p>
+          <div
+            id="done-destinations"
+            class="destinations"
+            role="group"
+            aria-labelledby="done-destinations-title"
+          ></div>
+          <div class="actions">
+            <button type="button" id="done-close">Close</button>
           </div>
         </section>
       </div>
