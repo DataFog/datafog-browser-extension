@@ -161,29 +161,33 @@ const STYLE = `
   .history { display: flex; gap: 2px; }
   .panel ul { margin: 0 0 8px; padding: 0; list-style: none; }
   .counts li { color: var(--df-muted); font-size: 12px; }
-  .preview-head { position: relative; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-  .preview-head.bulk { justify-content: flex-start; padding-bottom: 6px; border-bottom: 1px solid var(--df-line); }
-  .preview-head .choose-all { width:24px; height:24px; padding:3px; border:1px solid var(--df-line); border-radius:999px; background:transparent; color:var(--df-accent-text); cursor:pointer; }
+  .preview-head, .preview li { display: grid; grid-template-columns: 24px minmax(0, 1fr) var(--mode-width); column-gap: 8px; align-items: center; }
+  .panel { --mode-width: 166px; }
+  .preview-head { position: relative; background: var(--df-hover); border-radius: 6px; color: var(--df-text); font-size: 12px; font-weight: 600; }
+  .entity-heading { grid-column: 2; grid-row: 1; }
+  .action-heading { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 4px; }
+  .preview-head .mode-help { width: 26px; height: 28px; min-height: 28px; }
+  .preview-head.bulk { padding-bottom: 6px; row-gap: 4px; }
+  .preview-head .choose-all { grid-column: 1; grid-row: 2; width:24px; height:24px; padding:3px; border:1px solid var(--df-line); border-radius:999px; background:transparent; color:var(--df-accent-text); cursor:pointer; }
   .preview-head .choose-all[aria-checked="false"] svg { visibility:hidden; }
   .preview-head .choose-all[aria-checked="mixed"] svg { opacity:.4; }
   .preview-head .choose-all:focus-visible { outline:2px solid var(--df-focus); outline-offset:2px; }
-  .preview-head .all-label { color: var(--df-muted); font-size: 12px; }
-  .preview-head .modes { margin-left: auto; }
+  .preview-head .all-label { grid-column: 2; grid-row: 2; color: var(--df-muted); font-size: 12px; }
+  .preview-head .modes { grid-column: 3; grid-row: 2; gap: 2px; }
   .preview-head [hidden] { display: none; }
-  .preview-head.bulk .mode-tooltip { left: 0; right: auto; }
+  button.mode { padding: 3px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--df-text); font: inherit; font-size: 11px; cursor: pointer; }
+  button.mode[aria-pressed="true"] { background: var(--df-surface); border-color: var(--df-muted); font-weight: 600; }
+  button.mode:focus-visible { outline: 2px solid var(--df-focus); }
+  button.mode:disabled { opacity: .5; cursor: default; }
   .mode-tooltip { display: none; position: absolute; right: 0; top: 100%; z-index: 2; max-width: 270px; padding: 8px 10px; border-radius: 8px; background: var(--df-text); color: var(--df-surface); font-size: 11px; box-shadow: 0 4px 16px #0002; }
   .mode-tooltip p { margin: 0; }
   .mode-tooltip p + p { margin-top: 6px; }
-  .mode-help:hover + .mode-tooltip, .mode-help:focus + .mode-tooltip { display: block; }
-  .modes { grid-column: 3; grid-row: 2; display: flex; justify-self: end; gap: 2px; padding: 2px; border: 1px solid var(--df-line); border-radius: 8px; }
-  .mode { padding: 3px 8px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--df-muted); font: inherit; font-size: 11px; cursor: pointer; }
-  .mode[aria-pressed="true"] { background: var(--df-hover); color: var(--df-text); border-color: var(--df-muted); font-weight: 600; }
-  .mode:focus-visible { outline: 2px solid var(--df-focus); }
-  .mode:disabled { opacity: .5; cursor: default; }
-  .preview li {
-    display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px 8px;
-    align-items: center; padding: 6px 0; border-top: 1px solid var(--df-line);
-  }
+  .action-heading:has(.mode-help:hover, .mode-help:focus) + .mode-tooltip { display: block; }
+  .modes { grid-column: 3; grid-row: 2; display: flex; align-items: center; gap: 10px; }
+  .mode-label { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; color: var(--df-text); font-size: 12px; cursor: pointer; }
+  .mode { margin: 0; accent-color: var(--df-accent-text); cursor: inherit; }
+  .mode-label:has(:disabled) { opacity: .5; cursor: default; }
+  .preview li { row-gap: 2px; padding: 6px 0; border-top: 1px solid var(--df-line); }
   .preview .choose { grid-column:1; grid-row:1 / 3; width:24px; height:24px; padding:3px; border:1px solid var(--df-line); border-radius:999px; background:transparent; color:var(--df-accent-text); cursor:pointer; }
   .preview .choose[aria-checked="false"] svg { visibility:hidden; }
   .preview .choose:focus-visible { outline:2px solid var(--df-focus); outline-offset:2px; }
@@ -256,8 +260,10 @@ const STYLE = `
   }
   button.act.primary:disabled { opacity: 1; background: var(--df-hover); color: var(--df-muted); border-color: var(--df-line); }
   @media (max-width: 480px) {
-    .value-pair { grid-column: 2 / -1; }
-    .modes { grid-column: 2 / -1; grid-row: 3; justify-self: start; }
+    .panel { --mode-width: 108px; }
+    .preview .modes { grid-row: 1 / 3; flex-direction: column; align-items: start; gap: 0; }
+    .preview .type { grid-column: 2; }
+    .preview-head .modes { flex-direction: column; align-items: stretch; }
   }
   button.act:disabled { opacity: 0.4; cursor: default; }
   /* In flow under the actions, so it never covers Undo or the findings */
@@ -333,7 +339,10 @@ function items(count: number): string {
  * @param button The button.
  * @param vaultDown Whether it's off because the vault can't be opened.
  */
-function explainVaultDown(button: HTMLButtonElement, vaultDown: boolean): void {
+function explainVaultDown(
+  button: HTMLButtonElement | HTMLInputElement,
+  vaultDown: boolean,
+): void {
   if (vaultDown) {
     button.title = VAULT_DOWN_REASON;
     button.setAttribute("aria-description", VAULT_DOWN_REASON);
@@ -431,7 +440,7 @@ export class Badge {
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
           <ul class="counts"></ul>
-          <div class="preview-head"><button class="choose-all" type="button" role="checkbox" aria-label="Include all" aria-checked="true">${icon("check", 14)}</button><span class="all-label">All</span><button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div><div class="modes" role="group" aria-label="Action for all"><button class="mode mode-all" type="button" data-mode="redact">Mask</button><button class="mode mode-all" type="button" data-mode="replace">Reversible mask</button></div></div><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
+          <div class="preview-head"><span class="entity-heading">Entity</span><span class="action-heading">Actions<button class="act icon mode-help" type="button" aria-label="About Mask and Reversible mask" aria-describedby="mode-tooltip">${icon("info", 14)}</button></span><div class="mode-tooltip" id="mode-tooltip" role="tooltip"><p>Mask hides details for good, without saving originals.</p><p>Reversible mask saves originals so you can restore them later.</p></div><button class="choose-all" type="button" role="checkbox" aria-label="Include all" aria-checked="true">${icon("check", 14)}</button><span class="all-label">All</span><div class="modes" role="group" aria-label="Action for all"><button class="mode mode-all" type="button" data-mode="redact">Mask</button><button class="mode mode-all" type="button" data-mode="replace">Reversible mask</button></div></div><ul class="preview"></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
           <p class="report" hidden>
             Report this problem to
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
@@ -921,27 +930,29 @@ export class Badge {
           }
           const modes = document.createElement("div");
           modes.className = "modes";
-          modes.setAttribute("role", "group");
+          modes.setAttribute("role", "radiogroup");
           modes.setAttribute("aria-label", `Action for ${original}`);
           for (const mode of ["redact", "replace"] as const) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "mode";
-            button.dataset.mode = mode;
-            button.textContent =
-              mode === "replace" ? "Reversible mask" : "Mask";
-            button.setAttribute(
-              "aria-pressed",
-              String((action ?? "replace") === mode),
-            );
-            button.disabled =
+            const label = document.createElement("label");
+            label.className = "mode-label";
+            const radio = document.createElement("input");
+            radio.type = "radio";
+            radio.name = `mask-action-${index}`;
+            radio.className = "mode";
+            radio.dataset.mode = mode;
+            radio.checked = (action ?? "replace") === mode;
+            radio.disabled =
               Boolean(kept) || (this.maskOnlyMode && mode === "replace");
-            button.addEventListener("click", () => {
+            radio.addEventListener("change", () => {
               this.choiceFocus = index;
               this.modeFocus = mode;
               this.mode?.(index, mode);
             });
-            modes.append(button);
+            label.append(
+              radio,
+              mode === "replace" ? "Reversible mask" : "Mask",
+            );
+            modes.append(label);
           }
           const pair = document.createElement("div");
           pair.className = "value-pair";
@@ -1095,13 +1106,13 @@ export class Badge {
         ? "Send as is"
         : "Apply & send"
       : "Apply";
-    for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
-      '.mode[data-mode="replace"]',
-    ))
+    for (const control of this.panel.querySelectorAll<
+      HTMLInputElement | HTMLButtonElement
+    >('.mode[data-mode="replace"]'))
       explainVaultDown(control, this.maskOnlyMode);
-    for (const control of this.previewList.querySelectorAll<HTMLButtonElement>(
-      ".choose, .mode",
-    ))
+    for (const control of this.previewList.querySelectorAll<
+      HTMLInputElement | HTMLButtonElement
+    >(".choose, .mode"))
       control.disabled =
         this.busy ||
         rechecking ||
@@ -1126,7 +1137,7 @@ export class Badge {
     this.buttons.redo.disabled = this.busy || !this.history.redo;
     if (!this.busy && !rechecking && this.choiceFocus >= 0) {
       this.previewList
-        .querySelectorAll<HTMLButtonElement>(
+        .querySelectorAll<HTMLElement>(
           this.modeFocus ? `.mode[data-mode="${this.modeFocus}"]` : ".choose",
         )
         .item(this.choiceFocus)

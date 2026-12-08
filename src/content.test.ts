@@ -1550,9 +1550,7 @@ test("row modes refresh the reservation and popup has no Always allow shortcut",
   choices()[1].click();
   await vi.advanceTimersByTimeAsync(0);
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  root
-    .querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
-    .click();
+  root.querySelector<HTMLInputElement>('li .mode[data-mode="redact"]')!.click();
   await vi.advanceTimersByTimeAsync(0);
   expect(seen).toContainEqual(
     expect.objectContaining({
@@ -1589,10 +1587,10 @@ test("header buttons mask every value one way at once", async () => {
   expect(all("redact").getAttribute("aria-pressed")).toBe("true");
   expect(all("replace").getAttribute("aria-pressed")).toBe("false");
   expect(
-    Array.from(root.querySelectorAll('li .mode[data-mode="redact"]')).map(
-      (button) => button.getAttribute("aria-pressed"),
-    ),
-  ).toEqual(["true", "true"]);
+    Array.from(
+      root.querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]'),
+    ).map((radio) => radio.checked),
+  ).toEqual([true, true]);
   all("replace").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(seen.at(-1)).toEqual(
@@ -2030,20 +2028,19 @@ test("mixed row choices apply one saved batch and one Undo restores both occurre
   await type(box, original);
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   root
-    .querySelectorAll<HTMLButtonElement>('li .mode[data-mode="redact"]')[1]
+    .querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]')[1]
     .click();
   await vi.advanceTimersByTimeAsync(0);
   expect(
-    root
-      .querySelectorAll('li .mode[data-mode="redact"]')[1]
-      .getAttribute("aria-pressed"),
-  ).toBe("true");
+    root.querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]')[1]
+      .checked,
+  ).toBe(true);
   expect(root.activeElement).toBe(
-    root.querySelectorAll('li .mode[data-mode="redact"]')[1],
+    root.querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]')[1],
   );
   panelButton("pseudonymize").click();
   expect(box.value).toBe(original);
-  expect(root.querySelector<HTMLButtonElement>(".mode")!.disabled).toBe(true);
+  expect(root.querySelector<HTMLInputElement>(".mode")!.disabled).toBe(true);
   finish({
     applied: true,
     saved: true,
@@ -2100,17 +2097,14 @@ test("late row mode response cannot revive choices after editing the draft", asy
   );
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  root
-    .querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
-    .click();
+  root.querySelector<HTMLInputElement>('li .mode[data-mode="redact"]')!.click();
   await type(box, "jane@example.com john@example.com!");
   finish(selectionReply(pending));
   await vi.advanceTimersByTimeAsync(0);
   expect(
-    root
-      .querySelector('li .mode[data-mode="replace"]')!
-      .getAttribute("aria-pressed"),
-  ).toBe("true");
+    root.querySelector<HTMLInputElement>('li .mode[data-mode="replace"]')!
+      .checked,
+  ).toBe(true);
   expect(box.value).toBe("jane@example.com john@example.com!");
 });
 

@@ -3,7 +3,8 @@
 import {
   renderAllControls,
   renderPdfView,
-  findingControls,
+  findingCheck,
+  findingModes,
   findingDisplay,
   type PdfViewerSnapshot,
   type PdfViewerCommand,
@@ -71,10 +72,11 @@ function render(): void {
   );
   const list = el("finding-list");
   list.replaceChildren();
+  el("finding-table").hidden = page.findings.length === 0;
   el("finding-count").textContent =
     `${page.findings.length} ${page.findings.length === 1 ? "item" : "items"} found`;
   for (const finding of page.findings) {
-    const row = document.createElement("li");
+    const row = document.createElement("tr");
     row.classList.toggle("selected", finding.id === state.selectedId);
     const label = document.createElement("span");
     label.className = "finding-label";
@@ -87,16 +89,27 @@ function render(): void {
     original.addEventListener("click", () =>
       command({ type: "select", id: finding.id }),
     );
-    row.append(label, original);
+    const entity = document.createElement("td");
+    const details = document.createElement("div");
+    details.append(label, original);
     if (finding.action !== "keep") {
       const replacement = document.createElement("span");
       replacement.className = "finding-replacement";
       replacement.textContent = findingDisplay(finding, "as-sent");
-      row.append(replacement);
+      details.append(replacement);
     }
-    row.append(
-      findingControls(finding, state.working, command, state.maskOnly),
+    const content = document.createElement("div");
+    content.className = "finding-entity";
+    content.append(
+      findingCheck(finding, state.working, command, state.maskOnly),
+      details,
     );
+    entity.append(content);
+    const actions = document.createElement("td");
+    actions.append(
+      findingModes(finding, state.working, command, "table", state.maskOnly),
+    );
+    row.append(entity, actions);
     list.append(row);
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>(

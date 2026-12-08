@@ -74,19 +74,17 @@ export function validViewFindings(page: PdfViewPage): PdfViewFinding[] {
  *
  * @param button The button.
  */
-function reversibleOff(button: HTMLButtonElement): void {
+function reversibleOff(button: HTMLButtonElement | HTMLInputElement): void {
   button.disabled = true;
   button.title = VAULT_DOWN_REASON;
   button.setAttribute("aria-description", VAULT_DOWN_REASON);
 }
-export function findingControls(
+export function findingCheck(
   finding: PdfViewFinding,
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
   maskOnly = false,
 ): HTMLElement {
-  const controls = document.createElement("div");
-  controls.className = "pdf-value-controls";
   const check = document.createElement("button");
   check.type = "button";
   check.className = "pdf-value-check";
@@ -103,21 +101,37 @@ export function findingControls(
         finding.action !== "keep" ? "keep" : maskOnly ? "redact" : "replace",
     }),
   );
-  controls.append(check);
+  return check;
+}
+export function findingModes(
+  finding: PdfViewFinding,
+  working: boolean,
+  onCommand: (command: PdfViewerCommand) => void,
+  surface: "inline" | "table",
+  maskOnly = false,
+): HTMLElement {
+  const controls = document.createElement("div");
+  controls.className = "pdf-radio-group";
+  controls.setAttribute("role", "radiogroup");
+  controls.setAttribute("aria-label", `Action for ${finding.original}`);
+
   for (const [action, label] of [
     ["redact", "Mask"],
     ["replace", "Reversible mask"],
   ] as const) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.setAttribute("aria-pressed", String(finding.action === action));
-    button.disabled = working;
-    if (maskOnly && action === "replace") reversibleOff(button);
-    button.addEventListener("click", () =>
+    const option = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = `${surface}-${finding.id}`;
+    radio.value = action;
+    radio.checked = finding.action === action;
+    radio.disabled = working || finding.action === "keep";
+    if (maskOnly && action === "replace") reversibleOff(radio);
+    radio.addEventListener("change", () =>
       onCommand({ type: "action", id: finding.id, action }),
     );
-    controls.append(button);
+    option.append(radio, label);
+    controls.append(option);
   }
   return controls;
 }
@@ -156,11 +170,17 @@ export function renderPdfView(
     );
     wrap.append(mark);
     if (finding.id === selectedId) {
-      const controls = findingControls(
-        finding,
-        snapshot.working,
-        onCommand,
-        snapshot.maskOnly,
+      const controls = document.createElement("span");
+      controls.className = "pdf-value-controls";
+      controls.append(
+        findingCheck(finding, snapshot.working, onCommand, snapshot.maskOnly),
+        findingModes(
+          finding,
+          snapshot.working,
+          onCommand,
+          "inline",
+          snapshot.maskOnly,
+        ),
       );
       controls.classList.add("pdf-inline-controls");
       controls.setAttribute("aria-label", `Controls for ${finding.original}`);

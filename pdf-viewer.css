@@ -142,23 +142,13 @@ article {
   gap: 3px;
   white-space: nowrap;
 }
-.pdf-value-controls button {
-  font-size: 12px;
-  padding: 6px 9px;
-  border: 1px solid #d2d8d7;
-  background: #f4f6f5;
-}
-.pdf-value-controls button[aria-pressed="true"] {
-  background: #fff;
-  border-color: #a7b2b1;
-  font-weight: 600;
-}
-.pdf-value-controls .pdf-value-check {
-  border: 0;
-  background: none;
+.pdf-value-check {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #c8cfce;
+  border-radius: 50%;
   color: #a83226;
-  font-size: 18px;
-  padding: 3px 7px;
 }
 .pdf-inline-controls {
   position: absolute;
@@ -197,19 +187,49 @@ h2 {
   font-size: 15px;
   margin: 18px 16px 6px;
 }
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.finding-scroll {
   flex: 1;
   overflow: auto;
+  padding: 0 12px;
 }
-li {
-  padding: 13px 16px;
-  border-top: 1px solid #d2d8d7;
+#finding-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
 }
-li.selected {
+#finding-table th {
+  position: sticky;
+  top: 0;
+  background: #f1f2f1;
+  padding: 7px 4px;
+  text-align: left;
+  font-size: 12px;
+}
+#finding-table th:first-child {
+  padding-left: 36px;
+  border-radius: 6px 0 0 6px;
+}
+#finding-table th:last-child {
+  width: 112px;
+  border-radius: 0 6px 6px 0;
+}
+#finding-table td {
+  padding: 9px 4px;
+  border-bottom: 1px solid #d2d8d7;
+}
+#finding-table tr.selected {
   background: #c0362c0b;
+}
+.finding-entity {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+#finding-table .pdf-radio-group {
+  flex-direction: column;
+  align-items: flex-start;
 }
 .finding-label {
   display: block;
@@ -237,7 +257,6 @@ li.selected {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
-  margin-bottom: 8px;
 }
 .actions {
   display: flex;
@@ -347,4 +366,26 @@ footer {
   background: #fff;
   border-color: #a7b2b1;
   font-weight: 600;
+}
+
+.pdf-radio-group,
+.pdf-radio-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pdf-radio-group label {
+  min-height: 24px;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pdf-radio-group label:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.pdf-radio-group input {
+  margin: 0;
+  accent-color: var(--accent-text, #a83226);
 }

@@ -117,7 +117,7 @@ export class ClosedShadow {
           if (!el) throw new Error('Missing shadow element: ' + selector);
           const r = el.getBoundingClientRect();
           return {
-            text: el.textContent || '', matches: this.querySelectorAll(selector).length, pressed: el.getAttribute('aria-pressed'), checked: el.getAttribute('aria-checked'), title: el.getAttribute('title') || '',
+            text: el.textContent || '', matches: this.querySelectorAll(selector).length, pressed: el.getAttribute('aria-pressed'), checked: el.type === 'radio' ? String(el.checked) : el.getAttribute('aria-checked'), title: el.getAttribute('title') || '',
             visible: el.checkVisibility(), disabled: Boolean(el.disabled),
             rect: {x:r.x,y:r.y,width:r.width,height:r.height},
             radius: getComputedStyle(el).borderTopRightRadius,
@@ -204,7 +204,7 @@ export async function redactAll(badge: ClosedShadow): Promise<void> {
       .toBe(false);
     await badge.click(selector);
     await expect
-      .poll(async () => (await badge.state(selector)).pressed)
+      .poll(async () => (await badge.state(selector)).checked)
       .toBe("true");
     await expect
       .poll(async () => (await badge.state(".pseudonymize")).disabled)

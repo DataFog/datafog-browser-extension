@@ -97,7 +97,7 @@ test("approved PDF text enters the provider only on insertion and leaves only on
   await marks.nth(1).click();
   await panel
     .locator("#pdf-preview")
-    .getByRole("button", { name: "Mask", exact: true })
+    .getByRole("radio", { name: "Mask", exact: true })
     .click();
   await expect(marks.nth(1)).toHaveClass(/redact/);
   await marks.nth(2).click();
