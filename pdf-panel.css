@@ -349,3 +349,25 @@ body {
   display: block;
   color: var(--accent-text);
 }
+
+.pdf-radio-group,
+.pdf-radio-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pdf-radio-group label {
+  min-height: 24px;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pdf-radio-group label:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.pdf-radio-group input {
+  margin: 0;
+  accent-color: var(--accent-text, #a83226);
+}

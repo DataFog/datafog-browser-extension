@@ -137,9 +137,9 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
     expect.objectContaining({ type: "pdf-insert" }),
   );
   document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
-  const mask = Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".pdf-value-controls button"),
-  ).find((button) => button.textContent === "Mask")!;
+  const mask = document.querySelector<HTMLInputElement>(
+    '.pdf-radio-group input[value="redact"]',
+  )!;
   mask.click();
   await vi.waitFor(() =>
     expect(get("pdf-preview").textContent).toContain("[EMAIL]"),
@@ -520,9 +520,9 @@ test("without the vault, a PDF review warns up front and only masks", async () =
   );
   expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
   document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
-  const reversible = Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".pdf-value-controls button"),
-  ).find((button) => button.textContent === "Reversible mask")!;
+  const reversible = document.querySelector<HTMLInputElement>(
+    '.pdf-value-controls input[value="replace"]',
+  )!;
   expect(reversible.disabled).toBe(true);
   expect(reversible.title).toBe(VAULT_DOWN_REASON);
 

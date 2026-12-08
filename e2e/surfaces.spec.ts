@@ -1020,24 +1020,24 @@ for (const colorScheme of ["light", "dark"] as const) {
     const replaceMode = await badge.state(
       '.preview .mode[data-mode="replace"]',
     );
-    expect(replaceMode.pressed).toBe("true");
+    expect(replaceMode.checked).toBe("true");
     expect(
-      contrast(replaceMode.color, replaceMode.backgroundColor, surface),
+      contrast((await badge.state(".mode-label")).color, surface, surface),
     ).toBeGreaterThanOrEqual(4.5);
     await badge.click('.preview .mode[data-mode="redact"]');
     await expect
       .poll(async () => (await badge.state(".pseudonymize")).disabled)
       .toBe(false);
     const redactMode = await badge.state('.preview .mode[data-mode="redact"]');
-    expect(redactMode.pressed).toBe("true");
+    expect(redactMode.checked).toBe("true");
     expect(
-      (await badge.state('.preview .mode[data-mode="replace"]')).pressed,
+      (await badge.state('.preview .mode[data-mode="replace"]')).checked,
     ).toBe("false");
     expect(
-      contrast(redactMode.color, redactMode.backgroundColor, surface),
+      contrast((await badge.state(".mode-label")).color, surface, surface),
     ).toBeGreaterThanOrEqual(4.5);
-    expect(redactMode.color).toBe(replaceMode.color);
-    expect(redactMode.backgroundColor).toBe(replaceMode.backgroundColor);
+    expect((await badge.state(".entity-heading")).text).toBe("Entity");
+    expect((await badge.state(".action-heading")).text).toContain("Actions");
     const normal = await badge.state(".pseudonymize");
     expect(
       contrast(normal.color, normal.backgroundColor, surface),

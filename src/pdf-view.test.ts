@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from "vitest";
 import {
+  findingCheck,
+  findingModes,
   renderAllControls,
   renderPdfView,
   validViewFindings,
@@ -55,17 +57,57 @@ describe("PDF shared document rendering", () => {
   });
   it("anchors per-occurrence controls and dispatches exact action IDs", () => {
     const container = document.createElement("article");
+    document.body.append(container);
     const command = vi.fn();
     renderPdfView(container, { ...state(), selectedId: "second" }, command);
     const buttons = container.querySelectorAll<HTMLButtonElement>(
       ".pdf-inline-controls button",
     );
     buttons[0].click();
-    buttons[1].click();
+    expect(container.querySelector<HTMLInputElement>("input")!.disabled).toBe(
+      true,
+    );
+    const updated = state();
+    updated.pages[0].findings[1].action = "replace";
+    renderPdfView(container, { ...updated, selectedId: "second" }, command);
+    container.querySelector<HTMLInputElement>('input[value="redact"]')!.click();
+    container.remove();
     expect(command.mock.calls).toEqual([
       [{ type: "action", id: "second", action: "replace" }],
       [{ type: "action", id: "second", action: "redact" }],
     ]);
+  });
+  it("keeps reversible modes disabled and re-includes by masking without the vault", () => {
+    const finding = state().pages[0].findings[1];
+    const command = vi.fn();
+    const check = findingCheck(finding, false, command, true);
+    check.click();
+    expect(command).toHaveBeenCalledWith({
+      type: "action",
+      id: finding.id,
+      action: "redact",
+    });
+    for (const surface of ["inline", "table"] as const) {
+      const controls = findingModes(
+        { ...finding, action: "redact" },
+        false,
+        command,
+        surface,
+        true,
+      );
+      const reversible = controls.querySelector<HTMLInputElement>(
+        'input[value="replace"]',
+      )!;
+      expect(reversible.disabled).toBe(true);
+      expect(reversible.title).toBeTruthy();
+      expect(reversible.getAttribute("aria-description")).toBe(
+        reversible.title,
+      );
+      expect(
+        controls.querySelector<HTMLInputElement>('input[value="redact"]')!
+          .disabled,
+      ).toBe(false);
+    }
   });
   it("never interprets document text as HTML", () => {
     const container = document.createElement("article");

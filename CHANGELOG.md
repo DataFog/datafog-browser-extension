@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Align findings under Entity and Actions headings in the chat popup and PDF viewer, with radio buttons for masking choices and action help beside the heading.
+
 - Enable phone detection by default and add entity selection after the onboarding walkthrough, with Recommended, All, None, and individual choices. Center the carousel controls and offer links to each supported AI chat.
 - Organize Settings detection types by category and remove secondary explanations and confidence labels.
 
