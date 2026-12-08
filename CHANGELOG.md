@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Upgrade Core to 1.8.1 so CNN addresses stop at ZIP boundaries before following date or phone fields, avoiding review conflicts and preserving field labels.
+
 - Align findings under Entity and Actions headings in the chat popup and PDF viewer, with radio buttons for masking choices and action help beside the heading.
 
 - Enable phone detection by default and add entity selection after the onboarding walkthrough, with Recommended, All, None, and individual choices. Center the carousel controls and offer links to each supported AI chat.

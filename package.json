@@ -22,9 +22,9 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@datafog/core-fogvault-browser": "^1.8.0",
+    "@datafog/core-fogvault-browser": "^1.8.1",
     "@datafog/fogvault-browser": "0.1.0",
-    "@datafog/wasm": "^1.6.0",
+    "@datafog/wasm": "^1.8.1",
     "@huggingface/transformers": "4.3.2",
     "@llamaindex/liteparse-wasm": "2.21.2",
     "@nationaldesignstudio/rampart": "0.1.3",
