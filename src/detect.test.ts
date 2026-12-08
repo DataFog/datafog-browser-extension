@@ -56,7 +56,7 @@ describe("countFindings", () => {
 
   test("counts a value two detectors match once", async () => {
     // A labeled NPI is also phone-shaped
-    const entities = [...DEFAULT_ENTITIES, "PHONE"];
+    const entities = DEFAULT_ENTITIES;
     expect(
       await countFindings("Provider NPI: 2125550100", {
         ...settings,
@@ -67,16 +67,16 @@ describe("countFindings", () => {
     });
   });
 
-  test("leaves opt-in types off by default", async () => {
-    expect(await countFindings("call 415-555-0123", settings)).toEqual({});
+  test("detects phone numbers by default and respects phone opt-out", async () => {
+    expect(await countFindings("call 415-555-0123", settings)).toEqual({
+      PHONE: 1,
+    });
     expect(
       await countFindings("call 415-555-0123", {
         ...settings,
-        entities: ["PHONE"],
+        entities: DEFAULT_ENTITIES.filter((type) => type !== "PHONE"),
       }),
-    ).toEqual({
-      PHONE: 1,
-    });
+    ).toEqual({});
   });
 
   test("leaves names and addresses to the model", async () => {

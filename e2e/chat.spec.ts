@@ -49,6 +49,34 @@ test("the extension scans the editor and shows type counts", async ({
   expect((await badge.state(".panel")).text).toContain("jane@example.com");
 });
 
+test("phone numbers are detected by default and can be turned off", async ({
+  extension,
+  chat,
+  badge,
+}) => {
+  const composer = chat.locator("#prompt-textarea");
+  await composer.fill("call 415-555-0123");
+  await found(badge, 1);
+  await openBadge(badge);
+  await expect
+    .poll(() => badge.state("ul").then((state) => state.text))
+    .toContain("Phone number: 1");
+
+  const options = await extension.options();
+  const phone = options.getByRole("checkbox", {
+    name: "Phone number",
+    exact: true,
+  });
+  await expect(phone).toBeChecked();
+  await phone.uncheck();
+  await saveOptions(options);
+  await chat.reload();
+  await composer.fill("call 415-555-0123");
+  await expect
+    .poll(() => badge.state(".dot").then((state) => state.title))
+    .toBe("Checked · nothing found");
+});
+
 test("checking and Redact still work after Chrome stops the idle service worker", async ({
   extension,
   chat,

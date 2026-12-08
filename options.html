@@ -106,40 +106,6 @@
         gap: 8px;
         min-height: 28px;
       }
-      .info {
-        display: inline-grid;
-        place-items: center;
-        width: 16px;
-        height: 16px;
-        border: 1px solid var(--line);
-        border-radius: 50%;
-        color: var(--text);
-        background: var(--hover);
-        font: 600 10px var(--sans);
-        cursor: help;
-        vertical-align: middle;
-      }
-      [role="tooltip"] {
-        position: absolute;
-        left: 0;
-        top: calc(100% + 6px);
-        z-index: 1;
-        width: max-content;
-        max-width: min(320px, calc(100vw - 32px));
-        padding: 8px 10px;
-        border: 1px solid var(--line);
-        border-radius: var(--radius-control);
-        background: var(--surface);
-        color: var(--text);
-        font: 12px/1.4 var(--sans);
-        letter-spacing: 0;
-        text-transform: none;
-        visibility: hidden;
-      }
-      .info:hover + [role="tooltip"],
-      .info:focus + [role="tooltip"] {
-        visibility: visible;
-      }
       input[type="checkbox"] {
         accent-color: var(--accent);
       }
@@ -254,7 +220,6 @@
     <header>
       <h1 id="brand">datafog settings</h1>
       <p class="muted">
-        Changes save as you make them.
         <span id="status" role="status"></span>
       </p>
     </header>
@@ -264,30 +229,24 @@
       <fieldset id="sites" aria-label="Chat sites to check"></fieldset>
     </section>
     <section class="card">
-      <h2 data-icon="search">What to look for</h2>
+      <h2 data-icon="search">Detection types</h2>
       <div id="types"></div>
       <label for="detector">Name and address detector</label>
       <select id="detector">
         <option value="rampart">Rampart (default, Latin scripts)</option>
         <option value="cnn">DataFog CNN</option>
       </select>
-      <p class="muted">
-        Both run on your device and may miss sensitive values. Rampart includes
-        detected city, region and postal components when Mailing address is
-        selected; countries are not modeled.
-      </p>
     </section>
     <section class="card">
       <h2 data-icon="preferences">Behavior</h2>
       <label
-        ><input type="checkbox" id="auto-replace-on-paste" /> Automatically mask
-        sensitive values reversibly when I paste</label
+        ><input type="checkbox" id="auto-replace-on-paste" /> Reversibly mask
+        sensitive values on paste</label
       >
       <label
-        ><input type="checkbox" id="block-sends" /> Hold my message when
-        something sensitive is found, until I choose what to do</label
+        ><input type="checkbox" id="block-sends" /> Review sensitive values
+        before sending</label
       >
-      <p class="muted">This also applies to PDF uploads.</p>
     </section>
     <section class="card">
       <h2 data-icon="theme">Appearance</h2>
@@ -306,12 +265,10 @@
     </section>
     <section class="card">
       <h2 data-icon="retry">Defaults</h2>
-      <p class="muted">Resets sites, types and behavior.</p>
       <button id="restore" type="button">Restore defaults</button>
     </section>
     <section class="card danger" aria-labelledby="vault-heading">
       <h2 id="vault-heading" data-icon="lock">Vault</h2>
-      <p class="muted">Encrypted on this device.</p>
       <button id="delete-open" type="button" data-icon="delete">
         Delete vault data
       </button>
@@ -333,13 +290,12 @@
     </section>
     <section class="card about">
       <h2 data-icon="info">About</h2>
-      <p>datafog <span id="version"></span>.</p>
+      <p><span id="version"></span></p>
     </section>
     <section class="card about">
       <h2 data-icon="support">Support</h2>
       <p>
-        Questions or problems? Email
-        <a href="mailto:help@datafog.ai">help@datafog.ai</a>.
+        <a href="mailto:help@datafog.ai">help@datafog.ai</a>
       </p>
     </section>
 

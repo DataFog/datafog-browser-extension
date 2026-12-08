@@ -5,6 +5,28 @@ import { test, expect, SAMPLE } from "./fixtures";
 
 const EMAIL = "jane@example.com";
 
+/** Keep slide navigation centered independently of the playback button. */
+async function expectCenteredDemoControls(page: Page): Promise<void> {
+  const controls = await page.locator(".demo-controls").boundingBox();
+  const navigation = await page.locator(".demo-navigation").boundingBox();
+  const playback = await page.locator("#demo-playback").boundingBox();
+  if (!controls || !navigation || !playback)
+    throw new Error("The walkthrough controls must be visible");
+  expect(
+    Math.abs(
+      navigation.x + navigation.width / 2 - (controls.x + controls.width / 2),
+    ),
+    "Slide arrows and dots should be centered below the demonstration",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    playback.x >= navigation.x + navigation.width ||
+      playback.x + playback.width <= navigation.x ||
+      playback.y >= navigation.y + navigation.height ||
+      playback.y + playback.height <= navigation.y,
+    "Playback must not overlap the slide navigation",
+  ).toBe(true);
+}
+
 /** CDP virtual time includes the extension's isolated content-script world. */
 async function advanceRendererTime(page: Page, milliseconds: number) {
   const session = await page.context().newCDPSession(page);
@@ -212,10 +234,127 @@ test("a theme chosen in settings overrides the browser on every surface", async 
   );
 });
 
+test("settings show only category headings and all entity choices, preserving saved selections", async ({
+  extension,
+}, testInfo) => {
+  const options = await extension.options();
+  const types = options.locator("#types");
+  await expect(
+    options.getByRole("heading", { name: "Detection types", exact: true }),
+  ).toBeVisible();
+  await expect(types.locator("legend")).toHaveText([
+    "Contact details",
+    "Financial",
+    "Identity",
+    "Credentials",
+    "Other identifiers",
+  ]);
+  await expect(types.locator('input[type="checkbox"]')).toHaveCount(19);
+  const choices = await types
+    .locator("input")
+    .evaluateAll((inputs) =>
+      inputs
+        .flatMap((input) =>
+          input instanceof HTMLInputElement ? [input.value] : [],
+        )
+        .toSorted(),
+    );
+  expect(choices).toEqual(
+    [
+      "ACCOUNT_NUMBER",
+      "ADDRESS",
+      "API_KEY",
+      "BEARER_TOKEN",
+      "CREDENTIAL_URI",
+      "CREDIT_CARD",
+      "DATE",
+      "EMAIL",
+      "IP_ADDRESS",
+      "JWT",
+      "NPI",
+      "PERSON",
+      "PHONE",
+      "PRIVATE_KEY",
+      "SSN",
+      "STREET_ADDRESS",
+      "US_ROUTING_NUMBER",
+      "UUID",
+      "ZIP_CODE",
+    ].toSorted(),
+  );
+  await expect(options.locator('.info, [role="tooltip"]')).toHaveCount(0);
+  await expect(types.locator("p")).toHaveCount(0);
+  await expect(types).not.toContainText("?");
+  await expect(types).not.toContainText(
+    /Pattern matched|Best with a label|Best guess|May over-flag|Off by default/,
+  );
+  await expect(options.locator(".muted")).toHaveText("");
+  const checked = () =>
+    types
+      .locator("input:checked")
+      .evaluateAll((inputs) =>
+        inputs
+          .flatMap((input) =>
+            input instanceof HTMLInputElement ? [input.value] : [],
+          )
+          .toSorted(),
+      );
+  const initial = await checked();
+  expect(initial).toHaveLength(15);
+  expect(initial).toContain("PHONE");
+  await options
+    .getByRole("checkbox", { name: "Phone number", exact: true })
+    .uncheck();
+  await expect(options.locator("#status")).toHaveText("Saved");
+  await options.getByRole("checkbox", { name: "Date", exact: true }).check();
+  await expect
+    .poll(() =>
+      options.evaluate(async () => {
+        const settings = await chrome.runtime.sendMessage({
+          type: "settings-get",
+        });
+        return (
+          settings.entities.includes("DATE") &&
+          !settings.entities.includes("PHONE")
+        );
+      }),
+    )
+    .toBe(true);
+  await expect
+    .poll(checked)
+    .toEqual(
+      [...initial.filter((type) => type !== "PHONE"), "DATE"].toSorted((a, b) =>
+        a.localeCompare(b),
+      ),
+    );
+  await options.reload();
+  await expect
+    .poll(checked)
+    .toEqual(
+      [...initial.filter((type) => type !== "PHONE"), "DATE"].toSorted((a, b) =>
+        a.localeCompare(b),
+      ),
+    );
+  await options.screenshot({
+    path: testInfo.outputPath("settings-categories-desktop.png"),
+    fullPage: true,
+  });
+  await options.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await options.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await options.screenshot({
+    path: testInfo.outputPath("settings-categories-mobile.png"),
+    fullPage: true,
+  });
+});
+
 test("settings restore defaults after confirming", async ({ extension }) => {
   const options = await extension.options();
   await options.locator("#site-claude").uncheck();
-  await options.locator('input[value="PHONE"]').check();
+  await options.locator('input[value="PHONE"]').uncheck();
   await expect(options.locator("#status")).toHaveText("Saved");
 
   options.once("dialog", (dialog) => void dialog.accept());
@@ -223,7 +362,7 @@ test("settings restore defaults after confirming", async ({ extension }) => {
   await expect(options.locator("#site-claude")).toBeChecked();
   await options.reload();
   await expect(options.locator("#site-claude")).toBeChecked();
-  await expect(options.locator('input[value="PHONE"]')).not.toBeChecked();
+  await expect(options.locator('input[value="PHONE"]')).toBeChecked();
 });
 
 test("pastes several thousand words and records typing and scan timings", async ({
@@ -335,11 +474,11 @@ test("the welcome page walks a new install through pinning to done", async ({
 }, testInfo) => {
   const welcome = await extension.welcome();
   await welcome.emulateMedia({ reducedMotion: "no-preference" });
-  await expect(welcome.locator("#step-label")).toHaveText("Welcome");
+  await expect(welcome.locator("#step-label")).toHaveText("Step 1 of 3");
   await expect(welcome.locator('[data-step="pin"]')).toBeVisible();
   await welcome.locator("#pin-next").click();
-  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
-  await expect(welcome.locator('[data-step="done"] h1')).toHaveText(
+  await expect(welcome.locator('[data-step="walkthrough"]')).toBeVisible();
+  await expect(welcome.locator('[data-step="walkthrough"] h1')).toHaveText(
     "Getting started",
   );
   await expect(welcome.getByRole("tab")).toHaveCount(0);
@@ -347,9 +486,9 @@ test("the welcome page walks a new install through pinning to done", async ({
   await expect(
     welcome.getByText("Silent demo · Fictional details", { exact: true }),
   ).toHaveCount(0);
-  await expect(welcome.locator('[data-step="done"] > p:not(.sr)')).toHaveCount(
-    0,
-  );
+  await expect(
+    welcome.locator('[data-step="walkthrough"] > p:not(.sr)'),
+  ).toHaveCount(0);
   for (const name of ["replace", "originals", "copy", "upload"]) {
     const index = ["replace", "originals", "copy", "upload"].indexOf(name);
     if (index > 0) await welcome.locator("#demo-next").click();
@@ -426,8 +565,72 @@ test("the welcome page walks a new install through pinning to done", async ({
     "true",
   );
   await welcome.locator("#demo-playback").click();
+  await expectCenteredDemoControls(welcome);
   await welcome.screenshot({
     path: testInfo.outputPath("welcome-desktop.png"),
+    fullPage: true,
+  });
+  for (const width of [320, 361, 375, 390]) {
+    await welcome.setViewportSize({ width, height: 844 });
+    await expectCenteredDemoControls(welcome);
+    expect(
+      await welcome.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    await welcome.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await expectCenteredDemoControls(welcome);
+  await welcome.screenshot({
+    path: testInfo.outputPath("welcome-mobile.png"),
+    fullPage: true,
+  });
+  await expect(welcome.locator("#done-destinations")).toBeHidden();
+  await welcome.locator("#walkthrough-next").click();
+  await expect(welcome.locator('[data-step="entities"]')).toBeVisible();
+  await expect(
+    welcome.getByRole("checkbox", { name: "Phone number", exact: true }),
+  ).toBeChecked();
+  expect(
+    await welcome.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await welcome.screenshot({
+    path: testInfo.outputPath("welcome-entities-mobile.png"),
+    fullPage: true,
+  });
+  await welcome.setViewportSize({ width: 1280, height: 900 });
+  await welcome.screenshot({
+    path: testInfo.outputPath("welcome-entities-desktop.png"),
+    fullPage: true,
+  });
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
+  await expect(welcome.locator("#done-destinations-title")).toHaveText(
+    "Try it on your favorite AI chat",
+  );
+  const destinations = welcome.locator("#done-destinations");
+  await expect(destinations.getByRole("link")).toHaveCount(5);
+  for (const [name, url] of [
+    ["ChatGPT", "https://chatgpt.com/"],
+    ["Claude", "https://claude.ai/"],
+    ["Gemini", "https://gemini.google.com/"],
+    ["Grok", "https://grok.com/"],
+    ["DeepSeek", "https://chat.deepseek.com/"],
+  ]) {
+    const link = destinations.getByRole("link", { name, exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", url);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  }
+  await welcome.screenshot({
+    path: testInfo.outputPath("welcome-destinations-desktop.png"),
     fullPage: true,
   });
   await welcome.setViewportSize({ width: 390, height: 844 });
@@ -437,13 +640,9 @@ test("the welcome page walks a new install through pinning to done", async ({
     ),
   ).toBe(true);
   await welcome.screenshot({
-    path: testInfo.outputPath("welcome-mobile.png"),
+    path: testInfo.outputPath("welcome-destinations-mobile.png"),
     fullPage: true,
   });
-  await expect(welcome.locator("#done-try")).toHaveAttribute(
-    "href",
-    "https://chatgpt.com/",
-  );
   expect(
     await extension.worker.evaluate(
       async () => (await chrome.storage.local.get("onboarded")).onboarded,
@@ -459,18 +658,165 @@ test("the welcome page walks a new install through pinning to done", async ({
     .toBe(true);
 });
 
+test("welcome entity choices support presets, keep drafts, and persist without changing other preferences", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  const checks = welcome.locator('#entity-types input[type="checkbox"]');
+  const selected = () =>
+    checks.evaluateAll((inputs) =>
+      inputs
+        .filter(
+          (input): input is HTMLInputElement =>
+            input instanceof HTMLInputElement,
+        )
+        .filter((input) => input.checked)
+        .map((input) => input.value)
+        .toSorted(),
+    );
+  const recommended = [
+    "ACCOUNT_NUMBER",
+    "ADDRESS",
+    "API_KEY",
+    "BEARER_TOKEN",
+    "CREDENTIAL_URI",
+    "CREDIT_CARD",
+    "EMAIL",
+    "JWT",
+    "NPI",
+    "PERSON",
+    "PHONE",
+    "PRIVATE_KEY",
+    "SSN",
+    "STREET_ADDRESS",
+    "US_ROUTING_NUMBER",
+  ].toSorted();
+  await expect.poll(selected).toEqual(recommended);
+  await welcome.locator("#entities-all").click();
+  await expect
+    .poll(selected)
+    .toEqual(
+      [...recommended, "DATE", "IP_ADDRESS", "UUID", "ZIP_CODE"].toSorted(
+        (a, b) => a.localeCompare(b),
+      ),
+    );
+  await welcome.locator("#entities-none").click();
+  await expect.poll(selected).toEqual([]);
+  await welcome.locator("#entities-recommended").click();
+  await expect.poll(selected).toEqual(recommended);
+
+  const phone = welcome.getByRole("checkbox", {
+    name: "Phone number",
+    exact: true,
+  });
+  await phone.focus();
+  await welcome.keyboard.press("Space");
+  await expect(phone).not.toBeChecked();
+  await welcome.locator("#entities-back").click();
+  await expect(welcome.locator('[data-step="walkthrough"]')).toBeVisible();
+  await welcome.locator("#walkthrough-next").click();
+  await expect(phone).not.toBeChecked();
+
+  // A change in another surface while onboarding is open must survive its save.
+  const options = await extension.options();
+  await options.locator("#site-claude").uncheck();
+  await expect(options.locator("#status")).toHaveText("Saved");
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
+  await options.reload();
+  await expect(options.locator("#site-claude")).not.toBeChecked();
+  await expect(options.locator('input[value="PHONE"]')).not.toBeChecked();
+  await expect(options.locator('input[value="EMAIL"]')).toBeChecked();
+  await welcome.reload();
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  await expect
+    .poll(selected)
+    .toEqual(recommended.filter((type) => type !== "PHONE"));
+});
+
+test("welcome preserves an explicit None selection after reopening", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  await welcome.locator("#entities-none").click();
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
+  const options = await extension.options();
+  await expect(options.locator("#types input:checked")).toHaveCount(0);
+  await welcome.reload();
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  await expect(welcome.locator("#entity-types input:checked")).toHaveCount(0);
+  await expect(welcome.locator("#entities-summary")).toContainText("None");
+});
+
+test("welcome retries unavailable settings and failed saves without completing or losing choices", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  await welcome.addInitScript(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    let failRead = true;
+    let failSave = true;
+    Object.defineProperty(chrome.runtime, "sendMessage", {
+      value: async (message: { type: string }) => {
+        if (message.type === "settings-get" && failRead) {
+          failRead = false;
+          return { error: "preferences_unavailable" };
+        }
+        if (message.type === "settings-save" && failSave) {
+          failSave = false;
+          return { error: "preferences_unavailable" };
+        }
+        return send(message);
+      },
+    });
+  });
+  await welcome.reload();
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  await expect(welcome.locator("#entities-retry")).toBeVisible();
+  await expect(welcome.locator("#entities-save")).toBeDisabled();
+  await welcome.locator("#entities-retry").click();
+  await expect(welcome.locator("#entities-save")).toBeEnabled();
+  await welcome.locator("#entities-none").click();
+  await welcome
+    .getByRole("checkbox", { name: "Phone number", exact: true })
+    .check();
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator("#entities-status")).toContainText("save");
+  await expect(welcome.locator('[data-step="entities"]')).toBeVisible();
+  await expect(welcome.locator("#done-destinations")).toBeHidden();
+  await expect(welcome.locator("#entity-types input:checked")).toHaveCount(1);
+  expect(
+    await extension.worker.evaluate(
+      async () => (await chrome.storage.local.get("onboarded")).onboarded,
+    ),
+  ).toBeUndefined();
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
+  const options = await extension.options();
+  await expect(options.locator("#types input:checked")).toHaveCount(1);
+  await expect(options.locator('input[value="PHONE"]')).toBeChecked();
+});
+
 test("welcome clips respect reduced motion and still support explicit keyboard playback", async ({
   extension,
 }) => {
-  await extension.newChat({ site: "claude" });
+  await extension.newChat({
+    site: "claude",
+    path: "/chat/private-conversation",
+  });
   const welcome = await extension.welcome();
   await welcome.emulateMedia({ reducedMotion: "reduce" });
   await welcome.reload();
   await welcome.locator("#pin-next").click();
-  await expect(welcome.locator("#done-try")).toHaveAttribute(
-    "href",
-    "https://claude.ai/",
-  );
+  await expect(welcome.locator("#done-destinations")).toBeHidden();
   for (const name of ["replace", "originals", "copy", "upload"]) {
     const tab = welcome.locator(
       `[data-demo-slide="${["replace", "originals", "copy", "upload"].indexOf(name)}"]`,
@@ -501,6 +847,25 @@ test("welcome clips respect reduced motion and still support explicit keyboard p
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.paused))
     .toBe(true);
   await expect(playback).toHaveAttribute("aria-label", "Play demonstration");
+  await welcome.locator("#walkthrough-next").click();
+  await expect(welcome.locator("#done-destinations")).toBeHidden();
+  await welcome.locator("#entities-save").click();
+  const claude = welcome
+    .locator("#done-destinations")
+    .getByRole("link", { name: "Claude", exact: true });
+  await expect(claude).toHaveAttribute("href", "https://claude.ai/");
+  const destinationOpened = welcome.waitForEvent("popup");
+  await claude.click();
+  const destination = await destinationOpened;
+  await expect(destination).toHaveURL("https://claude.ai/");
+  await expect
+    .poll(() =>
+      extension.worker.evaluate(
+        async () => (await chrome.storage.local.get("onboarded")).onboarded,
+      ),
+    )
+    .toBe(true);
+  await destination.close();
 });
 
 test("circle hover explains status, click opens actions, Escape and outside click dismiss", async ({

@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { DEFAULT_SETTINGS, type Settings } from "./settings";
+import { DEFAULT_SETTINGS, TYPE_GROUPS, type Settings } from "./settings";
 
 const BODY = readFileSync("options.html", "utf8")
   .split("<body>")[1]
@@ -104,24 +104,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("groups the types by how accurately they're found, each with a tooltip", async () => {
+test("groups types by category without secondary descriptions or tooltips", async () => {
   await start();
   const groups = [...document.querySelectorAll("#types fieldset")];
   expect(
-    groups.map(
-      (group) => group.querySelector("legend")!.firstChild!.textContent,
-    ),
-  ).toEqual([
-    "Pattern matched",
-    "Best with a label",
-    "Best guess",
-    "May over-flag",
-  ]);
-  const info = groups[3].querySelector(".info")!;
-  const tip = document.getElementById(info.getAttribute("aria-describedby")!)!;
-  expect(tip.getAttribute("role")).toBe("tooltip");
-  expect(tip.textContent).toContain("Off by default");
-  expect(document.querySelector(".hint")).toBeNull();
+    groups.map((group) => group.querySelector("legend")!.textContent),
+  ).toEqual(TYPE_GROUPS.map(({ name }) => name));
+  expect(document.querySelector('#types [role="tooltip"]')).toBeNull();
+  expect(document.querySelector("#types .info")).toBeNull();
+  expect(document.querySelector("#types p")).toBeNull();
   expect(document.querySelector("#save")).toBeNull();
 });
 
@@ -141,7 +132,7 @@ test("saves a checkbox right away, and only what it changed", async () => {
   await vi.waitFor(() => expect($("#status").textContent).toBe("Saved"));
 
   expect(stored.settings?.entities?.toSorted()).toEqual(
-    [...DEFAULT_SETTINGS.entities, "PHONE"].toSorted(),
+    DEFAULT_SETTINGS.entities.filter((type) => type !== "PHONE").toSorted(),
   );
   expect(stored.settings?.allowlist).toEqual(["me@work.example"]);
 
