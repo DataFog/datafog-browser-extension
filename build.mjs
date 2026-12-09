@@ -21,7 +21,7 @@ const wasm = "node_modules/@datafog/wasm/dist/datafog_wasm_bg.wasm";
 const fogvault = "node_modules/@datafog/fogvault-browser/dist";
 // So does Core's name and address model; its Worker imports Core beside it
 const core = "node_modules/@datafog/wasm";
-const coreFiles = ["index.js", "dist", "cnn"];
+const coreFiles = ["index.js", "errors.js", "dist", "cnn"];
 
 /**
  * Update output files without removing a possibly installed extension directory.
