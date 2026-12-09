@@ -348,15 +348,29 @@ export interface ErrorResponse {
 }
 
 /**
+ * The code of a thrown error. A Core error reports its catalog code with
+ * the specific failure after it, such as
+ * `review.overlapping_findings (review_conflict)`.
+ *
+ * @param error What was thrown.
+ * @returns Its code, or a generic one.
+ */
+export function codeOf(error: unknown): string {
+  if (typeof error !== "object" || error === null) return "datafog_failed";
+  const code = "code" in error ? error.code : undefined;
+  const detail = "detail" in error ? error.detail : undefined;
+  if (typeof code !== "string") return "datafog_failed";
+  return typeof detail === "string" && detail !== code
+    ? `${code} (${detail})`
+    : code;
+}
+
+/**
  * Reduce a failure to a code, so prompt text never lands in a log.
  *
  * @param error What was thrown.
  * @returns An error response.
  */
 export function toError(error: unknown): ErrorResponse {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? error.code
-      : undefined;
-  return { error: typeof code === "string" ? code : "datafog_failed" };
+  return { error: codeOf(error) };
 }

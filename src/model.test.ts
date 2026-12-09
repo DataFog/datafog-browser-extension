@@ -138,7 +138,10 @@ test("closes the session when names and addresses are turned off", async () => {
 
 test("finds the other types with the rules when the model fails to load", async () => {
   scanner = new ModelScanner(async () => {
-    throw Object.assign(new Error(), { code: "model_load_failed" });
+    throw Object.assign(new Error(), {
+      code: "model.unavailable",
+      detail: "model_load_failed",
+    });
   });
 
   await scanner.scan("one", ["PERSON", "EMAIL"], ["Atlas"]);
