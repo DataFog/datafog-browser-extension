@@ -425,12 +425,17 @@ test("encrypted corruption does not fall back to defaults or overwrite data", as
 test("logs codes without prompt content", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.mocked(redact).mockRejectedValueOnce(
-    Object.assign(new Error("a@b.co"), { code: "invalid_input" }),
+    Object.assign(new Error("a@b.co"), {
+      code: "scan.invalid_settings",
+      detail: "invalid_configuration",
+    }),
   );
   expect(await forward({ type: "redact", text: "a@b.co" })).toEqual({
-    error: "invalid_input",
+    error: "scan.invalid_settings (invalid_configuration)",
   });
-  expect(warn).toHaveBeenCalledWith("datafog redact failed: invalid_input");
+  expect(warn).toHaveBeenCalledWith(
+    "datafog redact failed: scan.invalid_settings (invalid_configuration)",
+  );
   expect(JSON.stringify(warn.mock.calls)).not.toContain("a@b.co");
   warn.mockRestore();
 });

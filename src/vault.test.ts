@@ -419,10 +419,13 @@ test("replaces a value again once its choice is removed", async () => {
 test("locks when a choice can't be saved, as for a review", async () => {
   const routing = await create();
   await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
-  owner.failNextSave = Object.assign(new Error(), { code: "storage_failed" });
+  owner.failNextSave = Object.assign(new Error(), {
+    code: "vault.storage_failed",
+    detail: "storage_failed",
+  });
 
   await expect(host.markNotSensitive(0)).rejects.toMatchObject({
-    code: "storage_failed",
+    code: "vault.storage_failed",
   });
   expect(host.status(routing)).toMatchObject({
     state: "locked",
@@ -1355,9 +1358,8 @@ test("PDF preview rejects omitted or duplicated findings", async () => {
  * as Core does for findings it can't review together.
  *
  * @param refused The values it refuses.
- * @param code The error it throws.
  */
-function refuseReviewOf(refused: string[], code = "review_conflict"): void {
+function refuseReviewOf(refused: string[]): void {
   const original = owner.prepareReview;
   owner.prepareReview = (inputs, operationId) => {
     if (
@@ -1367,7 +1369,10 @@ function refuseReviewOf(refused: string[], code = "review_conflict"): void {
         ),
       )
     )
-      throw Object.assign(new Error(code), { code });
+      throw Object.assign(new Error("review_conflict"), {
+        code: "review.overlapping_findings",
+        detail: "review_conflict",
+      });
     return original(inputs, operationId);
   };
 }
@@ -1408,7 +1413,8 @@ test("still reports a review failure no value causes", async () => {
   const routing = await create();
   owner.prepareReview = () => {
     throw Object.assign(new Error("internal_error"), {
-      code: "internal_error",
+      code: "internal.unexpected",
+      detail: "internal_error",
     });
   };
 
@@ -1416,7 +1422,7 @@ test("still reports a review failure no value causes", async () => {
 
   expect(host.status(routing)).toMatchObject({
     review: null,
-    reviewError: "internal_error",
+    reviewError: "internal.unexpected (internal_error)",
   });
   expect(host.unresolvedIn(TEXT)).toEqual([]);
 });
