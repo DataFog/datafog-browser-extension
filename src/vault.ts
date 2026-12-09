@@ -43,6 +43,7 @@ import type {
   VaultRouting,
   VaultStatus,
 } from "./messages";
+import { codeOf } from "./messages";
 import { isolateFailures } from "./isolate";
 import { sameChecks, type Settings } from "./settings";
 import { identityOf, type Devices } from "./device";
@@ -225,20 +226,6 @@ export function spanIn(
     end: at(finding.range.end),
     entityType: finding.entityType,
   };
-}
-
-/**
- * The code of a thrown error.
- *
- * @param error What was thrown.
- * @returns Its code, or a generic one.
- */
-function codeOf(error: unknown): string {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? error.code
-      : undefined;
-  return typeof code === "string" ? code : "datafog_failed";
 }
 
 /**
