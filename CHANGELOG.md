@@ -6,20 +6,16 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [1.3.0] - 2026-12-09
 
-- Upgrade Core to 2.0. Error codes show the Core error code followed by the specific failure, such as `review.overlapping_findings (review_conflict)`.
-- Upgrade Core to 1.8.1 so CNN addresses stop at ZIP boundaries before following date or phone fields, avoiding review conflicts and preserving field labels.
-- Align findings under Entity and Actions headings in the chat popup and PDF viewer, with radio buttons for masking choices and action help beside the heading.
-- Enable phone detection by default and add entity selection after the onboarding walkthrough, with Recommended, All, None, and individual choices. Center the carousel controls and offer links to each supported AI chat.
-- Organize Settings detection types by category and remove secondary explanations and confidence labels.
-- Show the PDF size limit before you choose a file.
-- Open the side panel only on supported chat sites that are turned on in settings. Each tab now has its own panel, and elsewhere the toolbar icon says the panel doesn't open there, with a link to settings.
-- Keep checking the rest of a message when some values can't be checked, such as two findings that overlap. Those values are listed in the badge and stay as typed, and a held send waits for you to deal with them.
-- Keep reviewing the rest of a PDF when part of it can't be checked. Each page lists what couldn't be checked, which goes in as written, and with sends held, Insert and Copy wait until you choose Insert anyway.
-- Keep the badge beside the chat box, not over its edge, on pages that scroll as a whole or save room for a scrollbar, such as ChatGPT when logged out.
-- Include, leave out, Mask, or Reversible mask every value at once from the top of the badge popup, without changing each one by one.
-- Include, leave out, Mask, or Reversible mask every value in a PDF at once with the All pages controls, in the sidebar or the larger view.
-- Keep checking every other type when names and addresses can't be checked, such as when the model fails to load. The badge and PDF review warn up front that names and addresses aren't being checked, and the model is tried again shortly after.
-- Keep checking and masking when the vault can't be opened. The badge and PDF review warn up front that only masking works, Reversible mask and restoring originals are unavailable, and nothing new is saved until the vault opens.
+- Upgrade to DataFog Core 2.0. Error messages show the error code and the specific failure, and CNN addresses no longer run into neighboring date or phone fields.
+- Choose which types to detect at the end of onboarding, with phone detection on by default. Settings groups detection types by category.
+- Mask, Reversible mask, include, or leave out every finding at once, in the chat popup or across all pages of a PDF.
+- Align findings under Entity and Actions headings in the chat popup and PDF viewer.
+- Continue checking the rest of a message or PDF when some values can't be checked. These values are listed and left as typed, and a held send waits for the user's decision.
+- Continue checking the rest of a message or PDF when names and addresses can't be checked, such as when the model fails to load. A warning appears up front, and the model is retried shortly after.
+- Continue masking when the vault can't be opened. A warning explains that Reversible mask and restoring originals are unavailable until it opens.
+- Give each tab its own side panel, which opens only on supported chat sites turned on in settings.
+- Show the PDF size limit before a user chooses a file.
+- Keep the badge beside the chat box on pages that scroll as a whole.
 
 ## [1.2.1] - 2026-11-24
 
