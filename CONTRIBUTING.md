@@ -128,7 +128,9 @@ hand.
    `npm run package` writes `release/datafog-<version>.zip`, and needs the
    `zip` command, as on macOS and Linux.
 
-3. After the PR merges, tag the merge commit on `main` and push the tag:
+3. After the PR merges, wait for CI on the merge commit to pass on macOS,
+   which runs only after merges to `main`. Then tag the merge commit and push
+   the tag:
 
    ```sh
    git switch main && git pull --ff-only
@@ -137,9 +139,19 @@ hand.
    ```
 
 4. The Release workflow checks the tag against the versions and changelog,
-   runs the checks, and publishes a GitHub release with the zip and that
-   version's changelog section. Upload the zip from the release to the Chrome
-   Web Store developer dashboard.
+   checks that macOS CI passed on the tagged commit, runs the checks, and
+   publishes a GitHub release with the zip and that version's changelog
+   section. Upload the zip from the release to the Chrome Web Store developer
+   dashboard.
+
+   If macOS CI hadn't passed, the workflow stops before publishing. Once it
+   passes, rerun the Release workflow. If the macOS run was cancelled, such as
+   by a newer merge to `main`, run it on the tag, then rerun the Release
+   workflow:
+
+   ```sh
+   gh workflow run ci.yml --ref v<version> -f target=macos-chrome
+   ```
 
 ## Reporting problems
 
