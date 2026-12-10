@@ -59,8 +59,6 @@ npm test
 npm run build
 ```
 
-`npm test` runs the unit tests with the real Core WebAssembly.
-
 The browser tests load the built extension into Google Chrome and check each
 site against a stand-in page, so they need no accounts:
 
@@ -69,12 +67,9 @@ npx playwright install chrome
 npm run test:integration
 ```
 
-Pull requests run them in Chrome on Linux. The merge queue runs them in Chrome
-on Linux and Windows, and in Microsoft Edge on Windows. Chrome on macOS runs
-after each merge to main and nightly, so a failure there shows on main without
-holding the queue. Changes to documentation only skip them. Maintainers can run them from Actions → CI → Run workflow on every OS and browser, or on one alone, such as `gh workflow run ci.yml --ref main -f target=macos-chrome`. `E2E_BROWSER=msedge` runs them in Edge locally.
-Failed runs upload a Playwright report; `npm run test:e2e:report` opens a local
-one.
+Pull requests run them in Chrome on Linux. The merge queue adds Windows
+and Edge, and macOS runs after each merge to `main`. Documentation-only
+changes skip them. `npm run test:e2e:report` opens the last local report.
 
 ## Changelog
 
