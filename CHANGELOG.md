@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Remove the optional Git hook that ran signed-in ChatGPT tests on every commit. Maintainers can still run the suite manually.
+
 ## [1.3.0] - 2026-12-09
 
 - Upgrade to DataFog Core 2.0. Error messages show the error code and the specific failure, and CNN addresses no longer run into neighboring date or phone fields.
