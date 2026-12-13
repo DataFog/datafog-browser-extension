@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Test a gated PDF selection protocol for reversible masks. Keep it unavailable when delivery cannot be verified.
+
 - Add an opt-in development check that keeps placeholders visible when DataFog cannot verify which conversation received them.
 
 - Select missed text in PDF review to mask one occurrence without saving its original. Remove or undo manual masks before copying or inserting.

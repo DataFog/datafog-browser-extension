@@ -1593,3 +1593,40 @@ test("manual masking honors a one-time request despite a saved exception", async
     { entityType: "EMAIL", value: text },
   ]);
 });
+
+test("unsupported scopes reject a manual reversible preview before preparing any mapping", async () => {
+  await host.create("correct horse", null, true);
+  const batch = vi.spyOn(owner, "prepareBatch");
+  const text = "🙂 Netflix Monthly $17.99";
+  const manual = {
+    id: "p0:0/a",
+    action: "replace" as const,
+    start: 3,
+    end: 18,
+    original: "Netflix Monthly",
+  };
+  const { manualFinding } = await import("./pdf-reversible");
+  expect(manualFinding(text, manual).range).toMatchObject({
+    start: 5,
+    end: 20,
+  });
+  expect(host.manualAvailable()).toBe(false);
+  await expect(
+    host.pdfPreview(
+      [
+        {
+          id: "p0:0",
+          text,
+          manual: [manual],
+          findings: [],
+          policyVersion: "p",
+        },
+      ],
+      PDF_DRAFT,
+      DEFAULT_SETTINGS,
+      "p",
+    ),
+  ).rejects.toMatchObject({ code: "pdf_review_expired" });
+  expect(batch).not.toHaveBeenCalled();
+  expect(workspace.recall(text).findings).toEqual([]);
+});

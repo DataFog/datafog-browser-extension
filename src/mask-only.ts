@@ -257,6 +257,8 @@ export class MaskOnlyPdf {
     )
       throw expired();
     validateManual(chunks);
+    if (chunks.some((c) => c.manual?.some((m) => m.action === "replace")))
+      throw expired();
     const response: PdfPreviewResponse = {
       previewId: crypto.randomUUID(),
       policyVersion,
