@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Add an opt-in development check that keeps placeholders visible when DataFog cannot verify which conversation received them.
+
 - Select missed text in PDF review to mask one occurrence without saving its original. Remove or undo manual masks before copying or inserting.
 
 - Preserve Rampart token positions so repeated numbers and words cannot move findings onto unrelated text. Read aligned PDF columns with source-mapped detection views, retain transaction context, and join anchored street-address components. Add offline PDF masking, restoration, and evaluation coverage for issue #112; remaining model limitations are documented in `docs/pdf-112/REPORT.md`.

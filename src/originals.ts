@@ -1,3 +1,7 @@
+import {
+  SCOPED_RESTORATION,
+  UNVERIFIED_CONVERSATION,
+} from "./scoped-restoration";
 /** Answer-scoped local display. Provider-owned nodes and marker text are never edited. */
 import type {
   ErrorResponse,
@@ -288,6 +292,17 @@ export function watchAnswers(
     answer: HTMLElement,
     control: AnswerControl,
   ): Promise<void> {
+    if (SCOPED_RESTORATION) {
+      hideOriginals(answer);
+      control.host.hidden = false;
+      control.button.hidden = true;
+      control.copy.hidden = true;
+      control.button.disabled = true;
+      control.copy.disabled = true;
+      control.state = "failed";
+      control.note.textContent = UNVERIFIED_CONVERSATION;
+      return;
+    }
     const version = control.version;
     const response = await read(control.text);
     if (!valid(answer, control, version)) return;
@@ -308,7 +323,7 @@ export function watchAnswers(
     answer: HTMLElement,
     control: AnswerControl,
   ): Promise<void> {
-    if (control.state === "reading") return;
+    if (SCOPED_RESTORATION || control.state === "reading") return;
     if (control.state === "shown") {
       hideOriginals(answer);
       control.state = "hidden";
@@ -345,7 +360,7 @@ export function watchAnswers(
     answer: HTMLElement,
     control: AnswerControl,
   ): Promise<void> {
-    if (control.copying) return;
+    if (SCOPED_RESTORATION || control.copying) return;
     control.copying = true;
     control.copy.disabled = true;
     const version = control.version;
@@ -421,7 +436,7 @@ export function watchAnswers(
           :host { display:inline-flex; align-items:center; gap:2px; }
           :host([hidden]) { display:none; }
           ${SR_ONLY}
-          button { display:inline-grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; background:transparent; color:inherit; opacity:0.75; cursor:pointer; }
+          button[hidden]{display:none} button { display:inline-grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; background:transparent; color:inherit; opacity:0.75; cursor:pointer; }
           button:hover { opacity:1; background:color-mix(in srgb, currentColor 10%, transparent); }
           button:focus-visible { outline:2px solid var(--df-focus); outline-offset:1px; }
           button[aria-pressed="true"] { opacity:1; color:var(--df-accent-text); }

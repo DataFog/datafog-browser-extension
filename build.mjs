@@ -67,7 +67,16 @@ for (const file of coreFiles) {
 prepare(output("harness"), ["harness.html"]);
 await Promise.all([buildPdf(output("dist")), buildRampart(output("dist"))]);
 
-const common = { bundle: true, target: "chrome120", logLevel: "info" };
+const common = {
+  define: {
+    DATAFOG_SCOPED_RESTORATION: String(
+      process.argv.includes("--scoped-restoration"),
+    ),
+  },
+  bundle: true,
+  target: "chrome120",
+  logLevel: "info",
+};
 const builds = await Promise.all([
   context({
     ...common,

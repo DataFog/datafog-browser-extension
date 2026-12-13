@@ -79,6 +79,21 @@ for (const site of sites) {
       },
       { site, text, marker },
     );
+    if (process.env.DATAFOG_EXPECT_SCOPED === "1") {
+      await expect(chat.locator("datafog-answer-control:visible")).toHaveCount(
+        3,
+      );
+      const control = extension.shadow(
+        chat,
+        "#answer-one datafog-answer-control",
+      );
+      await expect
+        .poll(async () => (await control.state('[role="status"]')).text)
+        .toContain("can't verify delivery");
+      await expect(chat.locator("datafog-original")).toHaveCount(0);
+      await expect(chat.locator("#answer-one .provider-text")).toHaveText(text);
+      return;
+    }
     await expect(chat.locator("datafog-answer-control:visible")).toHaveCount(2);
     const first = extension.shadow(chat, "#answer-one datafog-answer-control");
     const second = extension.shadow(chat, "#answer-two datafog-answer-control");
