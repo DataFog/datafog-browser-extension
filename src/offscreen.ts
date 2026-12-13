@@ -25,6 +25,7 @@ import {
   type PanelNotice,
   type Request,
 } from "./messages";
+import { documentScanner } from "./document-scan";
 import { ModelScanner } from "./model";
 import { RampartSession } from "./rampart";
 import {
@@ -47,6 +48,7 @@ const openCnn = () =>
   });
 const openRampart = () => RampartSession.open();
 const model = new ModelScanner(openRampart);
+const scanDocument = documentScanner(model.scan);
 const selectModel = (settings: Settings) =>
   model.selectModel(settings.detector === "cnn" ? openCnn : openRampart);
 
@@ -93,6 +95,8 @@ const host = new VaultHost({
       expectedNamespace: namespace,
     }),
   findings: (text, settings) => workspaceFindings(text, settings, model.scan),
+  pdfFindings: (text, settings) =>
+    workspaceFindings(text, settings, scanDocument),
   randomId,
   deleteStore: (name) =>
     new Promise((resolve, reject) => {
@@ -114,6 +118,7 @@ const host = new VaultHost({
 
 // The badge and Redact skip values remembered as not sensitive, while unlocked
 const scanner = skipChoices(model.scan, () => host.notSensitive());
+const pdfScanner = skipChoices(scanDocument, () => host.notSensitive());
 
 // Masking for good while the vault can't be reached
 const maskOnly = new MaskOnly();
@@ -418,7 +423,7 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
         throw Object.assign(new Error(), { code: "protection_disabled" });
       if (request.text.length > 10000)
         throw Object.assign(new Error(), { code: "pdf_chunk_too_large" });
-      const found = await maskFindings(request.text, settings, scanner);
+      const found = await maskFindings(request.text, settings, pdfScanner);
       return {
         policyVersion: version,
         findings: found.findings.map((item) => ({
@@ -443,7 +448,7 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
       const found = [];
       for (const chunk of request.chunks)
         found.push(
-          (await maskFindings(chunk.text, settings, scanner)).findings,
+          (await maskFindings(chunk.text, settings, pdfScanner)).findings,
         );
       return maskOnlyPdf.preview(request.chunks, found, request.draft, version);
     }

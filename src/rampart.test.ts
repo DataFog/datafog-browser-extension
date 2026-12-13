@@ -55,3 +55,45 @@ test("combining marks remain part of the name span", () => {
   expect(result).toHaveLength(1);
   expect(result[0].matchedText).toBe(text);
 });
+
+test("street anchors cover intervening unclassified words without crossing columns or amounts", () => {
+  const text = "7319 Hidden Willow Road";
+  expect(
+    rampartFindings(
+      text,
+      [
+        span(text, "7319", "BUILDING_NUMBER"),
+        span(text, "Willow Road", "STREET_NAME"),
+      ],
+      ["ADDRESS"],
+    )[0].matchedText,
+  ).toBe(text);
+  for (const gap of ["\nHidden ", "  Hidden  ", " $32.90 ", " Balance: "]) {
+    const separate = `7319${gap}Willow Road`;
+    expect(
+      rampartFindings(
+        separate,
+        [
+          span(separate, "7319", "BUILDING_NUMBER"),
+          span(separate, "Willow Road", "STREET_NAME"),
+        ],
+        ["ADDRESS"],
+      ),
+    ).toHaveLength(2);
+  }
+});
+
+test("SDK name particle repair cannot turn a heading suffix into a name", () => {
+  const text = "RECIPIENT\nElena Marquez";
+  const result = rampartFindings(
+    text,
+    [span(text, "IENT\nElena", "GIVEN_NAME"), span(text, "Marquez", "SURNAME")],
+    ["PERSON"],
+  );
+  expect(result[0].matchedText).toBe("Elena Marquez");
+  const name = "Ana de la Cruz";
+  expect(
+    rampartFindings(name, [span(name, name, "SURNAME")], ["PERSON"])[0]
+      .matchedText,
+  ).toBe(name);
+});

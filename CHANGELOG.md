@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Preserve Rampart token positions so repeated numbers and words cannot move findings onto unrelated text. Read aligned PDF columns with source-mapped detection views, retain transaction context, and join anchored street-address components. Add offline PDF masking, restoration, and evaluation coverage for issue #112; remaining model limitations are documented in `docs/pdf-112/REPORT.md`.
+
 ## [1.3.0] - 2026-12-09
 
 - Upgrade to DataFog Core 2.0. Error messages show the error code and the specific failure, and CNN addresses no longer run into neighboring date or phone fields.

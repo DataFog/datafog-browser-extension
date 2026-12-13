@@ -100,6 +100,10 @@ export interface VaultDeps<V extends Vault> {
   createOwner: (vault: V, route: Route) => Promise<Owner>;
   openOwner: (vault: V, route: Route) => Promise<Owner>;
   findings: (text: string, settings: Settings) => Promise<WorkspaceFinding[]>;
+  pdfFindings?: (
+    text: string,
+    settings: Settings,
+  ) => Promise<WorkspaceFinding[]>;
   randomId: () => Uint8Array;
   /** Delete the vault's database. */
   deleteStore: (name: string) => Promise<void>;
@@ -374,7 +378,10 @@ export class VaultHost<V extends Vault = Vault> {
   ): Promise<{ findings: PdfFinding[]; unresolved: UnresolvedSpan[] }> {
     const owner = this.owner;
     if (!owner || owner.closed) throw failure("vault_unavailable");
-    const found = await this.deps.findings(text, settings);
+    const found = await (this.deps.pdfFindings ?? this.deps.findings)(
+      text,
+      settings,
+    );
     if (owner !== this.owner || owner.closed)
       throw failure("vault_unavailable");
     // Core selects nothing while any conflict remains, so treat one as failing

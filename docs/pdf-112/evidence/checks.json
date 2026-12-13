@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-13",
+  "lint": {
+    "command": "npm run lint",
+    "status": "passed"
+  },
+  "typecheck": {
+    "command": "npm run typecheck",
+    "status": "passed"
+  },
+  "format": {
+    "command": "npm run format:check",
+    "status": "passed"
+  },
+  "unit": {
+    "command": "npm test",
+    "status": "passed",
+    "files": 40,
+    "tests": 562
+  },
+  "build": {
+    "command": "npm run build",
+    "status": "passed"
+  },
+  "integration": {
+    "command": "npm run test:integration -- --workers=2",
+    "firstRun": {
+      "passed": 124,
+      "failed": 1
+    },
+    "failure": "Chrome failed to start: macOS dyld could not load Chrome framework. Extension code had not started.",
+    "retry": {
+      "command": "npx playwright test e2e/surfaces.spec.ts --grep 'a theme chosen in settings' --workers=1",
+      "passed": 1
+    },
+    "status": "all 125 have passing runs"
+  },
+  "pdfRegression": {
+    "command": "PDF_PHASE=verification npm run test:pdf",
+    "status": "passed",
+    "originalAcceptance": 4,
+    "development": 30,
+    "reservedValidation": 10,
+    "challenge": 12,
+    "total": 56
+  },
+  "productionAudit": {
+    "command": "npm audit --omit=dev",
+    "status": "passed",
+    "vulnerabilities": 0
+  },
+  "live": {
+    "command": "npm run test:e2e:live",
+    "status": "unavailable",
+    "reason": "No open authenticated test Chrome configured. No human sign-in was attempted."
+  },
+  "release": "Not merged, published, or released; issue remains open."
+}

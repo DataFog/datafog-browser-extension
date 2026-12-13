@@ -19,7 +19,8 @@
     "test:e2e:live": "node scripts/run-live-tests.mjs",
     "hooks:install": "node scripts/install-hooks.mjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:pdf": "node scripts/run-pdf-evaluation.mjs"
   },
   "dependencies": {
     "@datafog/core-fogvault-browser": "^2.0.0",

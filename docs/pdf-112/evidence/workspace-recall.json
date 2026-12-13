@@ -1,0 +1,56 @@
+{
+  "seed": {
+    "text": "16 Garden Road",
+    "finding": {
+      "entityType": "ADDRESS",
+      "matchedText": "16",
+      "range": {
+        "unit": "utf8_bytes",
+        "start": 0,
+        "end": 2
+      }
+    }
+  },
+  "text": "A purchase costs $16.22.",
+  "review": {
+    "candidates": [
+      {
+        "byteRange": {
+          "end": 20,
+          "start": 18
+        },
+        "codepointRange": {
+          "end": 20,
+          "start": 18
+        },
+        "eligible": true,
+        "finding": {
+          "confidence": null,
+          "detectorName": null,
+          "detectorVersion": null,
+          "entityType": "ADDRESS",
+          "matchedText": "16",
+          "needsReview": true,
+          "range": {
+            "end": 20,
+            "start": 18,
+            "unit": "utf8_bytes"
+          },
+          "source": "recall"
+        },
+        "key": "298e605de26927d1e5debec5659c948113a2dbf05152daa26fb3450203dc01ae",
+        "selected": true,
+        "sources": ["recall"],
+        "utf16Range": {
+          "end": 20,
+          "start": 18
+        }
+      }
+    ],
+    "conflicts": [],
+    "head": {
+      "commitId": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+      "revision": "1"
+    }
+  }
+}
