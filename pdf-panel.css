@@ -371,3 +371,28 @@ body {
   margin: 0;
   accent-color: var(--accent-text, #a83226);
 }
+
+.manual-bar {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
+.manual-bar div {
+  white-space: pre-wrap;
+  max-height: 5em;
+  overflow: auto;
+  font-weight: 600;
+}
+.manual-bar button {
+  margin: 4px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.pdf-document-text .pdf-inline-value {
+  user-select: text;
+}
+.pdf-document-text .manual::after {
+  content: " Manual";
+  font-size: 0.75em;
+  font-weight: 600;
+}

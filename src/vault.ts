@@ -1,3 +1,5 @@
+import { covers, validateManual } from "./pdf-manual";
+import { customEdit } from "./pdf-custom";
 /**
  * FogVault owns encrypted mappings; Core owns matching and workspace commits.
  * Normal access uses a non-exportable local device key without expiry. Legacy
@@ -448,6 +450,7 @@ export class VaultHost<V extends Vault = Vault> {
     )
       throw failure("pdf_review_expired");
     const inputs = [];
+    validateManual(chunks);
     const redactions: RedactEdit[][] = [];
     let replaced = 0;
     for (const chunk of chunks) {
@@ -471,7 +474,11 @@ export class VaultHost<V extends Vault = Vault> {
         )
       )
         throw failure("pdf_review_expired");
-      const findings = chunk.findings
+      const manual = chunk.manual ?? [];
+      const active = chunk.findings.filter(
+        (f) => !manual.some((m) => covers(m, f)),
+      );
+      const findings = active
         .filter((item) => item.action === "replace")
         .map((item) => ({
           entityType: item.entityType,
@@ -486,8 +493,9 @@ export class VaultHost<V extends Vault = Vault> {
         }));
       replaced += findings.length;
       inputs.push({ text: chunk.text, findings });
-      redactions.push(
-        chunk.findings
+      redactions.push([
+        ...manual.map(customEdit),
+        ...active
           .filter((item) => item.action === "redact")
           .map((item) => ({
             start: item.start,
@@ -512,7 +520,7 @@ export class VaultHost<V extends Vault = Vault> {
               { default: { strategy: "redact" } },
             ).text,
           })),
-      );
+      ]);
     }
     if (owner !== this.owner || owner.closed)
       throw failure("vault_unavailable");

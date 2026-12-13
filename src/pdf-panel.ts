@@ -1,3 +1,5 @@
+import { clearSelectionBar } from "./pdf-selection";
+import { covers, overlaps, validateRange, type Manual } from "./pdf-manual";
 /** File contents and review state live only in extension-owned documents. */
 import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
 import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
@@ -61,6 +63,13 @@ interface PageEntry {
   /** Values the review couldn't take with the rest. */
   setAside: UnresolvedSpan[];
 }
+type Overlay = Manual & { pageIndex: number };
+let masks: Overlay[] = [];
+let history: Overlay[][] = [];
+let reviewId = crypto.randomUUID();
+function onPage(pageIndex: number) {
+  return masks.filter((m) => m.pageIndex === pageIndex);
+}
 let pages: PageEntry[] = [];
 /** A piece of the output; only checked pieces go to the vault's preview. */
 type FinalChunk = PdfPreviewChunk & {
@@ -70,6 +79,7 @@ type FinalChunk = PdfPreviewChunk & {
 };
 let finalChunks: FinalChunk[] = [];
 let preview: PdfPreviewResponse | undefined;
+let sealed = false;
 let committed = false;
 let working = false;
 let previewPending = false;
@@ -119,6 +129,10 @@ function releasePreview(): void {
 }
 function clear(): void {
   generation++;
+  sealed = false;
+  masks = [];
+  history = [];
+  reviewId = crypto.randomUUID();
   previewRevision++;
   abort?.abort();
   abort = undefined;
@@ -130,6 +144,7 @@ function clear(): void {
   fileName = "";
   picker.value = "";
   pageSelect.replaceChildren();
+  clearSelectionBar(el("pdf-preview"));
   el("pdf-preview").replaceChildren();
   el("pdf-findings").replaceChildren();
   insert.disabled = true;
@@ -160,6 +175,10 @@ function findingId(
 function snapshot(): PdfViewerSnapshot {
   return {
     fileName,
+    reviewId,
+    revision: previewRevision,
+    canUndo: history.length > 0,
+    sealed,
     pageIndex: Number(pageSelect.value || 0),
     working: working || previewPending,
     mode,
@@ -170,36 +189,47 @@ function snapshot(): PdfViewerSnapshot {
       pageNumber: entry.page.pageNumber,
       text: entry.page.text,
       warnings: [...entry.page.warnings, ...flags(entry)],
-      findings: entry.chunks.flatMap((chunk) =>
-        chunk.findings
-          .filter((finding) => owned(chunk, finding))
-          .map((finding) => {
-            const start = chunk.start + finding.start;
-            const end = chunk.start + finding.end;
-            const outputChunk = finalChunks.find(
-              (item) =>
-                item.pageIndex === pageIndex &&
-                start >= item.start &&
-                end <= item.start + item.text.length,
-            );
-            const edit =
-              outputChunk &&
-              preview?.chunks
-                .find((item) => item.id === outputChunk.id)
-                ?.edits.find(
+      findings: [
+        ...entry.chunks
+          .flatMap((chunk) =>
+            chunk.findings
+              .filter((finding) => owned(chunk, finding))
+              .map((finding) => {
+                const start = chunk.start + finding.start;
+                const end = chunk.start + finding.end;
+                const outputChunk = finalChunks.find(
                   (item) =>
-                    item.start + outputChunk.start === start &&
-                    item.end + outputChunk.start === end,
+                    item.pageIndex === pageIndex &&
+                    start >= item.start &&
+                    end <= item.start + item.text.length,
                 );
-            return {
-              ...finding,
-              id: findingId(pageIndex, chunk, finding),
-              start,
-              end,
-              replacement: edit?.replacement,
-            };
-          }),
-      ),
+                const edit =
+                  outputChunk &&
+                  preview?.chunks
+                    .find((item) => item.id === outputChunk.id)
+                    ?.edits.find(
+                      (item) =>
+                        item.start + outputChunk.start === start &&
+                        item.end + outputChunk.start === end,
+                    );
+                return {
+                  ...finding,
+                  id: findingId(pageIndex, chunk, finding),
+                  start,
+                  end,
+                  replacement: edit?.replacement,
+                };
+              }),
+          )
+          .filter((f) => !onPage(pageIndex).some((m) => covers(m, f))),
+        ...onPage(pageIndex).map((m) => ({
+          ...m,
+          manual: true,
+          entityType: "CUSTOM",
+          action: "redact" as const,
+          replacement: "[CUSTOM]",
+        })),
+      ].toSorted((a, b) => a.start - b.start),
     })),
   };
 }
@@ -316,17 +346,38 @@ function prepareChunks(): FinalChunk[] {
   const result: FinalChunk[] = [];
   for (const [pageIndex, entry] of pages.entries()) {
     const findings = pageFindings(entry);
+    const manual = onPage(pageIndex).toSorted((a, b) => a.start - b.start);
+    for (const m of manual) {
+      validateRange(entry.page.text, m, findings, []);
+      if (
+        entry.page.text.slice(m.start, m.end) !== m.original ||
+        entry.unchecked.some((r) => overlaps(m, r))
+      )
+        throw new Error("Check the selected text again.");
+    }
     if (findings.some((f, i) => i > 0 && findings[i - 1].end > f.start))
       throw new Error("pdf_overlapping_findings");
     const policyVersion =
       entry.chunks.find((chunk) => chunk.policyVersion)?.policyVersion ?? "";
     for (const { start, end, checked } of pdfPieces(
       entry.page.text.length,
-      findings,
+      [...manual, ...findings.filter((f) => !manual.some((m) => covers(m, f)))],
       entry.unchecked,
     ))
       result.push({
         id: `p${pageIndex}:${start}`,
+        ...(manual.length
+          ? {
+              manual: manual
+                .filter((m) => checked && m.start >= start && m.end <= end)
+                .map((m) => ({
+                  id: `p${pageIndex}:${start}/${m.id}`,
+                  start: m.start - start,
+                  end: m.end - start,
+                  original: m.original,
+                })),
+            }
+          : {}),
         pageIndex,
         start,
         checked,
@@ -366,6 +417,28 @@ async function refreshPreview(): Promise<void> {
         previewId: response.previewId,
       }).catch(() => {});
       return;
+    }
+    const edits = chunks.flatMap((c) =>
+      (c.manual ?? []).map((m) => {
+        const result = response.chunks.find((r) => r.id === c.id);
+        if (!result) throw new Error("Missing manual preview");
+        let offset = m.start;
+        for (const e of result.edits)
+          if (e.end <= m.start)
+            offset += e.replacement.length - (e.end - e.start);
+        return (
+          result.edits.some(
+            (e) =>
+              e.start === m.start &&
+              e.end === m.end &&
+              e.replacement === "[CUSTOM]",
+          ) && result.text.slice(offset, offset + 8) === "[CUSTOM]"
+        );
+      }),
+    );
+    if (edits.length !== masks.length || edits.includes(false)) {
+      void ask({ type: "pdf-preview-cancel", previewId: response.previewId });
+      throw new Error("Manual mask failed. Undo and retry.");
     }
     finalChunks = chunks;
     preview = response;
@@ -414,6 +487,62 @@ function command(action: PdfViewerCommand): void {
     return;
   }
   if (working || previewPending) return;
+  if (
+    action.type === "manual" ||
+    action.type === "remove-mask" ||
+    action.type === "undo-mask"
+  ) {
+    if (sealed || phase !== "review") return;
+    const index = Number(pageSelect.value || 0);
+    const entry = pages[index];
+    if (action.type === "undo-mask") {
+      const previous = history.pop();
+      if (!previous) return;
+      masks = previous;
+    } else {
+      let next: Overlay[];
+      if (action.type === "manual") {
+        if (mode !== "original" || !entry || index !== action.pageIndex) return;
+        const { start, end } = action;
+        if (onPage(index).some((m) => m.start === start && m.end === end))
+          return;
+        try {
+          validateRange(
+            entry.page.text,
+            action,
+            pageFindings(entry),
+            onPage(index),
+          );
+          if (entry.unchecked.some((r) => overlaps(r, action)))
+            throw new Error("Select checked text only.");
+          if (masks.length >= 200)
+            throw new Error("Remove a manual mask first.");
+        } catch (error) {
+          status(error instanceof Error ? error.message : "Invalid selection");
+          render();
+          return;
+        }
+        next = [
+          ...masks,
+          {
+            id: crypto.randomUUID(),
+            pageIndex: index,
+            start,
+            end,
+            original: entry.page.text.slice(start, end),
+          },
+        ];
+      } else {
+        next = masks.filter((m) => m.id !== action.id || m.pageIndex !== index);
+        if (next.length === masks.length) return;
+      }
+      history = [...history.slice(-99), masks];
+      masks = next;
+    }
+    selectedId = undefined;
+    void refreshPreview();
+    return;
+  }
   // Nothing can be reversibly masked without the vault
   if (maskOnly && "action" in action && action.action === "replace") return;
   if (action.type === "all") {
@@ -446,7 +575,16 @@ function setAll(action: PdfAllAction): void {
   for (const entry of pages)
     for (const chunk of entry.chunks)
       for (const finding of chunk.findings) {
-        if (!owned(chunk, finding)) continue;
+        if (
+          !owned(chunk, finding) ||
+          onPage(pages.indexOf(entry)).some((m) =>
+            covers(m, {
+              start: chunk.start + finding.start,
+              end: chunk.start + finding.end,
+            }),
+          )
+        )
+          continue;
         const next =
           action !== "include"
             ? action
@@ -688,6 +826,8 @@ async function finish(
       if (mine !== generation) return;
       preview = saved;
       committed = true;
+      sealed = true;
+      history = [];
     }
     const text = approvedText(preview);
     if (action === "copy") {

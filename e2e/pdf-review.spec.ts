@@ -436,3 +436,164 @@ test("without the vault, PDF review warns up front and inserts only masked value
   await expect(composer).toContainText("[EMAIL]");
   await expect(composer).not.toContainText("@example.org");
 });
+
+for (const fallback of [false, true])
+  test("manual one occurrence " + fallback, async ({ extension, chat }) => {
+    let target = chat;
+    if (fallback) {
+      await chat.locator("#prompt-textarea").fill("first@example.org");
+      await expect
+        .poll(async () => (await extension.badge(chat).state(".dot")).text)
+        .toBe("1");
+      await loseDeviceKeys(extension.worker);
+      await extension.restart();
+      target = await extension.newChat();
+    }
+    const panel = await extension.panel(undefined, target);
+    const phrase = "orchid delta";
+    await panel
+      .locator("#pdf-file")
+      .setInputFiles(
+        pagedPdf([[phrase + " and " + phrase], [phrase]], "repeat.pdf"),
+      );
+    await expect(panel.locator("#pdf-insert")).toBeEnabled();
+    const view = panel.locator("#pdf-preview");
+    await expect(view.locator(".pdf-inline-value")).toHaveCount(0);
+    const rect = await view.evaluate((el, value) => {
+      const node = el.firstChild!;
+      const range = document.createRange();
+      const start = node.textContent!.lastIndexOf(value);
+      range.setStart(node, start);
+      range.setEnd(node, start + value.length);
+      return range.getBoundingClientRect().toJSON();
+    }, phrase);
+    await panel.mouse.move(rect.right - 1, rect.y + 5);
+    await panel.mouse.down();
+    await panel.mouse.move(rect.left + 1, rect.y + 5, { steps: 12 });
+    await panel.mouse.up();
+    await panel.screenshot({ path: "output/selection-" + fallback + ".png" });
+    await panel
+      .getByText("Mask selected text", { exact: true })
+      .click({ timeout: 3000 });
+    await panel.locator("#pdf-as-sent").click();
+    await expect(view).toHaveText("orchid delta and [CUSTOM]");
+    await panel.locator("#pdf-insert").click();
+    await expect(target.locator("#prompt-textarea")).toHaveText(
+      "orchid delta and [CUSTOM] orchid delta",
+    );
+  });
+
+test("manual expansion across a reversible highlight in the larger viewer", async ({
+  extension,
+  chat,
+}) => {
+  const options = await extension.options();
+  await options.locator("#detector").selectOption("cnn");
+  await expect
+    .poll(() =>
+      options.evaluate(
+        async () =>
+          (await chrome.runtime.sendMessage({ type: "settings-get" })).detector,
+      ),
+    )
+    .toBe("cnn");
+  await options.close();
+  const panel = await extension.panel();
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(
+      pagedPdf([["ref first@example.org", "second@example.org"]], "expand.pdf"),
+    );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  const ready = panel.context().waitForEvent("page");
+  await panel.locator("#pdf-larger").click();
+  const popup = await ready;
+  const view = popup.locator("#document-text");
+  await expect(view.locator(".pdf-inline-value")).toHaveCount(2);
+  const coords = await view.evaluate((el) => {
+    const r = document.createRange();
+    r.setStart(el.firstChild!, 0);
+    r.setEnd(el.querySelector("button")!.firstChild!, 17);
+    const box = r.getBoundingClientRect();
+    return { x: box.left + 1, y: box.top + 6, end: box.right - 3 };
+  });
+  await popup.mouse.move(coords.x, coords.y);
+  await popup.mouse.down();
+  await popup.mouse.move(coords.end, coords.y, { steps: 15 });
+  await popup.mouse.up();
+  await expect(popup.locator(".manual-bar")).toContainText(
+    "without saving new originals",
+  );
+  await popup.getByText("Mask selected text", { exact: true }).click();
+  await expect(panel.locator(".manual")).toHaveText("ref first@example.org");
+  await popup.getByText("Remove mask").click();
+  await expect(view.locator(".manual")).toHaveCount(0);
+  await popup.getByText("Undo manual change").click();
+  await expect(view.locator(".manual")).toHaveCount(1);
+  await panel.locator("#pdf-as-sent").click();
+  await expect(view).toContainText("[CUSTOM]");
+  await expect(view).toContainText("[[EMAIL_");
+  const expected = await view.textContent();
+  await panel.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          document.body.dataset.copied = value;
+        },
+      },
+    }),
+  );
+  await panel.locator("#pdf-copy").click();
+  await expect(panel.locator("body")).toHaveAttribute("data-copied", expected!);
+  await panel.locator("#pdf-insert").click();
+  await expect(chat.locator("#prompt-textarea")).toHaveText(expected!);
+});
+
+test("manual merchant mask and undo preserve the statement", async ({
+  extension,
+  chat,
+}) => {
+  await chat.bringToFront();
+  const panel = await extension.panel();
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles("e2e/pdf-fixtures/issue-112.pdf");
+  const ready = panel.locator("#pdf-insert");
+  await expect(ready).toBeEnabled({ timeout: 30000 });
+  await panel.locator('#pdf-all [data-all="redact"]').click();
+  await expect(ready).toBeEnabled();
+  const view = panel.locator("#pdf-preview");
+  const merchant = "Netflix Monthly";
+  for (const value of await panel
+    .locator("#pdf-page option")
+    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("value")!))) {
+    await panel.locator("#pdf-page").selectOption(value);
+    if ((await view.textContent())?.includes(merchant)) break;
+  }
+  await panel.locator("#pdf-as-sent").click();
+  const baseline = await view.textContent();
+  await panel.locator("#pdf-original").click();
+  await view.evaluate((el, phrase) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const start = node.textContent!.indexOf(phrase);
+      if (start >= 0) {
+        window
+          .getSelection()!
+          .setBaseAndExtent(node, start, node, start + phrase.length);
+        return;
+      }
+    }
+    throw new Error("Merchant missing");
+  }, merchant);
+  await panel.getByText("Mask selected text", { exact: true }).click();
+  await expect(ready).toBeEnabled();
+  await panel.locator("#pdf-as-sent").click();
+  expect(await view.textContent()).toBe(
+    baseline!.replace(merchant, "[CUSTOM]"),
+  );
+  await panel.getByText("Undo manual change").click();
+  await expect(ready).toBeEnabled();
+  expect(await view.textContent()).toBe(baseline);
+});

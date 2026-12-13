@@ -169,3 +169,41 @@ describe("PDF shared document rendering", () => {
     expect(container.childElementCount).toBe(0);
   });
 });
+
+it("keeps original offsets for reverse keyboard selections and releases the selection on Escape", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const send = vi.fn();
+  const text = "🙂 Jose\u0301\nRua Nova";
+  const source = {
+    fileName: "one.pdf",
+    reviewId: "r",
+    revision: 1,
+    working: false,
+    status: "",
+    pageIndex: 0,
+    mode: "original" as const,
+    pages: [{ pageNumber: 1, text, warnings: [], findings: [] }],
+  };
+  renderPdfView(container, source, send);
+  const node = container.firstChild!;
+  const select = () => {
+    window.getSelection()!.setBaseAndExtent(node, text.length, node, 3);
+    document.dispatchEvent(new Event("selectionchange"));
+  };
+  select();
+  const bar = container.previousElementSibling!;
+  expect(bar.querySelector("div")?.textContent).toBe(text.slice(3));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(bar.querySelector("button")).toBeNull();
+  select();
+  bar.querySelector("button")!.click();
+  expect(send).toHaveBeenCalledWith({
+    type: "manual",
+    pageIndex: 0,
+    start: 3,
+    end: text.length,
+  });
+  renderPdfView(container, { ...source, sealed: true }, send);
+  container.remove();
+});

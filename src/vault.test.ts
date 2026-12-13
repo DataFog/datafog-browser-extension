@@ -1508,3 +1508,88 @@ test("a PDF preview accepts findings once conflicting ones are set aside", async
   expect(preview.chunks[0].text).toContain("al@example.org");
   expect(preview.chunks[0].text).not.toContain("jane@example.com");
 });
+
+test("one-time manual ranges bypass recall and suppress covered reversible choices before saving", async () => {
+  await host.create("correct horse", null, true);
+  const commit = vi.spyOn(owner, "commit");
+  const text = "16 Garden Road";
+  const numeric = {
+    id: "p0:0",
+    text,
+    policyVersion: "policy",
+    findings: (await host.pdfReview(text, DEFAULT_SETTINGS)).findings,
+    manual: [{ id: "p0:0/a", start: 0, end: 2, original: "16" }],
+  };
+  const first = await host.pdfPreview(
+    [numeric],
+    PDF_DRAFT,
+    DEFAULT_SETTINGS,
+    "policy",
+  );
+  expect(first.chunks[0].text).toBe("[CUSTOM] Garden Road");
+  await host.pdfApply(first.previewId, PDF_DRAFT, DEFAULT_SETTINGS, "policy");
+  expect(commit).not.toHaveBeenCalled();
+  expect(workspace.recall("$16.22").findings).toEqual([]);
+  const [source] = await pdfChunksForTest();
+  const original = "Email jane@example.com";
+  const chunk = {
+    ...source,
+    id: "p0:0",
+    manual: [{ id: "p0:0/b", start: 0, end: original.length, original }],
+  };
+  chunk.findings[1].action = "replace";
+  const preview = await host.pdfPreview(
+    [chunk],
+    PDF_DRAFT,
+    DEFAULT_SETTINGS,
+    "policy",
+  );
+  expect(preview.chunks[0].text).toMatch(/^\[CUSTOM\] and redact \[\[EMAIL_/);
+  expect(commit).not.toHaveBeenCalled();
+  await host.pdfApply(preview.previewId, PDF_DRAFT, DEFAULT_SETTINGS, "policy");
+  expect(commit).toHaveBeenCalledOnce();
+  expect(host.restore(preview.chunks[0].text).text).toBe(
+    "[CUSTOM] and redact al@example.org.",
+  );
+  expect(workspace.recall(original).findings).toEqual([]);
+});
+
+test("manual masking honors a one-time request despite a saved exception", async () => {
+  const routing = await create();
+  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
+  await host.markNotSensitive(0);
+  host.cancel();
+  const text = "jane@example.com";
+  const findings = (await host.pdfReview(text, DEFAULT_SETTINGS)).findings;
+  expect(findings).toEqual([]);
+  const chunk = {
+    text,
+    id: "p0:0",
+    policyVersion: "policy",
+    findings,
+    manual: [{ id: "p0:0/c", start: 0, end: text.length, original: text }],
+  };
+  const before = workspace.head();
+  const preview = await host.pdfPreview(
+    [chunk],
+    PDF_DRAFT,
+    DEFAULT_SETTINGS,
+    "policy",
+  );
+  expect(preview.chunks[0].text).toBe("[CUSTOM]");
+  host.pdfCancel(preview.previewId);
+  await expect(
+    host.pdfApply(preview.previewId, PDF_DRAFT, DEFAULT_SETTINGS, "policy"),
+  ).rejects.toMatchObject({ code: "pdf_review_expired" });
+  const again = await host.pdfPreview(
+    [chunk],
+    PDF_DRAFT,
+    DEFAULT_SETTINGS,
+    "policy",
+  );
+  await host.pdfApply(again.previewId, PDF_DRAFT, DEFAULT_SETTINGS, "policy");
+  expect(workspace.head()).toEqual(before);
+  expect(host.status(routing).notSensitive).toEqual([
+    { entityType: "EMAIL", value: text },
+  ]);
+});

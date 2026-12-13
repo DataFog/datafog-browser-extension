@@ -1,3 +1,4 @@
+import { selectionBar } from "./pdf-selection";
 /** Shared document view; only mounted inside extension-owned pages. */
 import { VAULT_DOWN_REASON } from "./notices";
 
@@ -10,6 +11,7 @@ export interface PdfViewFinding {
   original: string;
   entityType: string;
   action: PdfViewAction;
+  manual?: boolean;
   replacement?: string;
 }
 export interface PdfViewPage {
@@ -19,6 +21,10 @@ export interface PdfViewPage {
   findings: PdfViewFinding[];
 }
 export interface PdfViewerSnapshot {
+  reviewId?: string;
+  revision?: number;
+  canUndo?: boolean;
+  sealed?: boolean;
   fileName: string;
   pages: PdfViewPage[];
   pageIndex: number;
@@ -32,6 +38,9 @@ export interface PdfViewerSnapshot {
 /** An action for every value at once: include brings back left-out ones. */
 export type PdfAllAction = PdfViewAction | "include";
 export type PdfViewerCommand =
+  | { type: "manual"; pageIndex: number; start: number; end: number }
+  | { type: "remove-mask"; id: string }
+  | { type: "undo-mask" }
   | { type: "action"; id: string; action: PdfViewAction }
   | { type: "all"; action: PdfAllAction }
   | { type: "page"; pageIndex: number }
@@ -86,6 +95,15 @@ export function findingCheck(
   maskOnly = false,
 ): HTMLElement {
   const check = document.createElement("button");
+  if (finding.manual) {
+    check.type = "button";
+    check.textContent = "Remove mask";
+    check.disabled = working;
+    check.addEventListener("click", () =>
+      onCommand({ type: "remove-mask", id: finding.id }),
+    );
+    return check;
+  }
   check.type = "button";
   check.className = "pdf-value-check";
   check.setAttribute("role", "checkbox");
@@ -111,6 +129,7 @@ export function findingModes(
   maskOnly = false,
 ): HTMLElement {
   const controls = document.createElement("div");
+  if (finding.manual) return controls;
   controls.className = "pdf-radio-group";
   controls.setAttribute("role", "radiogroup");
   controls.setAttribute("aria-label", `Action for ${finding.original}`);
@@ -157,6 +176,10 @@ export function renderPdfView(
     const mark = document.createElement("button");
     mark.type = "button";
     mark.className = `pdf-inline-value ${finding.action}`;
+    if (finding.manual) {
+      mark.classList.add("manual");
+      mark.title = "Manual";
+    }
     mark.dataset.findingId = finding.id;
     mark.textContent = findingDisplay(finding, mode);
     mark.setAttribute(
@@ -165,15 +188,23 @@ export function renderPdfView(
     );
     mark.setAttribute("aria-expanded", String(finding.id === selectedId));
     mark.disabled = snapshot.working;
-    mark.addEventListener("click", () =>
-      onCommand({ type: "select", id: finding.id }),
+    mark.addEventListener(
+      "click",
+      () =>
+        window.getSelection()?.isCollapsed !== false &&
+        onCommand({ type: "select", id: finding.id }),
     );
     wrap.append(mark);
     if (finding.id === selectedId) {
       const controls = document.createElement("span");
       controls.className = "pdf-value-controls";
       controls.append(
-        findingCheck(finding, snapshot.working, onCommand, snapshot.maskOnly),
+        findingCheck(
+          finding,
+          snapshot.working || !!(finding.manual && snapshot.sealed),
+          onCommand,
+          snapshot.maskOnly,
+        ),
         findingModes(
           finding,
           snapshot.working,
@@ -190,6 +221,7 @@ export function renderPdfView(
     cursor = finding.end;
   }
   container.append(document.createTextNode(page.text.slice(cursor)));
+  selectionBar(container, snapshot, onCommand);
 }
 
 /**
@@ -212,7 +244,9 @@ export function renderAllControls(
   maskOnly = false,
 ): void {
   const focused = container.querySelector<HTMLElement>(":focus")?.dataset.all;
-  const findings = pages.flatMap((page) => page.findings);
+  const findings = pages.flatMap((page) =>
+    page.findings.filter((f) => !f.manual),
+  );
   container.replaceChildren();
   container.hidden = findings.length < 2;
   if (container.hidden) return;
@@ -235,7 +269,9 @@ export function renderAllControls(
   );
   const label = document.createElement("span");
   label.className = "pdf-all-label";
-  label.textContent = "All pages";
+  label.textContent = pages.some((p) => p.findings.some((f) => f.manual))
+    ? "Automatic · All pages"
+    : "All pages";
   const modes = document.createElement("div");
   modes.className = "pdf-all-modes";
   modes.setAttribute("role", "group");

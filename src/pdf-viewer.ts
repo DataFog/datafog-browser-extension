@@ -47,7 +47,12 @@ const channel = /^[a-f\d-]{36}$/i.test(key)
   ? new BroadcastChannel(`datafog-pdf-${key}`)
   : undefined;
 function command(value: PdfViewerCommand): void {
-  channel?.postMessage({ type: "command", command: value });
+  channel?.postMessage({
+    type: "command",
+    command: value,
+    reviewId: snapshot?.reviewId,
+    revision: snapshot?.revision,
+  });
 }
 function render(): void {
   if (!snapshot) return;
@@ -80,7 +85,9 @@ function render(): void {
     row.classList.toggle("selected", finding.id === state.selectedId);
     const label = document.createElement("span");
     label.className = "finding-label";
-    label.textContent = finding.entityType.replaceAll("_", " ");
+    label.textContent = finding.manual
+      ? "Manual"
+      : finding.entityType.replaceAll("_", " ");
     const original = document.createElement("button");
     original.type = "button";
     original.className = "finding-original";
@@ -101,7 +108,12 @@ function render(): void {
     const content = document.createElement("div");
     content.className = "finding-entity";
     content.append(
-      findingCheck(finding, state.working, command, state.maskOnly),
+      findingCheck(
+        finding,
+        state.working || !!(finding.manual && state.sealed),
+        command,
+        state.maskOnly,
+      ),
       details,
     );
     entity.append(content);
