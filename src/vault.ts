@@ -1,3 +1,4 @@
+import { recognitionWriter } from "./recognition";
 import { SCOPED_RESTORATION } from "./scoped-restoration";
 import { covers, validateManual } from "./pdf-manual";
 import { customEdit } from "./pdf-custom";
@@ -526,7 +527,10 @@ export class VaultHost<V extends Vault = Vault> {
     if (owner !== this.owner || owner.closed)
       throw failure("vault_unavailable");
     this.drop();
-    const plan = owner.prepareBatch(inputs, this.deps.randomId());
+    const plan = recognitionWriter(owner).prepareBatch(
+      inputs,
+      this.deps.randomId(),
+    );
     try {
       const previews = plan.previews();
       if (previews.length !== chunks.length)
@@ -736,7 +740,7 @@ export class VaultHost<V extends Vault = Vault> {
       item.action === "replace" ? [index] : [],
     );
     this.drop();
-    const plan = owner.prepare(
+    const plan = recognitionWriter(owner).prepare(
       text,
       chosen.map((index) =>
         findingAt(review.found, all.ranges[index], all.items[index]),
@@ -1376,7 +1380,7 @@ export class VaultHost<V extends Vault = Vault> {
     // depends on its place among the values saved, so saved on its own it
     // may differ from the one the review showed
     this.drop();
-    const plan = owner.prepare(
+    const plan = recognitionWriter(owner).prepare(
       review.text,
       [findingAt(review.found, range, item)],
       this.deps.randomId(),
@@ -1424,7 +1428,7 @@ export class VaultHost<V extends Vault = Vault> {
     found: WorkspaceFinding[],
   ): Promise<{ plan: WorkspaceVaultPlan; unresolved: UnresolvedSpan[] }> {
     const prepare = (items: WorkspaceFinding[]) =>
-      owner.prepareReview(
+      recognitionWriter(owner).prepareReview(
         [{ text, scannerFindings: items, userSelections: [] }],
         this.deps.randomId(),
       );
