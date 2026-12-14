@@ -70,6 +70,13 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
         "mode" in value &&
         (value.mode === "original" || value.mode === "as-sent")
       );
+    case "manual":
+      return ["pageIndex", "start", "end"].every((k) =>
+        Number.isSafeInteger(Reflect.get(value, k)),
+      );
+    case "undo-mask":
+      return true;
+    case "remove-mask":
     case "select":
       return "id" in value && typeof value.id === "string";
     case "action":
@@ -121,6 +128,10 @@ export async function openPdfViewer(
       if (latest) channel?.postMessage({ type: "snapshot", snapshot: latest });
       return;
     }
+    const current = () =>
+      latest?.reviewId === event.data?.reviewId &&
+      latest?.revision === event.data?.revision;
+    if (!current()) return;
     const command: unknown = event.data?.command;
     if (event.data?.type !== "command" || !isViewerCommand(command) || !latest)
       return;
@@ -157,7 +168,7 @@ export async function openPdfViewer(
             return;
           }
           await chrome.windows.update(origin.windowId, { focused: true });
-          if (mine === version) onCommand(command);
+          if (mine === version && current()) onCommand(command);
         } catch {
           if (latest)
             updatePdfViewer({

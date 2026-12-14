@@ -76,6 +76,7 @@ export interface PdfFinding extends KeepPlace {
   action: "replace" | "redact" | "keep";
 }
 export interface PdfPreviewChunk {
+  manual?: import("./pdf-manual").Manual[];
   id: string;
   text: string;
   findings: PdfFinding[];

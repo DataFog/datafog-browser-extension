@@ -125,3 +125,37 @@ describe("extension-owned PDF viewer bridge", () => {
     await expect(copied).rejects.toThrow("closed");
   });
 });
+
+it("drops stale selection, undo and release commands even with the same filename", async () => {
+  setup();
+  const callback = vi.fn();
+  await openPdfViewer({ ...snapshot, reviewId: "new", revision: 3 }, callback, {
+    windowId: 3,
+    tabId: 5,
+  });
+  for (const command of [
+    { type: "manual", pageIndex: 0, start: 0, end: 3 },
+    { type: "undo-mask" },
+    { type: "insert" },
+    { type: "copy" },
+  ]) {
+    for (const [reviewId, revision] of [
+      ["old", 3],
+      ["new", 2],
+    ]) {
+      Channel.latest.listener?.({
+        data: { type: "command", reviewId, revision, command },
+      });
+    }
+  }
+  expect(callback).not.toHaveBeenCalled();
+  Channel.latest.listener?.({
+    data: {
+      type: "command",
+      reviewId: "new",
+      revision: 3,
+      command: { type: "manual", pageIndex: 0, start: 0, end: 3 },
+    },
+  });
+  expect(callback).toHaveBeenCalledOnce();
+});

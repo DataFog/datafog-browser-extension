@@ -1,3 +1,5 @@
+import { covers, validateManual } from "./pdf-manual";
+import { customEdit } from "./pdf-custom";
 /**
  * A review that masks values for good, for when the vault can't be reached
  * and originals can't be saved. It holds one draft's findings so choices and
@@ -254,6 +256,7 @@ export class MaskOnlyPdf {
       found.length !== chunks.length
     )
       throw expired();
+    validateManual(chunks);
     const response: PdfPreviewResponse = {
       previewId: crypto.randomUUID(),
       policyVersion,
@@ -263,9 +266,11 @@ export class MaskOnlyPdf {
         // reversibly without the vault
         if (
           values.length !== chunk.findings.length ||
+          new Set(chunk.findings.map((f) => f.start + ":" + f.end)).size !==
+            values.length ||
           chunk.findings.some(
             (chosen) =>
-              chosen.action === "replace" ||
+              !["redact", "keep"].includes(chosen.action) ||
               !values.some(
                 (item) =>
                   item.start === chosen.start &&
@@ -276,21 +281,30 @@ export class MaskOnlyPdf {
           )
         )
           throw expired();
-        const edits: RedactEdit[] = values
-          .filter((item) =>
-            chunk.findings.some(
-              (chosen) =>
-                chosen.start === item.start &&
-                chosen.end === item.end &&
-                chosen.action === "redact",
-            ),
-          )
-          .map((item) => ({
-            start: item.start!,
-            end: item.end!,
-            replacement: item.marker,
-          }))
-          .toSorted((a, b) => a.start - b.start);
+        const manual = chunk.manual ?? [];
+        const edits: RedactEdit[] = [
+          ...manual.map(customEdit),
+          ...values
+            .filter(
+              (v) =>
+                !manual.some((m) =>
+                  covers(m, { start: v.start!, end: v.end! }),
+                ),
+            )
+            .filter((item) =>
+              chunk.findings.some(
+                (chosen) =>
+                  chosen.start === item.start &&
+                  chosen.end === item.end &&
+                  chosen.action === "redact",
+              ),
+            )
+            .map((item) => ({
+              start: item.start!,
+              end: item.end!,
+              replacement: item.marker,
+            })),
+        ].toSorted((a, b) => a.start - b.start);
         let text = chunk.text;
         for (const edit of edits.toReversed())
           text =
