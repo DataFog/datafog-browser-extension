@@ -17,7 +17,24 @@ test("larger document view keeps originals local and synchronizes approved decis
   await popup.screenshot({
     path: testInfo.outputPath("larger-view-original.png"),
   });
-  await popup.locator("#as-sent").click();
+  for (const [surface, prefix] of [
+    [panel, "pdf-"],
+    [popup, ""],
+  ] as const) {
+    for (const [id, label] of [
+      ["as-sent", "Preview"],
+      ["copy", "Copy preview"],
+      ["insert", "Insert into chat"],
+    ]) {
+      const button = surface.locator("#" + prefix + id);
+      await expect(button).toHaveAccessibleName(label);
+      expect(
+        await button.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+    }
+  }
+  await popup.locator("#as-sent").press("Enter");
+  await expect(chat.locator("#prompt-textarea")).toBeEmpty();
   await expect(popup.locator("#document-text")).not.toContainText(
     "jane@example.com",
   );
@@ -45,7 +62,7 @@ test("larger document view keeps originals local and synchronizes approved decis
     path: testInfo.outputPath("larger-view-as-sent.png"),
   });
   await popup.locator("#copy").click();
-  await expect(popup.locator("#status")).toContainText("Copied as sent");
+  await expect(popup.locator("#status")).toContainText("Copied to clipboard");
   await expect(chat.locator("#prompt-textarea")).toBeEmpty();
   await popup.locator("#insert").click();
   await expect(chat.locator("#prompt-textarea")).toContainText("[EMAIL]");
