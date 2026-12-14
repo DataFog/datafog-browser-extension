@@ -2,6 +2,7 @@
  * npm ci && node scripts/reproduce-pdf-112.mjs
  */
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { pdf112 } from "./pdf-fixtures.mjs";
 import initPdf, { LiteParse, OcriaNano } from "@llamaindex/liteparse-wasm";
 import initCore, {
   EmbeddedCnnDetector,
@@ -38,7 +39,7 @@ const parser = LiteParse.withOcriaNano(
   ocr,
 );
 const session = await parser.openBatchSession(
-  bytes("e2e/pdf-fixtures/issue-112.pdf"),
+  bytes(`${pdf112}/issue-112.pdf`),
   1,
 );
 const pages = [];
