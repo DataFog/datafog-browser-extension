@@ -1,4 +1,5 @@
 import { expect, loseDeviceKeys, test } from "./fixtures";
+import { hasPdf112, pdf112 } from "../scripts/pdf-fixtures.mjs";
 
 const emails = ["first@example.org", "second@example.org", "third@example.org"];
 
@@ -553,11 +554,13 @@ test("manual merchant mask and undo preserve the statement", async ({
   extension,
   chat,
 }) => {
+  test.skip(
+    !hasPdf112 && !process.env.CI,
+    "Clone DataFog/datafog-test-fixtures next to this repo, or set DATAFOG_FIXTURES",
+  );
   await chat.bringToFront();
   const panel = await extension.panel();
-  await panel
-    .locator("#pdf-file")
-    .setInputFiles("e2e/pdf-fixtures/issue-112.pdf");
+  await panel.locator("#pdf-file").setInputFiles(`${pdf112}/issue-112.pdf`);
   const ready = panel.locator("#pdf-insert");
   await expect(ready).toBeEnabled({ timeout: 30000 });
   await panel.locator('#pdf-all [data-all="redact"]').click();

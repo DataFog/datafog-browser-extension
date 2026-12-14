@@ -17,7 +17,6 @@
     "test:e2e:report": "playwright show-report",
     "test:live:auth": "npm run build && node scripts/chatgpt-auth.mjs",
     "test:e2e:live": "node scripts/run-live-tests.mjs",
-    "hooks:install": "node scripts/install-hooks.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:pdf": "node scripts/run-pdf-evaluation.mjs"

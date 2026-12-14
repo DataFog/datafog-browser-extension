@@ -4,11 +4,10 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Remove the optional Git hook that ran signed-in ChatGPT tests on every commit. Maintainers can still run the suite manually.
 - Clarify that Preview, Copy preview and Insert into chat do not send a PDF or submit the draft.
-
 - Select missed text in PDF review to mask one occurrence without saving its original. Remove or undo manual masks before copying or inserting.
-
-- Preserve Rampart token positions so repeated numbers and words cannot move findings onto unrelated text. Read aligned PDF columns with source-mapped detection views, retain transaction context, and join anchored street-address components. Add offline PDF masking, restoration, and evaluation coverage for issue #112; remaining model limitations are documented in `docs/pdf-112/REPORT.md`.
+- Preserve Rampart token positions so repeated numbers and words cannot move findings onto unrelated text. Read aligned PDF columns with source-mapped detection views, retain transaction context, and join anchored street-address components. Add offline PDF masking, restoration, and evaluation coverage for issue #112; remaining model limitations are documented in the [PDF 112 report](https://github.com/DataFog/datafog-test-fixtures/blob/main/browser-extension/pdf-112/REPORT.md).
 
 ## [1.3.0] - 2026-12-09
 

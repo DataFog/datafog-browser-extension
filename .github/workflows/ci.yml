@@ -152,10 +152,19 @@ jobs:
     continue-on-error: ${{ matrix.target.browser == 'msedge' }}
     env:
       E2E_BROWSER: ${{ matrix.target.browser }}
+      DATAFOG_FIXTURES: ${{ github.workspace }}/test-fixtures
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # Pinned, so fixture changes only arrive with a commit here
+      - name: Checkout test fixtures
+        uses: actions/checkout@v7
+        with:
+          repository: DataFog/datafog-test-fixtures
+          ref: e95647bba7db68e7a80c13e08ed371c035b2813f
+          path: test-fixtures
 
       - name: Setup Node
         uses: actions/setup-node@v7
