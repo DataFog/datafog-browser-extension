@@ -1,8 +1,9 @@
 /** Score the synthetic browser artifacts, including extraction failures. */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { pdf112 } from "./pdf-fixtures.mjs";
 const root = process.argv[2] ?? "output/pdf-112";
 const manifest = JSON.parse(
-  readFileSync("e2e/pdf-fixtures/evaluation/manifest.json", "utf8"),
+  readFileSync(`${pdf112}/evaluation/manifest.json`, "utf8"),
 );
 const canonical = (type) =>
   ["STREET_ADDRESS", "ZIP_CODE"].includes(type) ? "ADDRESS" : type;

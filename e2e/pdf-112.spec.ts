@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { PdfDocument } from "../src/pdf";
 import type { PdfFinding } from "../src/messages";
+import { hasPdf112, pdf112 } from "../scripts/pdf-fixtures.mjs";
 
 type Evidence = {
   extraction?: PdfDocument;
@@ -19,14 +20,21 @@ declare global {
 }
 const phase = process.env.PDF_PHASE ?? "after";
 const actions = process.env.PDF_CORPUS ? ["replace"] : ["replace", "redact"];
+// CI always has the fixtures; locally, skip with a pointer when they're absent.
+if (!hasPdf112 && process.env.CI)
+  throw new Error(`PDF 112 fixtures not found at ${pdf112}`);
+test.skip(
+  !hasPdf112,
+  "Clone DataFog/datafog-test-fixtures next to this repo, or set DATAFOG_FIXTURES",
+);
+const read = (file: string) =>
+  hasPdf112 ? JSON.parse(readFileSync(`${pdf112}/${file}`, "utf8")) : [];
 const corpus: { file: string; split: string; sensitive: { text: string }[] }[] =
-  JSON.parse(readFileSync("e2e/pdf-fixtures/evaluation/manifest.json", "utf8"));
+  read("evaluation/manifest.json");
 const budgets: Record<
   string,
   Record<string, { coveredCharacters: number; overmaskedCharacters: number }>
-> = JSON.parse(
-  readFileSync("e2e/pdf-fixtures/evaluation/protection-baseline.json", "utf8"),
-);
+> = read("evaluation/protection-baseline.json");
 const fixtures = process.env.PDF_CORPUS
   ? corpus
       .filter((d) =>
@@ -35,8 +43,8 @@ const fixtures = process.env.PDF_CORPUS
           : d.split ===
             (process.env.PDF_CHALLENGE ? "challenge" : "development"),
       )
-      .map((d) => `e2e/pdf-fixtures/evaluation/${d.file}`)
-  : ["e2e/pdf-fixtures/issue-112.pdf"];
+      .map((d) => `${pdf112}/evaluation/${d.file}`)
+  : [`${pdf112}/issue-112.pdf`];
 for (const detector of ["rampart", "cnn"])
   for (const action of actions)
     for (const fixture of fixtures)
@@ -222,7 +230,8 @@ for (const detector of ["rampart", "cnn"])
               elapsedMs,
               peakRssKiB,
               settings,
-              fixture,
+              // Relative, so records don't hold a local path
+              fixture: fixture.slice(pdf112.length + 1),
               browser: extension.context.browser()!.version(),
               inserted,
               restored,
