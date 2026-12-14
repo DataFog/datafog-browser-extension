@@ -5,3 +5,4 @@ harness/
 playwright-report/
 test-results/
 .playwright/
+output/

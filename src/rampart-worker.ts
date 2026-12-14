@@ -1,4 +1,5 @@
 import { env } from "@huggingface/transformers";
+import { indexedClassifier } from "./rampart-classifier";
 import { rampartModelInput } from "./rampart-input";
 import {
   detectNer,
@@ -23,7 +24,7 @@ self.addEventListener(
   ({ data }: MessageEvent<{ id: number; text: string }>) => {
     queue = queue.then(async () => {
       try {
-        const loaded = await classifier;
+        const loaded = indexedClassifier(await classifier);
         // Normalize before heuristic premasking so a UUID cannot first become
         // disjoint fragments. All replacements preserve original UTF-16 length.
         const input = rampartModelInput(data.text);

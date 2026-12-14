@@ -25,7 +25,7 @@ export function rampartFindings(
         ? "ADDRESS"
         : null;
     if (!entityType || !entities.includes(entityType)) continue;
-    const { start } = span;
+    let { start } = span;
     let { end } = span;
     // Never send malformed model coordinates into Core's byte-based transforms.
     if (
@@ -41,6 +41,19 @@ export function rampartFindings(
       const code = text.charCodeAt(boundary);
       if (code >= 0xdc00 && code <= 0xdfff)
         throw new Error("rampart_invalid_span");
+    }
+    // SDK particle rescue can prepend the tail of an uppercase heading across
+    // a newline. A word fragment is not a name particle.
+    if (
+      entityType === "PERSON" &&
+      start > 0 &&
+      /[\p{L}\p{M}]/u.test(text[start - 1])
+    ) {
+      const newline = text.indexOf("\n", start);
+      if (newline >= start && newline < end) {
+        start = newline + 1;
+        while (start < end && /\s/.test(text[start])) start++;
+      }
     }
     // Include trailing combining marks omitted by the SDK normalization.
     while (end < text.length && /\p{M}/u.test(text[end])) end++;
@@ -71,9 +84,25 @@ export function rampartFindings(
       previous &&
       previous.entityType === finding.entityType &&
       previous.utf16Range.end <= finding.utf16Range.start &&
-      /^[\s,.'’-]*$/.test(
+      (/^[\s,.'’-]*$/.test(
         text.slice(previous.utf16Range.end, finding.utf16Range.start),
-      )
+      ) ||
+        // Building-number and street-name anchors delimit a street line.
+        // Include unclassified words without crossing a gutter or other field.
+        (previous.entityType === "ADDRESS" &&
+          spans.some(
+            (s) =>
+              s.label === "BUILDING_NUMBER" &&
+              s.start === previous.utf16Range.start &&
+              s.end === previous.utf16Range.end,
+          ) &&
+          spans.some(
+            (s) =>
+              s.label === "STREET_NAME" && s.start === finding.utf16Range.start,
+          ) &&
+          /^ [\p{L}\p{M}'’-]+(?: [\p{L}\p{M}'’-]+){0,5} $/u.test(
+            text.slice(previous.utf16Range.end, finding.utf16Range.start),
+          )))
     ) {
       merged[merged.length - 1] = {
         ...previous,

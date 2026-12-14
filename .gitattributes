@@ -1,4 +1,6 @@
 # Preserve release-pinned model hashes across Windows and Unix checkouts.
 assets/rampart/model/** -text
 assets/ocria/** -text
-e2e/pdf-fixtures/*.pdf -text
+# PDF cross-reference offsets must survive checkout byte-for-byte.
+e2e/pdf-fixtures/*.pdf binary
+e2e/pdf-fixtures/**/*.pdf binary
