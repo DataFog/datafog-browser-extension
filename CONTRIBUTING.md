@@ -67,6 +67,11 @@ npx playwright install chrome
 npm run test:integration
 ```
 
+The PDF 112 tests use fixtures from
+[datafog-test-fixtures](https://github.com/DataFog/datafog-test-fixtures).
+Clone it next to this repo, or set `DATAFOG_FIXTURES` to its path; without
+it, those tests skip.
+
 Pull requests run them in Chrome on Linux. The merge queue adds Windows
 and Edge, and macOS runs after each merge to `main`. Documentation-only
 changes skip them. `npm run test:e2e:report` opens the last local report.
