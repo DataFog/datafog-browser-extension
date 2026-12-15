@@ -415,46 +415,47 @@ test("sending is unrestricted by default even when findings are present", async 
   await expect(chat.locator("#sent-count")).toHaveText("1");
 });
 
-for (const sendMethod of ["button", "Enter"] as const) {
-  test(`send blocking: ${sendMethod} holds native retries until an explicit popup choice`, async ({
-    chat,
-    badge,
-    extension,
-  }) => {
-    const options = await extension.options();
-    await options.locator("#block-sends").check();
-    await saveOptions(options);
-    await chat.reload();
-    const composer = chat.locator("#prompt-textarea");
-    await composer.fill(SAMPLE);
-    await found(badge, 2);
-    const send = async () => {
-      if (sendMethod === "button")
-        await chat.locator('[data-testid="send-button"]').click();
-      else await composer.press("Enter");
-    };
+test("send blocking: button and Enter hold native retries until an explicit popup choice", async ({
+  extension,
+}) => {
+  const options = await extension.options();
+  await options.locator("#block-sends").check();
+  await saveOptions(options);
 
-    await send();
-    await expect(chat.locator("#sent-count")).toHaveText("0");
-    await expect
-      .poll(() => badge.state(".paused").then((state) => state.text))
-      .toContain("Choose how to send this message.");
-    expect((await badge.state(".send")).visible).toBe(false);
-    await expect
-      .poll(async () => (await badge.state(".pseudonymize")).text)
-      .toBe("Mask 2 and send");
-    await send();
-    if (sendMethod === "button") {
+  for (const sendMethod of ["button", "Enter"] as const)
+    await test.step(sendMethod, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      const composer = chat.locator("#prompt-textarea");
+      await composer.fill(SAMPLE);
+      await found(badge, 2);
+      const send = async () => {
+        if (sendMethod === "button")
+          await chat.locator('[data-testid="send-button"]').click();
+        else await composer.press("Enter");
+      };
+
+      await send();
       await expect(chat.locator("#sent-count")).toHaveText("0");
-      await badge.click(".pseudonymize");
-    }
-    // A distinct Enter activates the popup primary; the opening Enter did not.
-    await expect(chat.locator("#sent-count")).toHaveText("1");
-    await expect(chat.locator("#sent-text")).toHaveText(
-      /my email is \[\[EMAIL_[A-Z0-9]+\]\] and card \[\[CREDIT_CARD_[A-Z0-9]+\]\]/,
-    );
-  });
-}
+      await expect
+        .poll(() => badge.state(".paused").then((state) => state.text))
+        .toContain("Choose how to send this message.");
+      expect((await badge.state(".send")).visible).toBe(false);
+      await expect
+        .poll(async () => (await badge.state(".pseudonymize")).text)
+        .toBe("Mask 2 and send");
+      await send();
+      if (sendMethod === "button") {
+        await expect(chat.locator("#sent-count")).toHaveText("0");
+        await badge.click(".pseudonymize");
+      }
+      // A distinct Enter activates the popup primary; the opening Enter did not.
+      await expect(chat.locator("#sent-count")).toHaveText("1");
+      await expect(chat.locator("#sent-text")).toHaveText(
+        /my email is \[\[EMAIL_[A-Z0-9]+\]\] and card \[\[CREDIT_CARD_[A-Z0-9]+\]\]/,
+      );
+    });
+});
 
 test("send blocking: Send as is bypasses the warning exactly once", async ({
   chat,
