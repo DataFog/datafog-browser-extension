@@ -338,7 +338,7 @@
         border-color: var(--accent);
       }
       .entity-types {
-        max-height: min(40vh, 340px);
+        max-height: min(36vh, 320px);
         overflow-y: auto;
         padding: 4px;
       }
@@ -350,13 +350,27 @@
       .entity-types legend {
         font-weight: 500;
       }
-      .entity-types label {
+      .entity-types label,
+      .usage-choice label {
         display: flex;
         align-items: center;
         gap: 8px;
         min-height: 32px;
       }
-      #entities-status:empty {
+      .usage-choice {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      .usage-choice label {
+        font-weight: 500;
+        cursor: pointer;
+      }
+      #usage-description {
+        margin-left: 21px;
+        font-size: 12px;
+      }
+      #entities-status:empty,
+      #done-usage-status:empty {
         display: none;
       }
       .sr {
@@ -468,8 +482,8 @@
               <p class="sr" id="demo-replace-description">
                 A fictional draft asks to send the revised proposal to
                 avery.morgan@northpine.studio by Thursday. The circle finds one
-                email. Reversible mask changes it to a placeholder before
-                anything is sent.
+                email. With Reversible mask selected, choosing Mask 1 saves the
+                original in the local vault and puts a placeholder in the draft.
               </p>
             </figure>
             <figure
@@ -551,10 +565,11 @@
                 Review a local PDF and insert only the approved text.
               </figcaption>
               <p class="sr" id="demo-upload-description">
-                A fictional PDF opens in Files. Sensitive details are
-                highlighted for review. Preview shows the approved replacements
-                before the text is inserted into the chat draft. The original
-                PDF is not attached to the provider.
+                Dropping a fictional PDF on the Mask tab opens Preview with two
+                email placeholders. In Original, the user chooses Mask for one
+                address and leaves the other reversible. Back in Preview, both
+                addresses are hidden. Insert into chat adds only the reviewed
+                text to the draft.
               </p>
             </figure>
             <div class="demo-controls">
@@ -655,6 +670,22 @@
             No built-in types will be identified. Custom flagged phrases can
             still match.
           </p>
+          <div class="usage-choice">
+            <label>
+              <input
+                type="checkbox"
+                id="usage-consent"
+                autocomplete="off"
+                aria-describedby="usage-description"
+                disabled
+              />
+              Share anonymous usage statistics (optional)
+            </label>
+            <p id="usage-description">
+              We use these statistics only to improve datafog. Counts are
+              grouped by day, never by user. Turn this off anytime in Settings.
+            </p>
+          </div>
           <p id="entities-status" role="status" aria-live="polite">
             Loading your settings…
           </p>
@@ -672,9 +703,11 @@
         <section data-step="done" hidden>
           <h1><span data-icon="allow"></span>You’re ready</h1>
           <p>
-            Your choices are saved. Open your AI chat to start using datafog.
+            Your detection choices are saved. Open your AI chat to start using
+            datafog.
           </p>
           <p id="done-selection"></p>
+          <p id="done-usage-status" role="alert"></p>
           <p class="sr" id="vault-line"></p>
           <p id="done-destinations-title">Try it on your favorite AI chat</p>
           <div

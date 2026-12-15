@@ -18,6 +18,7 @@ import {
   loadSettings,
   saveSettings,
 } from "./settings";
+import { getUsageConsent, recordUsage, setUsageConsent } from "./usage-events";
 import { welcomeMedia } from "./welcome-media";
 import {
   ONBOARDED,
@@ -56,6 +57,10 @@ async function ask<T>(request: object): Promise<T | ErrorResponse> {
 }
 
 const walkthrough = welcomeMedia(element("walkthrough"));
+const usageConsent =
+  document.querySelector<HTMLInputElement>("#usage-consent")!;
+let savedUsageConsent: boolean | undefined;
+let finished = false;
 
 let steps: WelcomeStep[] = welcomeSteps({ reload: false });
 let started = false;
@@ -148,6 +153,10 @@ function watchPin(): void {
 }
 
 function finish(): void {
+  // Destination links leave this page open. Later clicks and Close are still
+  // part of the same completion.
+  if (!finished && savedUsageConsent) recordUsage("onboarding_completed");
+  finished = true;
   void chrome.storage.local.set({ [ONBOARDED]: true }).catch(() => {});
 }
 
@@ -250,8 +259,37 @@ function updateEntityControls(): void {
     HTMLInputElement | HTMLButtonElement
   >("#entity-types input, .entity-presets button, #entities-save"))
     control.disabled = !entitiesLoaded || entitiesBusy;
+  usageConsent.disabled = savedUsageConsent === undefined || entitiesBusy;
   document.querySelector<HTMLButtonElement>("#entities-back")!.disabled =
     entitiesBusy;
+}
+
+async function readUsageConsent(): Promise<void> {
+  try {
+    savedUsageConsent = await getUsageConsent();
+    usageConsent.checked = savedUsageConsent;
+    usageConsent.disabled = entitiesBusy;
+  } catch {
+    element("usage-description").textContent =
+      "Couldn't load your sharing preference. You can check it in Settings.";
+  }
+}
+
+async function saveUsageChoice(): Promise<void> {
+  // An untouched checkbox may be stale if Settings changed in another tab.
+  if (
+    savedUsageConsent === undefined ||
+    usageConsent.checked === savedUsageConsent
+  )
+    return;
+  try {
+    await setUsageConsent(usageConsent.checked, "welcome");
+    savedUsageConsent = usageConsent.checked;
+  } catch {
+    savedUsageConsent = undefined;
+    element("done-usage-status").textContent =
+      "Couldn't save your sharing preference. Check it in Settings.";
+  }
 }
 
 async function readEntities(): Promise<void> {
@@ -306,6 +344,7 @@ async function commitEntities(): Promise<void> {
     // Fetch again so changes to other preferences in Settings aren't overwritten.
     const current = await loadSettings();
     await saveSettings({ ...current, entities: [...selectedEntities] });
+    await saveUsageChoice();
     element("entities-status").textContent = "";
     element("done-selection").textContent =
       selectedEntities.size === 0
@@ -381,6 +420,7 @@ async function start(): Promise<void> {
     button.disabled = false;
   show(Math.max(0, steps.indexOf(current)));
   void readEntities();
+  void readUsageConsent();
 }
 
 show(0);

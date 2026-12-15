@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Offer optional usage sharing during setup. Selecting all sensitive details leaves the sharing preference unchanged.
+- Refresh all four onboarding demos and their still images. Follow a reversible mask from draft to restored answer and compare Preview with Original for a local PDF.
 - Use Keep, Mask and Undo across detected and manually added PDF values before copying or inserting.
 - Opt in to sharing usage counts under Settings → Privacy. Turn sharing off to erase pending reports.
 - Include successful masking actions, first PDF use, active days, first-day activation and four error categories in optional usage counts.
