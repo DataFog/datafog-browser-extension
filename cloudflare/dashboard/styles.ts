@@ -1,73 +1,89 @@
+// Shared type, light/dark colors and radii come from the extension's theme.css.
 export const styles = `
-* { box-sizing: border-box }
-:root { color-scheme: light dark; --bg:#eef0ef; --card:white; --ink:#0e1316; --muted:#46505a; --line:#d2d8d7; --accent:#c0362c }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#0e1316; --card:#1a2226; --ink:#eef0ef; --muted:#a7b2b1; --line:#334247; --accent:#ff7a1a }
-}
-body { background:var(--bg); color:var(--ink); font:14px/1.5 system-ui,sans-serif; margin:0; font-variant-numeric:tabular-nums }
-.wrap { width:min(1080px,92%); margin:auto }
-header { border-bottom:1px solid var(--line); background:var(--card) }
-header div,header b,.heading,nav { display:flex; align-items:center }
-header div { padding:17px 0; gap:16px }
-header b { font-size:23px; letter-spacing:-1px; gap:8px }
-header svg { width:30px; height:30px }
-header span { color:var(--muted); padding-left:16px; border-left:1px solid var(--line) }
-small { margin-left:auto; letter-spacing:.08em; text-transform:uppercase; font:12px ui-monospace, monospace }
-.heading { margin:34px 0 24px; justify-content:space-between; gap:16px; flex-wrap:wrap }
-h1 { font-size:clamp(28px,4vw,38px); margin:0; letter-spacing:-.04em; line-height:1.2 }
-p,footer { color:var(--muted); margin:8px 0 0 }
-nav,.panel,article,aside,details { border:1px solid var(--line); border-radius:16px; background:var(--card) }
-nav { padding:4px; border-radius:12px }
-a { color:var(--muted); padding:8px 16px; font-weight:600; text-decoration:none; border-radius:8px }
-a:hover { background:var(--bg) }
-a[aria-current] { color:var(--card); background:var(--ink) }
-a:focus-visible,summary:focus-visible { outline:3px solid var(--accent) }
-aside { padding:14px 20px; margin-bottom:16px; border-left:4px solid var(--accent) }
-section { display:grid; gap:16px; grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:20px }
-article { padding:18px 22px }
-h2 { font-size:14px; margin:0; font-weight:550; color:var(--muted) }
-strong { display:block; font-size:34px; letter-spacing:-.035em; margin:2px 0 8px }
-main svg { display:block; width:100%; height:36px }
-.bar { fill:var(--accent) }
-.base { fill:var(--line) }
-table { border-collapse:collapse; width:100%; text-align:right }
-th,td { padding:11px 22px; font-weight:500; overflow-wrap:anywhere }
-thead th { color:var(--muted); font-size:13px; padding-block:14px }
-tbody tr { border-top:1px solid var(--line) }
-tbody tr:hover { background:var(--bg) }
+* { box-sizing:border-box }
+body { background:var(--surface); color:var(--text); font:14px/20px var(--sans); font-variant-numeric:tabular-nums; margin:0 }
+.wrap { max-width:1200px; margin:auto; padding:0 32px }
+header { border-bottom:1px solid var(--line) }
+header div,header b,nav,.heading { display:flex; align-items:center }
+header div { min-height:60px; gap:16px }
+header b { font-weight:500; font-size:20px; letter-spacing:-.03em; gap:8px }
+header svg { width:28px; height:28px }
+header span { padding-left:16px; border-left:1px solid var(--line); color:var(--muted) }
+small { margin-left:auto; color:var(--muted); font-size:13px }
+p,figure,h1 { margin:0 }
+.heading { margin:32px 0 24px; justify-content:space-between; gap:16px; flex-wrap:wrap }
+h1 { font-size:32px; font-weight:400; line-height:40px; letter-spacing:-.03em }
+.heading p { margin-top:4px; color:var(--muted); font-size:13px }
+nav { border:1px solid var(--line); border-radius:var(--radius-pill); gap:2px; padding:2px }
+a { padding:8px 16px; color:var(--muted); border-radius:inherit; text-decoration:none; font-size:13px }
+a:hover,label:hover,summary:hover { background:var(--hover); color:var(--text) }
+a[aria-current] { background:var(--primary); color:var(--primary-text); font-weight:500 }
+:focus-visible,input:focus-visible + label { outline:2px solid var(--focus); outline-offset:2px }
+.overview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid var(--line); border-radius:var(--radius-card) }
+label { padding:16px 24px; color:var(--muted); cursor:pointer; display:grid; grid-template-rows:1fr auto; gap:4px; border-bottom:1px solid var(--line) }
+label:first-of-type { border-top-left-radius:var(--radius-card) }
+label:last-of-type { border-top-right-radius:var(--radius-card) }
+strong { font-size:32px; font-weight:500; line-height:40px; color:var(--text); overflow-wrap:anywhere }
+input:checked + label { color:var(--text); font-weight:500; border-bottom-color:var(--accent-text); box-shadow:inset 0 -1px var(--accent-text) }
+figure { grid-column:1/-1; grid-row:2; display:none; padding:24px }
+input:checked + label + figure { display:block }
+figcaption,.guide,footer { color:var(--muted); font-size:13px }
+.empty { margin-bottom:4px }
+.timeline { display:grid; grid-template-columns:auto 1fr; gap:12px; margin:8px 0 16px; color:var(--muted); font:12px/16px var(--mono) }
+.axis,.dates { display:flex; justify-content:space-between }
+.axis { flex-direction:column; text-align:right; margin-block:-8px }
+.dates { grid-column:2 }
+.timeline svg { display:block; width:100%; height:180px }
+.timeline path { stroke:var(--line); stroke-dasharray:4 4 }
+.timeline polygon { fill:var(--token-bg) }
+.timeline polyline { stroke:var(--accent-text); stroke-width:2; stroke-linejoin:round; fill:none }
+.guide { margin-top:12px }
+table { width:100%; text-align:right; border-collapse:collapse }
+th,td { padding:8px 12px; font-weight:400; overflow-wrap:anywhere }
+td { font:13px/20px var(--mono) }
+thead th { color:var(--muted); font-size:13px; padding-block:12px }
 th:first-child { text-align:left }
-.panel { margin-top:20px }
-.panel thead th:first-child { font-size:15px; font-weight:650; color:var(--ink) }
+tbody tr { border-top:1px solid var(--line) }
+tbody tr:hover { background:var(--hover) }
+.panel { margin-top:20px; border-bottom:1px solid var(--line) }
 .panel table { table-layout:fixed }
-.panel th:first-child { width:36% }
+.panel th:first-child { width:36%; padding-left:0 }
+.panel thead th:first-child { color:var(--text); font-weight:500; font-size:16px }
 .panel th:nth-child(2) { width:32%; text-align:left }
-.panel td:last-child { font-weight:700 }
-.panel svg { height:26px }
-.panel + p { font-size:13px }
-details { margin-top:20px }
-summary { padding:16px 22px; font-weight:600; cursor:pointer }
+.panel td:nth-child(2) { text-align:left; color:var(--muted) }
+.panel td:last-child,.panel th:last-child { padding-right:0 }
+.panel td:last-child { font-weight:500 }
+.panel svg { display:block; width:100%; height:24px }
+.bar { fill:var(--muted) }
+.base { fill:var(--line) }
+details { margin-top:24px; border-radius:var(--radius-control); border:1px solid var(--line) }
+summary { padding:12px 16px; border-radius:inherit; font-weight:500; cursor:pointer }
 details div { max-height:380px; overflow:auto }
-details table { min-width:2540px }
-details th { position:sticky; background:var(--card) }
-details th:first-child { left:0; white-space:nowrap }
+details table { min-width:2320px }
+details th { position:sticky; background:var(--surface) }
+details th:first-child { left:0; white-space:nowrap; font:12px/20px var(--mono) }
 details thead th { top:0; z-index:1 }
 details thead th:first-child { z-index:2 }
-footer { margin:26px 0 44px; max-width:84ch }
+footer { margin:24px 0 48px }
+footer p + p { margin-top:4px }
 @media(max-width:700px) {
+  .wrap { padding-inline:16px }
   header span { display:none }
-  .heading { margin:22px 0 16px }
+  header div { min-height:56px }
+  .heading { margin:20px 0 16px }
+  h1 { font-size:28px; line-height:36px }
   nav { width:100% }
-  a { flex:1; text-align:center; padding-inline:2px }
-  section { grid-template-columns:1fr; gap:8px; margin-bottom:14px }
-  article { display:grid; grid-template-columns:1.4fr 1fr; padding:12px 16px; align-items:center; gap:0 10px }
-  article svg { grid-area:1/2/3/3 }
-  strong { font-size:24px; margin:0 }
-  th,td { padding:10px 6px; font-size:13px }
-  th:first-child { padding-left:12px }
-  td:last-child,th:last-child { padding-right:12px }
+  a { flex:1; text-align:center; padding:8px 0 }
+  label { padding:12px 8px; font-size:13px; line-height:16px }
+  strong { font-size:24px; line-height:32px }
+  figure { padding:16px 12px }
+  .timeline { font-size:11px; column-gap:8px }
+  .timeline svg { height:120px }
+  th,td { padding:8px 4px; font-size:13px }
   .panel th:first-child { width:39% }
   .panel th:nth-child(2) { width:23% }
   .panel thead th { font-size:12px }
-  .panel thead th:first-child { font-size:13px }
+  .panel thead th:first-child { font-size:14px }
+  .panel td { font-size:12px }
 }
 `;

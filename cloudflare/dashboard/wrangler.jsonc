@@ -1,6 +1,10 @@
 {
   "name": "datafog-extension-metrics",
-  "main": "worker.ts",
+  "main": "index.ts",
+  "rules": [
+    { "type": "Text", "globs": ["**/*.css", "**/*.txt"], "fallthrough": true },
+    { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true },
+  ],
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,

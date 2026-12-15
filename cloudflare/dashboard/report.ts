@@ -38,8 +38,15 @@ const calendar = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+const shortDate = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
 function trend(values: number[]): string {
-  const peak = Math.max(1, ...values);
+  const peak = Math.max(...values);
+  if (!peak) return '<span aria-hidden="true">—</span>';
   const bars = values.map((n, i) => {
     const height = n ? Math.max(2, Math.round((38 * n) / peak)) : 1;
     return `<rect x="${10 * i}" y="${40 - height}" width="8" height="${height}" rx="1" class="${n ? "bar" : "base"}"/>`;
@@ -47,10 +54,44 @@ function trend(values: number[]): string {
   return `<svg aria-hidden="true" viewBox="0 0 ${values.length * 10 - 2} 40" preserveAspectRatio="none">${bars.join("")}</svg>`;
 }
 
+// Plot counts as received. A straight segment connects consecutive UTC days.
+function timeline(dates: string[], values: number[]): string {
+  const peak = Math.max(...values);
+  if (!peak)
+    return '<p class="empty">No reports for this metric in the selected period</p>';
+  const top = Math.ceil(peak / 2) * 2;
+  const step = 1000 / (dates.length - 1);
+  const points = values
+    .map(
+      (value, i) =>
+        Math.round(i * step) + "," + Math.round(160 * (1 - value / top)),
+    )
+    .join(" ");
+  const ticks = dates.map((day) => shortDate.format(new Date(day)));
+  const targets = values
+    .map(
+      (value, i) =>
+        `<rect x="${Math.round((i - 0.5) * step)}" width="${Math.ceil(step)}" height="160" fill="transparent"><title>${ticks[i]} · ${format(value)}</title></rect>`,
+    )
+    .join("");
+  return `
+    <div class="timeline" aria-hidden="true">
+      <div class="axis"><span>${format(top)}</span><span>${format(top / 2)}</span><span>0</span></div>
+      <svg viewBox="0 0 1000 160" preserveAspectRatio="none">
+        <path d="M0 0H1000M0 80H1000M0 160H1000" vector-effect="non-scaling-stroke"/>
+        <polygon points="0,160 ${points} 1000,160"/>
+        <polyline points="${points}" vector-effect="non-scaling-stroke"/>
+        ${targets}
+      </svg>
+      <div class="dates"><span>${ticks[0]}</span><span>${ticks[Math.floor(ticks.length / 2)]}</span><span>${ticks.at(-1)}</span></div>
+    </div>`;
+}
+
 export function render(
   dates: string[],
   totals: DailyTotal[],
   nonce: string,
+  theme = "",
 ): string {
   // Only known labels, server dates and validated numbers reach the page.
   const data = new Map<string, number>();
@@ -68,9 +109,18 @@ export function render(
     };
   }
   const highlights = [
-    metric("active_day"),
-    metric("masking_completed"),
-    metric("pdf_processed"),
+    {
+      ...metric("active_day"),
+      note: "Each opted-in profile counts once per UTC day with a successful mask, PDF preview or delivery, explicit restoration or Keep action.",
+    },
+    {
+      ...metric("masking_completed"),
+      note: "Each successful masking action counts once, even if it covers several values.",
+    },
+    {
+      ...metric("pdf_processed"),
+      note: "Each PDF review counts at its first successful preview. Opening a file again starts a new review.",
+    },
   ];
   const totalErrors = metric("processing_error");
   const categories = [
@@ -133,10 +183,16 @@ export function render(
         `<a href="?days=${n}"${n === dates.length ? ' aria-current="page"' : ""}>${n} days</a>`,
     )
     .join("");
-  const cards = highlights
+  const hasReports = metrics.some(({ sum }) => sum > 0);
+  const overview = highlights
     .map(
-      ({ label, values, sum }) =>
-        `<article><h2>${label}</h2><strong>${format(sum)}</strong>${trend(values)}</article>`,
+      ({ label, values, sum, note }, i) => `
+    <input class="sr" type="radio" name="metric" id="metric-${i}" aria-controls="chart-${i}"${i === 0 ? " checked" : ""}>
+    <label for="metric-${i}">${label}<strong>${format(sum)}</strong></label>
+    <figure id="chart-${i}" aria-label="${label}">
+      ${hasReports ? timeline(dates, values) : ""}
+      <figcaption>${note}</figcaption>
+    </figure>`,
     )
     .join("");
   const activity = groups
@@ -168,21 +224,23 @@ export function render(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Extension activity · datafog</title>
-<style nonce="${nonce}">${styles}</style>
+<style nonce="${nonce}">${theme}${styles}</style>
 </head>
 <body>
-<header><div class="wrap"><b>${LOGO}datafog</b><span>Browser extension</span><small>Team access</small></div></header>
+<header><div class="wrap"><b>${LOGO}datafog</b><span>Browser extension</span><small>Team dashboard</small></div></header>
 <main class="wrap">
   <div class="heading">
     <div><h1>Extension activity</h1><p>${range} · UTC · Today is partial</p></div>
     <nav aria-label="Reporting period">${tabs}</nav>
   </div>
-  ${metrics.some((m) => m.sum) ? "" : "<aside>No counts received for this period. Reports arrive in batches after opt-in.</aside>"}
-  <section aria-label="Activity overview">${cards}</section>
-  <p><b>Active profile days</b> count each opted-in profile once per UTC day with a successful mask, PDF preview or delivery, explicit restoration or Keep action. A profile can contribute on multiple days.</p>
-  <p>Counts are grouped by day received. Bars run from oldest to newest. Each chart uses its own scale.</p>
+  <div class="overview" role="radiogroup" aria-label="Daily activity chart">${overview}</div>
+  <p class="guide">${
+    hasReports
+      ? "Opt-in reports by day received. Each trend runs from oldest to newest on its own scale."
+      : "No counts received for this period. The extension schedules its first report five to seven hours after opt-in."
+  }</p>
   ${activity}
-  <p>The total includes every category.${hasLegacyReports ? " Older versions report errors without a category." : ""}</p>
+  <p class="guide">The error total includes every category.${hasLegacyReports ? " Older versions report errors without a category." : ""}</p>
   <details>
     <summary>Daily totals for all events</summary>
     <div tabindex="0" role="region" aria-label="Daily totals, newest first">
@@ -190,9 +248,10 @@ export function render(
       <tbody>${daily}</tbody></table>
     </div>
   </details>
-  <footer><b>Opt-in reports only.</b> The 24-hour window starts at fresh install. Each successful masking action counts once, even when it covers several values.
-    A PDF counts at its first successful preview and a review completes at the first successful copy or insertion.
-    Reports can be delayed or missed. These counts cannot identify unique people or link actions across steps.</footer>
+  <footer>
+    <p>The 24-hour window starts at installation. A PDF review completes at the first successful copy or insertion.</p>
+    <p>Reports may arrive late or go missing. The same profile can contribute on multiple days, so these totals cannot measure unique users or link their actions.</p>
+  </footer>
 </main>
 </body>
 </html>`;

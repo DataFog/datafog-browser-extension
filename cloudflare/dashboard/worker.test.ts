@@ -3,7 +3,15 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import { USAGE_EVENTS } from "../../src/usage-schema";
-import dashboard from "./worker";
+import createDashboard from "./worker";
+
+const dashboard = createDashboard(
+  readFileSync(new URL("../../theme.css", import.meta.url), "utf8"),
+  {
+    "fonts/geist-latin.woff2": new ArrayBuffer(8),
+    "fonts/OFL.txt": "font license",
+  },
+);
 
 const path = crypto.randomUUID();
 const url = "https://example.test/" + path + "/";
@@ -46,6 +54,31 @@ function fixture() {
   };
   return { env, db };
 }
+
+test("the private font routes require team access and never query D1", async () => {
+  const { env } = fixture();
+  const font = "fonts/geist-latin.woff2";
+  expect((await dashboard.fetch(new Request(url + font), env)).status).toBe(
+    401,
+  );
+  const response = await dashboard.fetch(get(font), env);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("font/woff2");
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect((await response.arrayBuffer()).byteLength).toBe(8);
+  expect(await (await dashboard.fetch(get("fonts/OFL.txt"), env)).text()).toBe(
+    "font license",
+  );
+  for (const file of [
+    "fonts/other.woff2",
+    font + "?days=7",
+    "constructor",
+    "__proto__",
+  ]) {
+    expect((await dashboard.fetch(get(file), env)).status).toBe(404);
+  }
+  expect(env.DB.prepare).not.toHaveBeenCalled();
+});
 
 test("only valid HTTPS Basic credentials can reach the database", async () => {
   const { env } = fixture();
@@ -118,7 +151,11 @@ test("empty dashboard shows all counters with privacy and framing protections", 
   const html = await response.text();
   expect(html).toContain("No counts received");
   expect(html).toContain('?days=30" aria-current="page"');
-  expect(html.match(/preserveAspectRatio=/g)).toHaveLength(USAGE_EVENTS.length);
+  expect(html).toContain("five to seven hours after opt-in");
+  expect(html).not.toContain("preserveAspectRatio=");
+  expect(html.match(/type="radio"/g)).toHaveLength(3);
+  expect(html).toContain('id="metric-0" aria-controls="chart-0" checked');
+  expect(html).toContain('font-family: "Geist"');
   expect(html).not.toMatch(/<script|https?:|SELECT /i);
   expect(html).not.toContain(password);
   const csp = response.headers.get("content-security-policy");
@@ -184,8 +221,12 @@ test.each([7, 30, 90])(
     expect(html.match(/preserveAspectRatio=/g)).toHaveLength(
       USAGE_EVENTS.length + 1,
     );
+    expect(html.match(/<polyline /g)).toHaveLength(3);
+    expect(html.match(/<title>[^<]+ · [0-9,]+<\/title>/g)).toHaveLength(
+      3 * days,
+    );
     expect(html.match(/class="(?:base|bar)"/g)).toHaveLength(
-      (USAGE_EVENTS.length + 1) * days,
+      (USAGE_EVENTS.length + 1 - 3) * days,
     );
     expect(html).toContain("<td>200</td><td>200</td>");
     expect(html).toContain("Uncategorized errors");
@@ -209,4 +250,17 @@ test("fully categorized errors show the original total once without a residual",
   const html = await (await dashboard.fetch(get(), env)).text();
   expect(html).toContain("<td>5</td><td>5</td>");
   expect(html).not.toContain("Uncategorized errors");
+});
+
+test("one empty overview metric keeps the other daily charts available", async () => {
+  const { env, db } = fixture();
+  db.exec(`INSERT INTO daily_counts VALUES
+    (date('now'), 'masking_completed', 5),
+    (date('now'), 'pdf_processed', 3)`);
+  const html = await (await dashboard.fetch(get(), env)).text();
+  expect(html).not.toContain("No counts received");
+  expect(html).toContain("No reports for this metric in the selected period");
+  expect(html.match(/<polyline /g)).toHaveLength(2);
+  expect(html).toContain("Masking actions<strong>5</strong>");
+  expect(html).toContain("PDFs processed<strong>3</strong>");
 });
