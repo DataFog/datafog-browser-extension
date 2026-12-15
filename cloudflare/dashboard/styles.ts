@@ -4,7 +4,7 @@ export const styles = `
 @media (prefers-color-scheme: dark) {
   :root { --bg:#0e1316; --card:#1a2226; --ink:#eef0ef; --muted:#a7b2b1; --line:#334247; --accent:#ff7a1a }
 }
-body { background:var(--bg); color:var(--ink); font:14px/1.5 system-ui,sans-serif; margin:0; font-variant-numeric:tabular-nums }
+body { background:var(--bg); color:var(--ink); font:14px/1.5 var(--sans); margin:0; font-variant-numeric:tabular-nums }
 .wrap { width:min(1080px,92%); margin:auto }
 header { border-bottom:1px solid var(--line); background:var(--card) }
 header div,header b,.heading,nav { display:flex; align-items:center }
@@ -12,7 +12,7 @@ header div { padding:17px 0; gap:16px }
 header b { font-size:23px; letter-spacing:-1px; gap:8px }
 header svg { width:30px; height:30px }
 header span { color:var(--muted); padding-left:16px; border-left:1px solid var(--line) }
-small { margin-left:auto; letter-spacing:.08em; text-transform:uppercase; font:12px ui-monospace, monospace }
+small { margin-left:auto; letter-spacing:.08em; text-transform:uppercase; font:12px var(--mono) }
 .heading { margin:34px 0 24px; justify-content:space-between; gap:16px; flex-wrap:wrap }
 h1 { font-size:clamp(28px,4vw,38px); margin:0; letter-spacing:-.04em; line-height:1.2 }
 p,footer { color:var(--muted); margin:8px 0 0 }

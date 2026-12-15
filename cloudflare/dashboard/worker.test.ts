@@ -3,7 +3,15 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import { USAGE_EVENTS } from "../../src/usage-schema";
-import dashboard from "./worker";
+import createDashboard from "./worker";
+
+const dashboard = createDashboard(
+  readFileSync(new URL("../../theme.css", import.meta.url), "utf8"),
+  {
+    "fonts/geist-latin.woff2": new ArrayBuffer(8),
+    "fonts/OFL.txt": "font license",
+  },
+);
 
 const path = crypto.randomUUID();
 const url = "https://example.test/" + path + "/";
@@ -46,6 +54,31 @@ function fixture() {
   };
   return { env, db };
 }
+
+test("the private font routes require team access and never query D1", async () => {
+  const { env } = fixture();
+  const font = "fonts/geist-latin.woff2";
+  expect((await dashboard.fetch(new Request(url + font), env)).status).toBe(
+    401,
+  );
+  const response = await dashboard.fetch(get(font), env);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("font/woff2");
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect((await response.arrayBuffer()).byteLength).toBe(8);
+  expect(await (await dashboard.fetch(get("fonts/OFL.txt"), env)).text()).toBe(
+    "font license",
+  );
+  for (const file of [
+    "fonts/other.woff2",
+    font + "?days=7",
+    "constructor",
+    "__proto__",
+  ]) {
+    expect((await dashboard.fetch(get(file), env)).status).toBe(404);
+  }
+  expect(env.DB.prepare).not.toHaveBeenCalled();
+});
 
 test("only valid HTTPS Basic credentials can reach the database", async () => {
   const { env } = fixture();

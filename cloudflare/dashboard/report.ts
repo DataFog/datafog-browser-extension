@@ -51,6 +51,7 @@ export function render(
   dates: string[],
   totals: DailyTotal[],
   nonce: string,
+  theme = "",
 ): string {
   // Only known labels, server dates and validated numbers reach the page.
   const data = new Map<string, number>();
@@ -168,7 +169,7 @@ export function render(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Extension activity · datafog</title>
-<style nonce="${nonce}">${styles}</style>
+<style nonce="${nonce}">${theme}${styles}</style>
 </head>
 <body>
 <header><div class="wrap"><b>${LOGO}datafog</b><span>Browser extension</span><small>Team access</small></div></header>
