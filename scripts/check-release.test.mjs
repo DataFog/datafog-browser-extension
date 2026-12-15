@@ -10,6 +10,7 @@ import { describe, test } from "vitest";
 import {
   changelogSection,
   checkVersions,
+  checkLock,
   tagVersion,
 } from "./check-release.mjs";
 
@@ -101,4 +102,16 @@ describe("changelogSection", () => {
       /is empty/,
     );
   });
+});
+
+test("requires both release numbers in package-lock.json", () => {
+  const version = "1.4.0";
+  const packages = { "": { version } };
+  checkLock(version, { version, packages });
+  for (const lock of [
+    { version },
+    { version: "1.3.0", packages },
+    { version, packages: { "": { version: "1.3.0" } } },
+  ])
+    assert.throws(() => checkLock(version, lock), /package-lock/);
 });
