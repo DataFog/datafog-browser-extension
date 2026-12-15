@@ -28,6 +28,7 @@ import {
 } from "./messages";
 import { panelAllowed, panelPath, UNAVAILABLE_POPUP } from "./panel-access";
 import { blockingSends, DEFAULT_SETTINGS, type Settings } from "./settings";
+import { queueReleaseNote } from "./release-note";
 import { PENDING_UPDATE, updateWaiting } from "./update";
 import { UNREACHED_TABS } from "./welcome-state";
 
@@ -763,7 +764,9 @@ async function isDevBuild(): Promise<boolean> {
   }
 }
 
-chrome.runtime.onInstalled.addListener(({ reason }) => {
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason === "update")
+    void queueReleaseNote(previousVersion).catch(() => {});
   void (async () => {
     if (reason === "install") await newWelcome().catch(() => {});
     const unreached = await protectOpenTabs().catch(() => []);

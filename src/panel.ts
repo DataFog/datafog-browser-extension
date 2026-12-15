@@ -11,6 +11,7 @@ import type {
 import { LABELS } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
 import { panelTab } from "./panel-access";
+import { setupReleaseNote } from "./release-note";
 import { setupUpdateControl } from "./update-control";
 import { followTheme } from "./theme";
 
@@ -352,6 +353,7 @@ function filterOriginals() {
 for (const id of ["settings", "vault-settings"])
   element(id).addEventListener("click", () => chrome.runtime.openOptionsPage());
 setupUpdateControl();
+setupReleaseNote();
 chrome.runtime.onMessage.addListener((message: PanelNotice | object) => {
   if (!("target" in message) || message.target !== "panel") return false;
   void refresh();
