@@ -13,7 +13,7 @@ datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek fo
 - **Checks as you type.** A small circle beside the chat box shows what it found. Pasting is checked immediately.
 - **Mask what matters.** Pick **Mask** or **Reversible mask** for each finding, or leave it as typed, then apply. Put it all back with Undo if needed.
 - **Read answers with your original values.** Turn on **Show originals** in an answer to see the details you masked. The chat site only ever sees placeholders.
-- **Check PDFs too.** Drop a PDF into the **Files** tab, review what it found, and insert the masked text into your draft. Scanned pages work offline.
+- **Check PDFs too.** Drop a PDF into the **Files** tab, review **Original**, then choose **Preview**. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
 - **Your rules.** Always allow a value you don't care about, always flag one you do, and choose which kinds of details and which sites to check.
 
 ## Mask or reversible mask?

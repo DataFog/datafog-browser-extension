@@ -192,7 +192,7 @@ test("larger-view Copy delivers only committed approved text to the viewer and s
   ).toHaveLength(1);
   onCommand({ type: "copy" });
   await vi.waitFor(() =>
-    expect(get("pdf-status").textContent).toContain("Copied as sent"),
+    expect(get("pdf-status").textContent).toContain("Copied to clipboard"),
   );
   expect(
     send.mock.calls.filter(([request]) => request.type === "pdf-apply"),
