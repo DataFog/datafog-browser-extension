@@ -127,80 +127,84 @@ test("reports an unprotected page when no supported composer exists", async ({
     });
 });
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`badge and side panel stay usable in ${colorScheme} theme, a narrow window and 150% browser zoom`, async ({
-    chat,
-    badge,
-    extension,
-  }) => {
-    await chat.emulateMedia({ colorScheme });
-    await chat.setViewportSize({ width: 500, height: 800 });
-    await chat.bringToFront();
-    const zoom = await extension.worker.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        lastFocusedWindow: true,
+test("badge and side panel stay usable in each theme, a narrow window and 150% browser zoom", async ({
+  extension,
+}) => {
+  for (const colorScheme of ["light", "dark"] as const)
+    await test.step(colorScheme, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      await chat.emulateMedia({ colorScheme });
+      await chat.setViewportSize({ width: 500, height: 800 });
+      await chat.bringToFront();
+      const zoom = await extension.worker.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({
+          active: true,
+          lastFocusedWindow: true,
+        });
+        if (tab?.id === undefined) throw new Error("No active ChatGPT tab");
+        await chrome.tabs.setZoom(tab.id, 1.5);
+        return chrome.tabs.getZoom(tab.id);
       });
-      if (tab?.id === undefined) throw new Error("No active ChatGPT tab");
-      await chrome.tabs.setZoom(tab.id, 1.5);
-      return chrome.tabs.getZoom(tab.id);
+      expect(zoom).toBe(1.5);
+      await chat.locator("#prompt-textarea").fill(EMAIL);
+      await expect
+        .poll(async () => (await badge.state(".dot")).title)
+        .toContain("found");
+      await badge.click(".dot");
+      const panel = await badge.state(".panel");
+      const viewport = await chat.evaluate(() => ({
+        width: innerWidth,
+        height: innerHeight,
+      }));
+      expect(panel.visible).toBe(true);
+      expect(panel.rect.x).toBeGreaterThanOrEqual(0);
+      expect(panel.rect.y).toBeGreaterThanOrEqual(0);
+      expect(panel.rect.x + panel.rect.width).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      expect(panel.rect.y + panel.rect.height).toBeLessThanOrEqual(
+        viewport.height,
+      );
+      await redactAll(badge);
+      await expect(chat.locator("#prompt-textarea")).toHaveText("[EMAIL]");
+      const sidePanel = await extension.panel();
+      await sidePanel.emulateMedia({ colorScheme });
+      await expect(sidePanel.locator("#pdf-drop")).toBeVisible();
+      await expect(
+        sidePanel.locator("header.top .brand, header.top .logo"),
+      ).toHaveCount(0);
+      await expect(sidePanel.locator("header.top,#vault-chip")).toHaveCount(0);
+      await expect(sidePanel.locator(".tabs [data-view]")).toHaveText([
+        "Mask",
+        "Vault",
+      ]);
+      await expect(sidePanel.locator(".tabs #settings")).toBeVisible();
+      await expect(sidePanel.locator("body")).toHaveCSS(
+        "background-color",
+        colorScheme === "dark" ? "rgb(26, 34, 38)" : "rgb(255, 255, 255)",
+      );
     });
-    expect(zoom).toBe(1.5);
-    await chat.locator("#prompt-textarea").fill(EMAIL);
-    await expect
-      .poll(async () => (await badge.state(".dot")).title)
-      .toContain("found");
-    await badge.click(".dot");
-    const panel = await badge.state(".panel");
-    const viewport = await chat.evaluate(() => ({
-      width: innerWidth,
-      height: innerHeight,
-    }));
-    expect(panel.visible).toBe(true);
-    expect(panel.rect.x).toBeGreaterThanOrEqual(0);
-    expect(panel.rect.y).toBeGreaterThanOrEqual(0);
-    expect(panel.rect.x + panel.rect.width).toBeLessThanOrEqual(viewport.width);
-    expect(panel.rect.y + panel.rect.height).toBeLessThanOrEqual(
-      viewport.height,
-    );
-    await redactAll(badge);
-    await expect(chat.locator("#prompt-textarea")).toHaveText("[EMAIL]");
-    const sidePanel = await extension.panel();
-    await sidePanel.emulateMedia({ colorScheme });
-    await expect(sidePanel.locator("#pdf-drop")).toBeVisible();
-    await expect(
-      sidePanel.locator("header.top .brand, header.top .logo"),
-    ).toHaveCount(0);
-    await expect(sidePanel.locator("header.top,#vault-chip")).toHaveCount(0);
-    await expect(sidePanel.locator(".tabs [data-view]")).toHaveText([
-      "Mask",
-      "Vault",
-    ]);
-    await expect(sidePanel.locator(".tabs #settings")).toBeVisible();
-    await expect(sidePanel.locator("body")).toHaveCSS(
-      "background-color",
-      colorScheme === "dark" ? "rgb(26, 34, 38)" : "rgb(255, 255, 255)",
-    );
-  });
-}
+});
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`settings page follows the ${colorScheme} theme`, async ({
-    extension,
-  }) => {
-    const options = await extension.options();
-    await options.emulateMedia({ colorScheme });
-    const dark = colorScheme === "dark";
-    await expect(options.locator("body")).toHaveCSS(
-      "background-color",
-      dark ? "rgb(26, 34, 38)" : "rgb(255, 255, 255)",
-    );
-    await expect(options.locator("body")).toHaveCSS(
-      "color",
-      dark ? "rgb(238, 240, 239)" : "rgb(14, 19, 22)",
-    );
-  });
-}
+test("settings page follows the light and dark themes", async ({
+  extension,
+}) => {
+  const options = await extension.options();
+  for (const colorScheme of ["light", "dark"] as const)
+    await test.step(colorScheme, async () => {
+      await options.emulateMedia({ colorScheme });
+      const dark = colorScheme === "dark";
+      await expect(options.locator("body")).toHaveCSS(
+        "background-color",
+        dark ? "rgb(26, 34, 38)" : "rgb(255, 255, 255)",
+      );
+      await expect(options.locator("body")).toHaveCSS(
+        "color",
+        dark ? "rgb(238, 240, 239)" : "rgb(14, 19, 22)",
+      );
+    });
+});
 
 test("a theme chosen in settings overrides the browser on every surface", async ({
   extension,
@@ -1026,51 +1030,53 @@ test("circle hover explains status, click opens actions, Escape and outside clic
   expect((await badge.state(".panel")).visible).toBe(false);
 });
 
-for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  test(`popup and quick Undo motion respect ${reducedMotion}`, async ({
-    chat,
-    badge,
-  }) => {
-    await chat.emulateMedia({ reducedMotion });
-    const editor = chat.locator("#prompt-textarea");
-    await editor.fill(EMAIL);
-    await expect
-      .poll(async () => (await badge.state(".dot")).title)
-      .toContain("1 found");
-    await badge.click(".dot");
-    const popup = await badge.state(".panel");
-    expect(popup.animationName).toBe(
-      reducedMotion === "reduce" ? "none" : "popup-in",
-    );
-    expect(popup.animationDuration).toBe(
-      reducedMotion === "reduce" ? "0s" : "0.14s",
-    );
-    const dot = await badge.state(".dot");
-    expect(
-      dot.transitionDuration
-        .split(",")
-        .map((value) => value.trim())
-        .every(
-          (value) => value === (reducedMotion === "reduce" ? "0s" : "0.14s"),
-        ),
-    ).toBe(true);
-    await badge.click(".pseudonymize");
-    await expect(editor).toContainText("[[EMAIL_");
-    await expect
-      .poll(async () => (await badge.state(".paste-toast")).visible)
-      .toBe(true);
-    const toast = await badge.state(".paste-toast");
-    expect(toast.animationName).toBe(
-      reducedMotion === "reduce" ? "none" : "toast-in",
-    );
-    expect(toast.animationDuration).toBe(
-      reducedMotion === "reduce" ? "0s" : "0.14s",
-    );
-    await badge.click(".toast-undo");
-    await expect(editor).toHaveText(EMAIL);
-    await expect(chat.locator("#sent-count")).toHaveText("0");
-  });
-}
+test("popup and quick Undo motion respect the reduced motion setting", async ({
+  extension,
+}) => {
+  for (const reducedMotion of ["no-preference", "reduce"] as const)
+    await test.step(reducedMotion, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      await chat.emulateMedia({ reducedMotion });
+      const editor = chat.locator("#prompt-textarea");
+      await editor.fill(EMAIL);
+      await expect
+        .poll(async () => (await badge.state(".dot")).title)
+        .toContain("1 found");
+      await badge.click(".dot");
+      const popup = await badge.state(".panel");
+      expect(popup.animationName).toBe(
+        reducedMotion === "reduce" ? "none" : "popup-in",
+      );
+      expect(popup.animationDuration).toBe(
+        reducedMotion === "reduce" ? "0s" : "0.14s",
+      );
+      const dot = await badge.state(".dot");
+      expect(
+        dot.transitionDuration
+          .split(",")
+          .map((value) => value.trim())
+          .every(
+            (value) => value === (reducedMotion === "reduce" ? "0s" : "0.14s"),
+          ),
+      ).toBe(true);
+      await badge.click(".pseudonymize");
+      await expect(editor).toContainText("[[EMAIL_");
+      await expect
+        .poll(async () => (await badge.state(".paste-toast")).visible)
+        .toBe(true);
+      const toast = await badge.state(".paste-toast");
+      expect(toast.animationName).toBe(
+        reducedMotion === "reduce" ? "none" : "toast-in",
+      );
+      expect(toast.animationDuration).toBe(
+        reducedMotion === "reduce" ? "0s" : "0.14s",
+      );
+      await badge.click(".toast-undo");
+      await expect(editor).toHaveText(EMAIL);
+      await expect(chat.locator("#sent-count")).toHaveText("0");
+    });
+});
 
 /** Composite computed RGB/RGBA paint onto the actual opaque popup surface. */
 function composite(color: string, surface: number[]): number[] {
@@ -1109,93 +1115,98 @@ function contrast(
 function middle(rect: { y: number; height: number }): number {
   return rect.y + rect.height / 2;
 }
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`popup row alignment, truncation and Apply hover/focus contrast in ${colorScheme}`, async ({
-    chat,
-    badge,
-  }, testInfo) => {
-    await chat.emulateMedia({ colorScheme });
-    const email = "unusually.long.onboarding.value.for.review@northpine.studio";
-    await chat.locator("#prompt-textarea").fill(email);
-    await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
-    await badge.click(".dot");
-    // Each read is a separate snapshot, and the popup slides in for 140 ms,
-    // so compare rows once it has settled
-    const gap = async (selector: string) =>
-      Math.abs(
-        middle((await badge.state(".original")).rect) -
-          middle((await badge.state(selector)).rect),
+test("popup row alignment, truncation and Apply hover/focus contrast in each theme", async ({
+  extension,
+}, testInfo) => {
+  for (const colorScheme of ["light", "dark"] as const)
+    await test.step(colorScheme, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      await chat.emulateMedia({ colorScheme });
+      const email =
+        "unusually.long.onboarding.value.for.review@northpine.studio";
+      await chat.locator("#prompt-textarea").fill(email);
+      await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
+      await badge.click(".dot");
+      // Each read is a separate snapshot, and the popup slides in for 140 ms,
+      // so compare rows once it has settled
+      const gap = async (selector: string) =>
+        Math.abs(
+          middle((await badge.state(".original")).rect) -
+            middle((await badge.state(selector)).rect),
+        );
+      await expect.poll(() => gap(".to")).toBeLessThanOrEqual(2);
+      await expect.poll(() => gap(".preview .seg")).toBeLessThanOrEqual(12);
+      const original = await badge.state(".original");
+      expect(original.title).toBe(email);
+      expect(original.textOverflow).toBe("ellipsis");
+      expect(original.scrollWidth).toBeGreaterThan(original.clientWidth);
+      const surface = (await badge.state(".panel")).backgroundColor;
+      const replaceMode = await badge.state(
+        '.preview button[data-mode="replace"]',
       );
-    await expect.poll(() => gap(".to")).toBeLessThanOrEqual(2);
-    await expect.poll(() => gap(".preview .seg")).toBeLessThanOrEqual(12);
-    const original = await badge.state(".original");
-    expect(original.title).toBe(email);
-    expect(original.textOverflow).toBe("ellipsis");
-    expect(original.scrollWidth).toBeGreaterThan(original.clientWidth);
-    const surface = (await badge.state(".panel")).backgroundColor;
-    const replaceMode = await badge.state(
-      '.preview button[data-mode="replace"]',
-    );
-    expect(replaceMode.pressed).toBe("true");
-    expect(
-      contrast((await badge.state(".seg button")).color, surface, surface),
-    ).toBeGreaterThanOrEqual(4.5);
-    await badge.click('.preview button[data-mode="redact"]');
-    await expect
-      .poll(async () => (await badge.state(".pseudonymize")).disabled)
-      .toBe(false);
-    const redactMode = await badge.state('.preview button[data-mode="redact"]');
-    expect(redactMode.pressed).toBe("true");
-    expect(
-      (await badge.state('.preview button[data-mode="replace"]')).pressed,
-    ).toBe("false");
-    expect(
-      contrast((await badge.state(".seg button")).color, surface, surface),
-    ).toBeGreaterThanOrEqual(4.5);
-    expect((await badge.state(".preview .type")).text).toBe("Email address");
-    const normal = await badge.state(".pseudonymize");
-    expect(
-      contrast(normal.color, normal.backgroundColor, surface),
-    ).toBeGreaterThanOrEqual(4.5);
-    await chat.mouse.move(
-      normal.rect.x + normal.rect.width / 2,
-      normal.rect.y + normal.rect.height / 2,
-    );
-    await chat.waitForTimeout(180);
-    const hover = await badge.state(".pseudonymize");
-    expect(
-      contrast(hover.color, hover.backgroundColor, surface),
-    ).toBeGreaterThanOrEqual(4.5);
-    await chat.screenshot({
-      path: testInfo.outputPath(`popup-${colorScheme}-hover.png`),
+      expect(replaceMode.pressed).toBe("true");
+      expect(
+        contrast((await badge.state(".seg button")).color, surface, surface),
+      ).toBeGreaterThanOrEqual(4.5);
+      await badge.click('.preview button[data-mode="redact"]');
+      await expect
+        .poll(async () => (await badge.state(".pseudonymize")).disabled)
+        .toBe(false);
+      const redactMode = await badge.state(
+        '.preview button[data-mode="redact"]',
+      );
+      expect(redactMode.pressed).toBe("true");
+      expect(
+        (await badge.state('.preview button[data-mode="replace"]')).pressed,
+      ).toBe("false");
+      expect(
+        contrast((await badge.state(".seg button")).color, surface, surface),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect((await badge.state(".preview .type")).text).toBe("Email address");
+      const normal = await badge.state(".pseudonymize");
+      expect(
+        contrast(normal.color, normal.backgroundColor, surface),
+      ).toBeGreaterThanOrEqual(4.5);
+      await chat.mouse.move(
+        normal.rect.x + normal.rect.width / 2,
+        normal.rect.y + normal.rect.height / 2,
+      );
+      await chat.waitForTimeout(180);
+      const hover = await badge.state(".pseudonymize");
+      expect(
+        contrast(hover.color, hover.backgroundColor, surface),
+      ).toBeGreaterThanOrEqual(4.5);
+      await chat.screenshot({
+        path: testInfo.outputPath(`popup-${colorScheme}-hover.png`),
+      });
+      await chat.mouse.move(0, 0);
+      for (
+        let index = 0;
+        index < 20 && !(await badge.state(".pseudonymize")).focused;
+        index++
+      )
+        await chat.keyboard.press("Tab");
+      const focus = await badge.state(".pseudonymize");
+      expect(focus.focused).toBe(true);
+      expect(
+        contrast(focus.color, focus.backgroundColor, surface),
+      ).toBeGreaterThanOrEqual(4.5);
+      await chat.setViewportSize({ width: 390, height: 760 });
+      await chat.waitForTimeout(180);
+      const panel = (await badge.state(".panel")).rect;
+      for (const selector of [".original", ".to", ".preview .seg"]) {
+        const item = (await badge.state(selector)).rect;
+        expect(item.x).toBeGreaterThanOrEqual(panel.x);
+        expect(item.x + item.width).toBeLessThanOrEqual(panel.x + panel.width);
+      }
+      expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+      await chat.screenshot({
+        path: testInfo.outputPath(`popup-${colorScheme}-narrow.png`),
+      });
+      await expect(chat.locator("#sent-count")).toHaveText("0");
     });
-    await chat.mouse.move(0, 0);
-    for (
-      let index = 0;
-      index < 20 && !(await badge.state(".pseudonymize")).focused;
-      index++
-    )
-      await chat.keyboard.press("Tab");
-    const focus = await badge.state(".pseudonymize");
-    expect(focus.focused).toBe(true);
-    expect(
-      contrast(focus.color, focus.backgroundColor, surface),
-    ).toBeGreaterThanOrEqual(4.5);
-    await chat.setViewportSize({ width: 390, height: 760 });
-    await chat.waitForTimeout(180);
-    const panel = (await badge.state(".panel")).rect;
-    for (const selector of [".original", ".to", ".preview .seg"]) {
-      const item = (await badge.state(selector)).rect;
-      expect(item.x).toBeGreaterThanOrEqual(panel.x);
-      expect(item.x + item.width).toBeLessThanOrEqual(panel.x + panel.width);
-    }
-    expect(panel.x + panel.width).toBeLessThanOrEqual(390);
-    await chat.screenshot({
-      path: testInfo.outputPath(`popup-${colorScheme}-narrow.png`),
-    });
-    await expect(chat.locator("#sent-count")).toHaveText("0");
-  });
-}
+});
 
 test("the side panel opens only on supported sites that checking is on for", async ({
   extension,
