@@ -865,9 +865,17 @@ export class Badge {
     this.shortcut.hidden = !value;
   }
 
-  resetDraft() {
+  /**
+   * Clear the draft's add field and selection shortcut.
+   *
+   * @param keep Added phrases still in the draft, whose Always flag choice
+   *   stays.
+   */
+  resetDraft(keep: readonly string[] = []) {
     this.restoreFocus = undefined;
-    this.flagged.clear();
+    const kept = new Set(keep.map((phrase) => phrase.toLowerCase()));
+    for (const phrase of this.flagged)
+      if (!kept.has(phrase.toLowerCase())) this.flagged.delete(phrase);
     this.field.input.value = "";
     this.showSelection("");
   }

@@ -1548,6 +1548,49 @@ test("a phrase that overlaps existing findings restores the prior preview", asyn
   expect(box.value).toBe("jane@example.com john@example.com");
 });
 
+test("an added phrase stays flagged after edits while it's still in the draft", async () => {
+  const scans: string[][] = [];
+  const box = await start(async (request) => {
+    if (request.type !== "scan" && request.type !== "select") return {};
+    if (request.type === "scan") scans.push(request.phrases ?? []);
+    const at = request.text.indexOf("Atlas");
+    const added = request.phrases?.includes("Atlas") && at >= 0;
+    return {
+      seq: request.seq,
+      enabled: true,
+      counts: added ? { CUSTOM: 1 } : {},
+      blockSends: true,
+      previewId: "p",
+      findings: added
+        ? [
+            {
+              entityType: "CUSTOM",
+              original: "Atlas",
+              marker: "[[CUSTOM_A]]",
+              start: at,
+              end: at + 5,
+              action: "replace",
+              kept: false,
+            },
+          ]
+        : [],
+    };
+  });
+  await type(box, "Project Atlas launches");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const input = root.querySelector<HTMLInputElement>(".maskadd input")!;
+  input.value = "Atlas";
+  input.dispatchEvent(new Event("input"));
+  root
+    .querySelector(".maskadd")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  await type(box, "Project Atlas launches today");
+  expect(scans.at(-1)).toEqual(["Atlas"]);
+  await type(box, "Project launches today");
+  expect(scans.at(-1)).toEqual([]);
+});
+
 test("selection shows exact refreshed tokens, preserves choices on recheck and resets on edit", async () => {
   const box = await start(async (request) => selectionReply(request));
   await type(box, "jane@example.com john@example.com");
