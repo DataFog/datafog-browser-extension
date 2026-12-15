@@ -92,8 +92,9 @@ function renderSites(off: string[]): void {
 
 /** Fill the form from saved settings. */
 async function render(): Promise<void> {
+  const manifest = chrome.runtime.getManifest();
   document.querySelector("#version")!.textContent =
-    `version ${chrome.runtime.getManifest().version}`;
+    `version ${manifest.version_name ?? manifest.version}`;
   const settings = await loadSettings();
   renderSites(settings.off);
   if (detector) detector.value = settings.detector ?? "rampart";
