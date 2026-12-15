@@ -288,6 +288,16 @@ test("revealed values carry a focusable token cue while provider text and nodes 
   expect(content.firstChild).toBe(originalNode);
   expect(content.textContent).toBe("before [[EMAIL_A]] after");
 });
+/** Read the plain text of each clipboard write. */
+async function written(write: {
+  mock: { calls: [ClipboardItems, ...unknown[]][] };
+}) {
+  return Promise.all(
+    write.mock.calls.map(async ([items]) =>
+      (await items[0].getType("text/plain")).text(),
+    ),
+  );
+}
 function copyButton(): HTMLButtonElement {
   return document
     .querySelector("datafog-answer-control")!
@@ -298,10 +308,10 @@ test("explicit copy restores only its answer and explains unknown markers; nativ
   const native = document.createElement("button");
   native.textContent = "Copy";
   content.parentElement!.querySelector("[data-actions]")!.append(native);
-  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
   const watcher = watchAnswers(siteFor("chatgpt.com"), async () => ({
     ...RESULT,
-    text: "jane@example.com [[UNKNOWN_X]]",
+    text: "<b>jane@example.com</b> [[UNKNOWN_X]]",
     unrestored: 1,
   }));
   stop = watcher.dispose;
@@ -310,7 +320,9 @@ test("explicit copy restores only its answer and explains unknown markers; nativ
   expect(write).not.toHaveBeenCalled();
   copyButton().click();
   await tick();
-  expect(write).toHaveBeenCalledWith("jane@example.com [[UNKNOWN_X]]");
+  expect(await written(write)).toEqual([
+    "<b>jane@example.com</b> [[UNKNOWN_X]]",
+  ]);
   expect(
     document.querySelector("datafog-answer-control")!.shadowRoot!.textContent,
   ).toContain("Placeholders without a saved original stay as they are");
@@ -322,9 +334,7 @@ test.each(["streaming", "forgotten", "removed"])(
     const content = answer("[[EMAIL_A]]");
     let finish!: (value: RestoredWithValues) => void;
     let count = 0;
-    const write = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockResolvedValue();
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
     const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
       ++count === 2
         ? new Promise((done) => {
@@ -367,7 +377,7 @@ test.each([
 
 test("a successful copy with no remaining originals does not count as restoration", async () => {
   answer("[[EMAIL_A]]");
-  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
   const read = vi.fn().mockResolvedValueOnce(RESULT).mockResolvedValue({
     text: "[[EMAIL_A]]",
     values: [],
@@ -378,14 +388,14 @@ test("a successful copy with no remaining originals does not count as restoratio
   await tick();
   copyButton().click();
   await tick();
-  expect(write).toHaveBeenCalledWith("[[EMAIL_A]]");
+  expect(await written(write)).toEqual(["[[EMAIL_A]]"]);
   expect(recordUsage).not.toHaveBeenCalled();
 });
 
 test("copy failure is visible and retry reads current originals again", async () => {
   answer("[[EMAIL_A]]");
   const write = vi
-    .spyOn(navigator.clipboard, "writeText")
+    .spyOn(navigator.clipboard, "write")
     .mockRejectedValueOnce(new Error("denied"))
     .mockResolvedValue(undefined);
   const read = vi.fn(async () => ({ ...RESULT, text: "jane@example.com" }));
@@ -457,4 +467,42 @@ test("only explicitly revealed value spans fade; theme refresh does not replay m
   );
   toggle().click();
   expect(document.querySelector("datafog-original")).toBeNull();
+});
+
+test("copy keeps a formatted answer's table as Markdown and HTML", async () => {
+  const content = answer("");
+  content.innerHTML =
+    "<p><strong>Contacts</strong></p><table><thead><tr><th>Name</th><th>Email</th></tr></thead><tbody><tr><td>Jane</td><td>[[EMAIL_A]]</td></tr></tbody></table>";
+  const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+  const values = [{ marker: "[[EMAIL_A]]", original: "jane@example.com" }];
+  stop = watchAnswers(siteFor("chatgpt.com"), async () => ({
+    ...RESULT,
+    values,
+  })).dispose;
+  await tick();
+  copyButton().click();
+  await tick();
+  expect(await written(write)).toEqual([
+    "**Contacts**\n\n| Name | Email |\n| --- | --- |\n| Jane | jane@example.com |",
+  ]);
+  const [items] = write.mock.calls[0];
+  const html = await (await items[0].getType("text/html")).text();
+  expect(html).toContain("<td>jane@example.com</td>");
+  expect(content.textContent).toContain("[[EMAIL_A]]");
+});
+
+test("copy falls back to the restored text when markup splits a marker", async () => {
+  const content = answer("");
+  content.innerHTML = "<p>[[EMAIL<em>_A]]</em></p>";
+  const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+  const plain = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  stop = watchAnswers(siteFor("chatgpt.com"), async () => ({
+    ...RESULT,
+    text: "jane@example.com",
+  })).dispose;
+  await tick();
+  copyButton().click();
+  await tick();
+  expect(write).not.toHaveBeenCalled();
+  expect(plain).toHaveBeenCalledWith("jane@example.com");
 });
