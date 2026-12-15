@@ -114,6 +114,11 @@ test("rejects forged consent, derived events, private contexts and wrong surface
   for (const event of [
     "extension_installed",
     "first_successful_masking",
+    "active_day",
+    "activation_within_24_hours",
+    "first_pdf_processed",
+    "masking_completed",
+    "pdf_error",
     "foo",
     "pdf_processed",
     "onboarding_completed",
@@ -145,6 +150,9 @@ test("serializes edits, caps each batch, sends no dimensions and does not retry"
   expect(bodies()).toEqual([
     "first_successful_masking:1",
     "manual_mask_applied:100",
+    "masking_completed:2",
+    "active_day:1",
+    "masking_completed:1",
   ]);
   for (const [url, init] of post.mock.calls) {
     expect(url).toBe(
@@ -167,11 +175,17 @@ test("six PDFs must fall within a rolling 30 days and the milestone fires once",
   now.mockReturnValue(30 * 86400000);
   for (let i = 0; i < 5; i++) await record("pdf_processed", panel);
   await flushUsage();
-  expect(bodies()).toEqual(["pdf_processed:6"]);
+  expect(bodies()).toEqual([
+    "pdf_processed:6",
+    "first_pdf_processed:1",
+    "active_day:2",
+  ]);
   for (let i = 0; i < 8; i++) await record("pdf_processed", panel);
   await flushUsage();
   expect(bodies()).toEqual([
     "pdf_processed:6",
+    "first_pdf_processed:1",
+    "active_day:2",
     "pdf_processed:8",
     "sixth_pdf_within_30_days:1",
   ]);
@@ -188,7 +202,7 @@ test("even an idle profile expires the last PDF time at the next flush", async (
 });
 test("withdrawal stops in-flight work and erases milestones and queued counts", async () => {
   await consent();
-  await record("pdf_processed", panel);
+  await record("vault_error");
   post.mockImplementation(
     async (_url, init) =>
       new Promise((_, reject) =>
@@ -209,4 +223,125 @@ test("withdrawal stops in-flight work and erases milestones and queued counts", 
 test("a stale context cannot break masking or report a successful consent change", async () => {
   expect(() => recordUsage("mask_applied")).not.toThrow();
   await expect(setUsageConsent(true, "welcome")).rejects.toThrow();
+});
+
+const day = 86400000;
+test.each([day - 1, day, day + 1])(
+  "24h uses install time, including setup, at elapsed %i ms",
+  async (elapsed) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    await newWelcome();
+    clock.mockReturnValue(90000);
+    await consent(true, "welcome");
+    clock.mockReturnValue(elapsed);
+    await Promise.all([record("mask_applied"), record("mask_applied")]);
+    await flushUsage();
+    expect(bodies()).toEqual([
+      "extension_installed:1",
+      "first_successful_masking:1",
+      "masking_completed:2",
+      "active_day:1",
+      ...(elapsed < day ? ["activation_within_24_hours:1"] : []),
+    ]);
+    expect(local.usageCountsV1).not.toHaveProperty("activationDeadline");
+  },
+);
+
+test("no activation deadline is synthesized for upgrades or later opt-ins", async () => {
+  await newWelcome();
+  await consent(true, "settings");
+  await record("mask_applied");
+  await flushUsage();
+  await consent(false);
+  await consent(true, "welcome");
+  await record("mask_applied");
+  await flushUsage();
+  expect(
+    bodies().filter((body) => body === "first_successful_masking:1"),
+  ).toHaveLength(2);
+  expect(bodies()).not.toContain("activation_within_24_hours:1");
+  expect(bodies()).not.toContain("extension_installed:1");
+});
+
+test("expired local activation deadlines disappear even if the browser stays idle", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+  await newWelcome();
+  await consent(true, "welcome");
+  await flushUsage();
+  clock.mockReturnValue(day);
+  await flushUsage();
+  expect(local.usageCountsV1).not.toHaveProperty("activationDeadline");
+  expect(bodies()).toEqual(["extension_installed:1"]);
+});
+
+test("only successful product activity counts once per UTC day across flushes", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(day - 1);
+  await consent();
+  await record("onboarding_completed", welcome);
+  for (const event of [
+    "vault_error",
+    "restoration_error",
+    "masking_error",
+    "pdf_error",
+  ] as const)
+    await record(event, panel);
+  await flushUsage();
+  expect(bodies()).toEqual([
+    "onboarding_completed:1",
+    "pdf_error:1",
+    "masking_error:1",
+    "vault_error:1",
+    "restoration_error:1",
+  ]);
+  await record("restoration_completed");
+  await flushUsage();
+  await record("mask_applied");
+  await record("pdf_processed", panel);
+  await flushUsage();
+  expect(bodies().filter((body) => body === "active_day:1")).toHaveLength(1);
+  clock.mockReturnValue(day);
+  await record("automatic_finding_dismissed");
+  await record("pdf_review_completed", panel);
+  await flushUsage();
+  expect(bodies().filter((body) => body === "active_day:1")).toHaveLength(2);
+  clock.mockReturnValue(3 * day);
+  await flushUsage();
+  expect(local.usageCountsV1).not.toHaveProperty("activeDay");
+});
+
+test("the first PDF stays latched even after the rolling window expires", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+  await consent();
+  await record("pdf_processed", panel);
+  await flushUsage();
+  clock.mockReturnValue(31 * day);
+  await flushUsage();
+  await record("pdf_processed", panel);
+  await flushUsage();
+  expect(
+    bodies().filter((body) => body === "first_pdf_processed:1"),
+  ).toHaveLength(1);
+  await consent(false);
+  await consent();
+  await record("pdf_processed", panel);
+  await flushUsage();
+  expect(
+    bodies().filter((body) => body === "first_pdf_processed:1"),
+  ).toHaveLength(2);
+});
+
+test("upgrading an existing profile never replays known PDF activity or first masks", async () => {
+  await consent();
+  for (const prior of [
+    { recent: [] },
+    { recent: [Date.now()] },
+    { reachedSix: true },
+  ]) {
+    local.usageCountsV1 = { pending: {}, activated: true, ...prior };
+    await record("pdf_processed", panel);
+    await record("mask_applied");
+    await flushUsage();
+  }
+  expect(bodies()).not.toContain("first_pdf_processed:1");
+  expect(bodies()).not.toContain("first_successful_masking:1");
 });

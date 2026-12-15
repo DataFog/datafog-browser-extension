@@ -733,10 +733,10 @@ async function isDevBuild(): Promise<boolean> {
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   void (async () => {
+    if (reason === "install") await newWelcome().catch(() => {});
     const unreached = await protectOpenTabs().catch(() => []);
     await chrome.storage.local.set({ [UNREACHED_TABS]: unreached });
     await syncTabs().catch(() => {});
-    if (reason === "install") await newWelcome().catch(() => {});
     // Welcome a new install. A developer build also shows it on every reload
     // and update, so onboarding can be tested; a release never does.
     if (reason === "install" || (reason === "update" && (await isDevBuild())))
