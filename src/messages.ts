@@ -2,8 +2,8 @@
  * Messages between the content script, the service worker and the offscreen
  * document.
  *
- * Prompt text only travels inside the extension; nothing is sent over the
- * network.
+ * Prompt text stays inside the extension. Optional usage counts have a
+ * separate, fixed vocabulary and never include these messages.
  */
 
 import type { Settings } from "./settings";
