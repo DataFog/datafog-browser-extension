@@ -267,9 +267,35 @@ test("says an update may fix a missing chat box when one is waiting", async () =
   expect(requestUpdateCheck).not.toHaveBeenCalled();
 });
 
-test("saves a waiting update for the side panel and settings", () => {
+test("ignores a saved update once it's the version running", async () => {
+  stored = { pendingUpdate: "0.1.0" };
+
+  expect(await send({ type: "update-status" }, PANEL)).toEqual({
+    ready: false,
+  });
+});
+
+test("saves a waiting update's version, and tells the side panel", async () => {
   updateAvailable({ version: "0.2.0" });
+
   expect(setStorage).toHaveBeenCalledWith({ pendingUpdate: "0.2.0" });
+  expect(sendMessage).toHaveBeenCalledWith({
+    target: "panel",
+    type: "update-ready",
+  });
+});
+
+test("answers the update status for the side panel only", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  stored = { pendingUpdate: "0.2.0" };
+
+  expect(await send({ type: "update-status" })).toEqual({
+    error: "not_allowed",
+  });
+  expect(await send({ type: "update-status" }, PANEL)).toEqual({
+    ready: true,
+  });
+  warn.mockRestore();
 });
 
 test("answers and logs a code when the offscreen document fails", async () => {
@@ -1008,48 +1034,3 @@ test.each([undefined, false, true])(
     expect(createTab).not.toHaveBeenCalled();
   },
 );
-
-test("only an extension view can check for unfinished work across live chats", async () => {
-  const request = { type: "update-idle" } as const;
-  expect(await send(request)).toEqual({ error: "not_allowed" });
-  expect(queryTabs).not.toHaveBeenCalled();
-  queryTabs.mockResolvedValueOnce([
-    { id: 2 },
-    { id: 3, discarded: true },
-    { id: 4 },
-  ]);
-  tabMessage
-    .mockResolvedValueOnce({ idle: true })
-    .mockResolvedValueOnce({ idle: false });
-  expect(await send(request, PANEL)).toBe(false);
-  expect(tabMessage.mock.calls).toEqual([
-    [2, { type: "draft-idle" }],
-    [4, { type: "draft-idle" }],
-  ]);
-  queryTabs.mockResolvedValue([{ id: 7 }]);
-  tabMessage.mockRejectedValueOnce(new Error("Unreachable tab"));
-  expect(await send(request, PANEL)).toBe(false);
-  tabMessage.mockResolvedValueOnce({});
-  expect(await send(request, PANEL)).toBe(false);
-  tabMessage.mockResolvedValueOnce({ idle: true });
-  expect(await send(request, PANEL)).toBe(true);
-});
-
-test("a pending encrypted write blocks a restart until it settles", async () => {
-  queryTabs.mockResolvedValue([{ id: 7 }]);
-  let finish!: (value: object) => void;
-  sendMessage.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  const saving = send(
-    { type: "settings-save", settings: DEFAULT_SETTINGS },
-    PANEL,
-  );
-  expect(await send({ type: "update-idle" }, PANEL)).toBe(false);
-  finish({ saved: true, policyVersion: "saved" });
-  await saving;
-  tabMessage.mockResolvedValueOnce({ idle: true });
-  expect(await send({ type: "update-idle" }, PANEL)).toBe(true);
-});

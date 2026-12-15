@@ -4,7 +4,6 @@
  * the version and where to get help.
  */
 
-import { guardUpdates } from "./safe-update";
 import {
   DEFAULT_SETTINGS,
   LABELS,
@@ -15,7 +14,6 @@ import {
 } from "./settings";
 import { icon, isIconName } from "./icons";
 import { setupRules } from "./rules";
-import { setupUpdateControl } from "./update-control";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
 import { CONSENT_KEY, getUsageConsent, setUsageConsent } from "./usage-events";
@@ -37,7 +35,6 @@ const detector = document.querySelector<HTMLSelectElement>("#detector");
 const status = document.querySelector<HTMLSpanElement>("#status")!;
 
 followTheme(document.documentElement);
-setupUpdateControl();
 
 // Icons are declared in the markup with data-icon and drawn once here
 for (const target of document.querySelectorAll<HTMLElement>("[data-icon]")) {
@@ -138,13 +135,6 @@ function showStatus(text: string): void {
 
 /** The saves under way, run one at a time so none undoes another. */
 let saving = Promise.resolve();
-let writes = 0;
-function trackSave(pending: Promise<void>): Promise<void> {
-  writes++;
-  return pending.finally(() => {
-    writes--;
-  });
-}
 
 /**
  * Whether the vault can't be opened right now.
@@ -186,15 +176,13 @@ async function saveFailed(): Promise<void> {
  * @returns Once it's saved.
  */
 function save(change: Partial<Settings>): Promise<void> {
-  saving = trackSave(
-    saving
-      .then(async () => {
-        await saveSettings({ ...(await loadSettings()), ...change });
-        showStatus("Saved");
-      })
-      // A failed save leaves the rest to run
-      .catch(saveFailed),
-  );
+  saving = saving
+    .then(async () => {
+      await saveSettings({ ...(await loadSettings()), ...change });
+      showStatus("Saved");
+    })
+    // A failed save leaves the rest to run
+    .catch(saveFailed);
   return saving;
 }
 
@@ -226,11 +214,9 @@ document.addEventListener("change", (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.name === "theme") {
     if (isTheme(target.value))
-      void trackSave(
-        saveTheme(target.value)
-          .then(() => showStatus("Saved"))
-          .catch(() => showStatus("Couldn't save. Try again.")),
-      );
+      void saveTheme(target.value)
+        .then(() => showStatus("Saved"))
+        .catch(() => showStatus("Couldn't save. Try again."));
     return;
   }
   const change = changeFrom(target);
@@ -262,24 +248,22 @@ usage.addEventListener("change", () => {
   const enabled = usage.checked;
   usage.disabled = true;
   usageStatus.textContent = "Saving…";
-  void trackSave(
-    setUsageConsent(enabled, "settings")
-      .then(
-        () => {
-          usageStatus.textContent = enabled
-            ? "Sharing is on."
-            : "Sharing is off. Unsent counts cleared.";
-        },
-        async () => {
-          usage.checked = await getUsageConsent().catch(() => !enabled);
-          usageStatus.textContent =
-            "Couldn’t confirm your change. Please try again.";
-        },
-      )
-      .finally(() => {
-        usage.disabled = false;
-      }),
-  );
+  void setUsageConsent(enabled, "settings")
+    .then(
+      () => {
+        usageStatus.textContent = enabled
+          ? "Sharing is on."
+          : "Sharing is off. Unsent counts cleared.";
+      },
+      async () => {
+        usage.checked = await getUsageConsent().catch(() => !enabled);
+        usageStatus.textContent =
+          "Couldn’t confirm your change. Please try again.";
+      },
+    )
+    .finally(() => {
+      usage.disabled = false;
+    });
 });
 
 // A theme chosen in another window shows here too
@@ -343,15 +327,6 @@ const deleteCancel =
   document.querySelector<HTMLButtonElement>("#delete-cancel")!;
 const deleteStatus = document.querySelector<HTMLElement>("#delete-status")!;
 let deletion: "idle" | "confirming" | "deleting" = "idle";
-guardUpdates(
-  () =>
-    writes === 0 &&
-    deletion === "idle" &&
-    !document
-      .querySelector<HTMLInputElement>("#allowlist-value")!
-      .value.trim() &&
-    !document.querySelector<HTMLInputElement>("#denylist-value")!.value.trim(),
-);
 const confirmed = () => deleteConfirm.value.trim().toUpperCase() === "DELETE";
 
 function showDelete(open: boolean): void {
@@ -401,12 +376,10 @@ deleteForm.addEventListener("submit", (event) => {
 });
 
 const refreshRules = setupRules((task) => {
-  saving = trackSave(
-    saving
-      .then(task)
-      .then(() => showStatus("Saved"))
-      .catch(saveFailed),
-  );
+  saving = saving
+    .then(task)
+    .then(() => showStatus("Saved"))
+    .catch(saveFailed);
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && ("policyVersion" in changes || "settings" in changes))
@@ -424,9 +397,9 @@ void render()
     );
     for (const control of document.querySelectorAll<
       HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
-      // Keep recovery controls available even when preferences cannot load.
+      // Deleting stays available: it's how to start over from broken storage
     >(
-      "input:not(#delete-confirm):not(#usage-consent):not([name='theme']), button:not([id^='delete-']):not(#check-update):not(#update-now)",
+      "input:not(#delete-confirm):not(#usage-consent):not([name='theme']), button:not([id^='delete-'])",
     ))
       control.disabled = true;
   });

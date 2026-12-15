@@ -4,7 +4,6 @@
  * undoing changes made elsewhere.
  */
 
-import { viewsIdle } from "./safe-update";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -62,7 +61,6 @@ async function start(): Promise<void> {
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  window.history.replaceState({}, "", "/options.html");
   document.body.innerHTML = BODY;
   stored = {};
   storageChanges = [];
@@ -79,9 +77,7 @@ beforeEach(() => {
       }) => {
         sent.push(request.type);
         if (request.type === "settings-get")
-          return vaultUnavailable
-            ? { error: "vault_key_missing" }
-            : { ...DEFAULT_SETTINGS, ...stored.settings };
+          return { ...DEFAULT_SETTINGS, ...stored.settings };
         if (request.type === "vault-delete") return deleteReply();
         if (request.type === "vault-status")
           return vaultUnavailable
@@ -408,31 +404,4 @@ test("a failed withdrawal never looks like a successful opt-out", async () => {
   await vi.waitFor(() => expect(box.disabled).toBe(false));
   expect(box.checked).toBe(true);
   expect($("#usage-status").textContent).toContain("try again");
-});
-
-test("defers a restart during saves, rule edits and delete confirmation", async () => {
-  await start();
-  expect(viewsIdle([window])).toBe(true);
-  click("#block-sends");
-  expect(viewsIdle([window])).toBe(false);
-  await vi.waitFor(() => expect(viewsIdle([window])).toBe(true));
-  const rule = document.querySelector<HTMLInputElement>("#allowlist-value")!;
-  rule.value = "unfinished";
-  expect(viewsIdle([window])).toBe(false);
-  rule.value = "";
-  click("#delete-open");
-  expect(viewsIdle([window])).toBe(false);
-  click("#delete-cancel");
-  expect(viewsIdle([window])).toBe(true);
-});
-
-test("an inaccessible vault leaves update checks and restart available", async () => {
-  vaultUnavailable = true;
-  await import("./options");
-  await vi.waitFor(() =>
-    expect($("#status").textContent).toContain("Settings unavailable"),
-  );
-  expect($("#restore").matches(":disabled")).toBe(true);
-  for (const id of ["check-update", "update-now", "delete-open"])
-    expect($("#" + id).matches(":disabled")).toBe(false);
 });

@@ -2500,15 +2500,3 @@ test("without the vault, a paste isn't masked automatically", async () => {
   ).toBe(false);
   expect(box.value).toBe("my email is jane@example.com");
 });
-
-const probeDraft = () =>
-  new Promise((resolve) => tabListener({ type: "draft-idle" }, {}, resolve));
-
-test("a restart probe reports only whether the chat draft is idle", async () => {
-  const box = await start(async () => ({}));
-  expect(await probeDraft()).toEqual({ idle: true });
-  box.value = "Private unfinished draft";
-  expect(await probeDraft()).toEqual({ idle: false });
-  await type(box, "");
-  expect(await probeDraft()).toEqual({ idle: true });
-});

@@ -28,7 +28,6 @@ import {
 } from "./messages";
 import { panelAllowed, panelPath, UNAVAILABLE_POPUP } from "./panel-access";
 import { blockingSends, DEFAULT_SETTINGS, type Settings } from "./settings";
-import { queueReleaseNote } from "./release-note";
 import { PENDING_UPDATE, updateWaiting } from "./update";
 import { UNREACHED_TABS } from "./welcome-state";
 
@@ -320,38 +319,6 @@ async function applyPseudonyms(saved: Pseudonymized): Promise<void> {
   });
 }
 
-// Include operations that can outlive their requesting page, e.g. an
-// encrypted write from a just-closed tab. No draft data crosses this boundary.
-let inFlight = 0;
-function tracked<T>(pending: Promise<T>): Promise<T> {
-  inFlight++;
-  return pending.finally(() => {
-    inFlight--;
-  });
-}
-
-async function updateIdle(): Promise<boolean> {
-  if (inFlight) return false;
-  const matches = chrome.runtime.getManifest().content_scripts?.[0]?.matches;
-  if (!matches?.length) return false;
-  const tabs = await chrome.tabs.query({ url: matches });
-  const answers = await Promise.all(
-    tabs.map(async ({ id, discarded }) => {
-      if (discarded) return true;
-      if (id === undefined) return false;
-      try {
-        const answer = await askTab<{ idle?: unknown }>(id, {
-          type: "draft-idle",
-        });
-        return answer.idle === true;
-      } catch {
-        return false;
-      }
-    }),
-  );
-  return inFlight === 0 && answers.every(Boolean);
-}
-
 /**
  * Handle one request from the side panel.
  *
@@ -408,7 +375,7 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
     return markSensitive(request.index);
   if (request.type === "restore-latest") return restoreLatest(request.windowId);
   if (request.type === "hide-originals") return hideInTab(request.windowId);
-  if (request.type === "update-idle") return updateIdle();
+  if (request.type === "update-status") return { ready: await updateWaiting() };
   // A value marked not sensitive, or no longer, changes what open chats count
   if (
     request.type === "review-not-sensitive" ||
@@ -475,7 +442,7 @@ const PANEL_REQUESTS = new Set<string>([
   "pdf-commit",
   "pdf-insert",
   "vault-status",
-  "update-idle",
+  "update-status",
   "vault-create",
   "vault-lock",
   "vault-delete",
@@ -613,9 +580,7 @@ chrome.runtime.onMessage.addListener(
     // Messages for the offscreen document or the side panel aren't for us
     if ("target" in request) return false;
     if (request.type === "usage-record" || request.type === "usage-consent") {
-      void tracked(handleUsage(request, sender)).then(respond, () =>
-        respond(false),
-      );
+      void handleUsage(request, sender).then(respond, () => respond(false));
       return true;
     }
     let pending: Promise<unknown>;
@@ -623,7 +588,6 @@ chrome.runtime.onMessage.addListener(
       pending = handle(request, sender.tab, hostOf(sender.url));
     else if (fromExtensionPage(sender)) pending = handlePanel(request);
     else pending = Promise.reject(coded("not_allowed"));
-    if (request.type !== "update-idle") pending = tracked(pending);
     pending.then(respond, (error) => {
       const response = toError(error);
       // The code only: an error's message can quote prompt text
@@ -637,6 +601,9 @@ chrome.runtime.onMessage.addListener(
 // Saved for pages and the side panel, since this worker may stop before they ask
 chrome.runtime.onUpdateAvailable.addListener(({ version }) => {
   void chrome.storage.local.set({ [PENDING_UPDATE]: version });
+  const notice: PanelNotice = { target: "panel", type: "update-ready" };
+  // No panel open means no one to tell
+  chrome.runtime.sendMessage(notice).catch(() => {});
 });
 
 // A panel connects when it opens, naming its tab, and drops when it closes
@@ -659,7 +626,7 @@ let turnedOff: Promise<string[]> | undefined;
  * @returns The hosts, or none if settings can't be read.
  */
 function offHosts(): Promise<string[]> {
-  turnedOff ??= tracked(forwardVault<Settings>({ type: "settings-get" })).then(
+  turnedOff ??= forwardVault<Settings>({ type: "settings-get" }).then(
     ({ off }) => (Array.isArray(off) ? off : []),
     () => {
       // Try again next time rather than keep a failure
@@ -764,9 +731,7 @@ async function isDevBuild(): Promise<boolean> {
   }
 }
 
-chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
-  if (reason === "update")
-    void queueReleaseNote(previousVersion).catch(() => {});
+chrome.runtime.onInstalled.addListener(({ reason }) => {
   void (async () => {
     if (reason === "install") await newWelcome().catch(() => {});
     const unreached = await protectOpenTabs().catch(() => []);

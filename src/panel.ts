@@ -11,8 +11,6 @@ import type {
 import { LABELS } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
 import { panelTab } from "./panel-access";
-import { setupReleaseNote } from "./release-note";
-import { setupUpdateControl } from "./update-control";
 import { followTheme } from "./theme";
 
 const element = (id: string) => document.getElementById(id)!;
@@ -352,11 +350,15 @@ function filterOriginals() {
 }
 for (const id of ["settings", "vault-settings"])
   element(id).addEventListener("click", () => chrome.runtime.openOptionsPage());
-setupUpdateControl();
-setupReleaseNote();
+element("update-now").addEventListener("click", () => chrome.runtime.reload());
+async function checkUpdate(): Promise<void> {
+  const response = await ask<{ ready?: boolean }>({ type: "update-status" });
+  element("update").hidden = "error" in response || !response.ready;
+}
 chrome.runtime.onMessage.addListener((message: PanelNotice | object) => {
   if (!("target" in message) || message.target !== "panel") return false;
-  void refresh();
+  if (message.type === "update-ready") void checkUpdate();
+  else void refresh();
   return false;
 });
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -374,3 +376,4 @@ export async function connect(): Promise<void> {
 }
 void connect();
 void refresh();
+void checkUpdate();

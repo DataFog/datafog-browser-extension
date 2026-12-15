@@ -7,26 +7,18 @@
 /** Where the service worker saves the waiting version, in local storage. */
 export const PENDING_UPDATE = "pendingUpdate";
 
-const valid = (value: unknown): value is string =>
-  typeof value === "string" && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(value);
-
-/** Compare numeric manifest versions, treating omitted components as zero. */
-export function newerVersion(
-  candidate: unknown,
-  running: unknown,
-): candidate is string {
-  if (!valid(candidate) || !valid(running)) return false;
-  const next = candidate.split(".").map(Number);
-  const current = running.split(".").map(Number);
-  for (let i = 0; i < 4; i++) {
-    const diff = (next[i] ?? 0) - (current[i] ?? 0);
-    if (diff !== 0) return diff > 0;
-  }
-  return false;
-}
-
-export function isPending(pending: unknown): pending is string {
-  return newerVersion(pending, chrome.runtime.getManifest().version);
+/**
+ * Whether a saved waiting version is newer than the one running. Once it's
+ * installed, the saved version is this one, so it no longer counts.
+ *
+ * @param pending The saved version, if any.
+ * @returns True if an update is waiting.
+ */
+export function isPending(pending: unknown): boolean {
+  return (
+    typeof pending === "string" &&
+    pending !== chrome.runtime.getManifest().version
+  );
 }
 
 /**

@@ -114,7 +114,7 @@ export type PanelRequest =
   | PdfRequest
   /** autoUnlock: the panel just opened, so a remembered device may unlock. */
   | { type: "vault-status"; autoUnlock?: boolean }
-  | { type: "update-idle" }
+  | { type: "update-status" }
   | { type: "vault-create"; password: string; remember: boolean }
   | { type: "vault-lock" }
   | { type: "device-forget" }
@@ -179,7 +179,6 @@ export type TabRequest =
   | { type: "pdf-check"; draft: PdfDraft }
   | { type: "pdf-insert-approved"; draft: PdfDraft; text: string }
   | { type: "chat-text" }
-  | { type: "draft-idle" }
   | { type: "latest-answer" }
   | { type: "show-originals"; values: RestoredValue[] }
   | { type: "hide-originals" }
@@ -190,7 +189,7 @@ export type TabRequest =
 /** Tells an open side panel the vault or its review changed. */
 export interface PanelNotice {
   target: "panel";
-  type: "vault-changed";
+  type: "vault-changed" | "update-ready";
 }
 
 /**

@@ -1242,16 +1242,6 @@ window.addEventListener("popstate", () => {
   },
 );
 async function answer(request: TabRequest): Promise<object> {
-  if (request.type === "draft-idle") {
-    return {
-      idle:
-        !applying &&
-        !sending &&
-        scanState.kind !== "checking" &&
-        actionState.kind !== "working" &&
-        (!enabled || !composer || !readText(composer).trim()),
-    };
-  }
   if (request.type === "pdf-draft") {
     if (!composer) return { error: "no_chat_box" };
     return {

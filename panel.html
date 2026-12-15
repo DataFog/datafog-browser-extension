@@ -39,44 +39,6 @@
         display: none !important;
       }
 
-      #whats-new {
-        padding: 12px 0;
-        border-bottom: 1px solid var(--line);
-      }
-      #whats-new h2 {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin: 0;
-        font-size: 14px;
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-      }
-      #whats-new p {
-        color: var(--muted);
-        margin: 4px 0 8px;
-      }
-      #whats-new summary {
-        cursor: pointer;
-        color: var(--accent-text);
-        width: fit-content;
-      }
-      #whats-new video {
-        display: block;
-        width: 100%;
-        max-width: 420px;
-        margin: 8px auto 0;
-        border-radius: var(--radius-control);
-      }
-      .updates {
-        margin-top: auto;
-      }
-      #update {
-        margin-top: 16px;
-        padding-top: 12px;
-        border-top: 1px solid var(--line);
-      }
       .tabs {
         flex: none;
         display: flex;
@@ -527,25 +489,6 @@
         aria-label="Settings"
       ></button>
     </nav>
-    <aside id="whats-new" aria-labelledby="release-title" hidden>
-      <h2>
-        <span id="release-title"
-          >What’s new in <span id="release-version"></span
-        ></span>
-        <button
-          id="dismiss-release"
-          class="icon"
-          data-icon="remove"
-          aria-label="Dismiss what’s new"
-          title="Dismiss"
-        ></button>
-      </h2>
-      <p id="release-summary"></p>
-      <details hidden>
-        <summary></summary>
-        <video width="420" controls muted playsinline preload="none"></video>
-      </details>
-    </aside>
     <section id="pdf-tools" data-section="mask" aria-label="Mask">
       <div id="pdf-empty" class="start">
         <div>
@@ -709,19 +652,11 @@
       </div>
     </section>
     <p id="save-status" class="status" role="status"></p>
-    <div class="updates">
-      <div id="update" class="update-row" hidden>
-        <div>
-          <div role="status">
-            Version <span id="update-version"></span> ready
-          </div>
-          <span class="update-hint">Restarts DataFog</span>
-        </div>
-        <button id="update-now" type="button" data-icon="retry">
-          Update now
-        </button>
-      </div>
-      <p id="update-status" role="status"></p>
+    <div id="update" class="row card" hidden>
+      <p>An update is ready.</p>
+      <button id="update-now" type="button" data-icon="retry">
+        Update now
+      </button>
     </div>
     <script src="panel.js"></script>
   </body>

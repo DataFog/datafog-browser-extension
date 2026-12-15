@@ -6,7 +6,6 @@
  * for the flow.
  */
 
-import { guardUpdates } from "./safe-update";
 import { icon, isIconName } from "./icons";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
@@ -71,7 +70,6 @@ let selectedEntities = new Set<string>();
 const offeredEntities = TYPE_GROUPS.flatMap(({ types }) => types);
 let index = 0;
 let shown: WelcomeStep | null = null;
-guardUpdates(() => !entitiesBusy && (!entitiesLoaded || shown === "done"));
 let pinTimer = 0;
 let vaultReady = false;
 let tabs: chrome.tabs.Tab[] = [];
