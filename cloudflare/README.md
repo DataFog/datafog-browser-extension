@@ -95,8 +95,15 @@ ORDER BY days.day, e.event;
 
 The separate `datafog-extension-metrics` Worker serves HTML at a private HTTPS link
 ending in `/<DASHBOARD_PATH>/` (including the trailing slash). Sign in as `team` with the shared password. Choose 7, 30 (default)
-or 90 UTC days, or expand **Daily totals for all events**. Missing days
-show zero. An unavailable database returns 503.
+or 90 UTC days. Select Active profile days, Masking actions or PDFs processed
+to switch the daily chart with the mouse or arrow keys. Expand **Daily totals
+for all events** to read exact values. Missing days show zero. An unavailable
+database returns 503.
+
+Wrangler bundles the shared extension theme, Geist fonts and their license
+through `dashboard/index.ts`. The same credentials protect the page and its
+fonts. Changes to `theme.css` or either font take effect on the dashboard at
+the next dashboard Worker deployment.
 
 Deploy from `cloudflare/dashboard/` after migrating the collector database.
 Verify both Workers point to the same D1 ID. At first deployment, the page

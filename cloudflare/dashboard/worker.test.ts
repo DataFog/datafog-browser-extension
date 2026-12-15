@@ -151,7 +151,11 @@ test("empty dashboard shows all counters with privacy and framing protections", 
   const html = await response.text();
   expect(html).toContain("No counts received");
   expect(html).toContain('?days=30" aria-current="page"');
-  expect(html.match(/preserveAspectRatio=/g)).toHaveLength(USAGE_EVENTS.length);
+  expect(html).toContain("five to seven hours after opt-in");
+  expect(html).not.toContain("preserveAspectRatio=");
+  expect(html.match(/type="radio"/g)).toHaveLength(3);
+  expect(html).toContain('id="metric-0" aria-controls="chart-0" checked');
+  expect(html).toContain('font-family: "Geist"');
   expect(html).not.toMatch(/<script|https?:|SELECT /i);
   expect(html).not.toContain(password);
   const csp = response.headers.get("content-security-policy");
@@ -217,8 +221,12 @@ test.each([7, 30, 90])(
     expect(html.match(/preserveAspectRatio=/g)).toHaveLength(
       USAGE_EVENTS.length + 1,
     );
+    expect(html.match(/<polyline /g)).toHaveLength(3);
+    expect(html.match(/<title>[^<]+ · [0-9,]+<\/title>/g)).toHaveLength(
+      3 * days,
+    );
     expect(html.match(/class="(?:base|bar)"/g)).toHaveLength(
-      (USAGE_EVENTS.length + 1) * days,
+      (USAGE_EVENTS.length + 1 - 3) * days,
     );
     expect(html).toContain("<td>200</td><td>200</td>");
     expect(html).toContain("Uncategorized errors");
@@ -242,4 +250,17 @@ test("fully categorized errors show the original total once without a residual",
   const html = await (await dashboard.fetch(get(), env)).text();
   expect(html).toContain("<td>5</td><td>5</td>");
   expect(html).not.toContain("Uncategorized errors");
+});
+
+test("one empty overview metric keeps the other daily charts available", async () => {
+  const { env, db } = fixture();
+  db.exec(`INSERT INTO daily_counts VALUES
+    (date('now'), 'masking_completed', 5),
+    (date('now'), 'pdf_processed', 3)`);
+  const html = await (await dashboard.fetch(get(), env)).text();
+  expect(html).not.toContain("No counts received");
+  expect(html).toContain("No reports for this metric in the selected period");
+  expect(html.match(/<polyline /g)).toHaveLength(2);
+  expect(html).toContain("Masking actions<strong>5</strong>");
+  expect(html).toContain("PDFs processed<strong>3</strong>");
 });
