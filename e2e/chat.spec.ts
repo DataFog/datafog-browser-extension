@@ -888,3 +888,68 @@ test("says up front when the model that finds names and addresses is down", asyn
   await chat.waitForTimeout(180);
   await chat.screenshot({ path: testInfo.outputPath("model-down.png") });
 });
+
+test("typed draft flags group matches, respect Keep and persist only on request", async ({
+  chat,
+  badge,
+  extension,
+}, testInfo) => {
+  const editor = chat.locator("#prompt-textarea");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toBe("Ready");
+  await editor.fill("orchid and ORCHID, orchids");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await openBadge(badge);
+  await badge.click(".maskadd input");
+  await chat.keyboard.type("orchid");
+  expect((await badge.state(".maskadd span")).text).toBe("2 matches");
+  await chat.keyboard.press("Enter");
+  await found(badge, 2);
+  expect((await badge.state("h2")).text).toBe("0 found, 2 added by you");
+  expect((await badge.state(".preview li")).matches).toBe(1);
+  expect((await badge.state(".repeat")).text).toBe("×2");
+  await badge.click('.preview [data-mode="keep"]');
+  await expect
+    .poll(async () => (await badge.state(".pseudonymize")).text)
+    .toBe("Nothing to mask");
+  await badge.click('.preview [data-mode="redact"]');
+  await expect
+    .poll(async () => (await badge.state(".pseudonymize")).text)
+    .toBe("Mask 2");
+  await badge.click(".flagopt input");
+  await chat.screenshot({ path: testInfo.outputPath("draft-flag.png") });
+  await badge.click(".pseudonymize");
+  await expect(editor).toHaveText("[DENYLIST] and [DENYLIST], orchids");
+  const settings = await extension.options();
+  await expect(settings.locator("#denylist")).toContainText("orchid");
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+});
+
+test("selecting text offers a one-time reversible mask in the badge", async ({
+  chat,
+  badge,
+  extension,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  await editor.fill("ship orchid soon");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await editor.evaluate((el) =>
+    window
+      .getSelection()!
+      .setBaseAndExtent(el.firstChild!, 5, el.firstChild!, 11),
+  );
+  await badge.click(".mask-selection");
+  await found(badge, 1);
+  await expect
+    .poll(async () => (await badge.state(".preview")).text)
+    .toContain("Added by you");
+  await badge.click(".pseudonymize");
+  await expect(editor).toHaveText(/ship \[\[DENYLIST_[A-Z0-9]+\]\] soon/);
+  const settings = await extension.options();
+  await expect(settings.locator("#denylist-group .total")).toHaveText("0");
+});

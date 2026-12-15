@@ -11,6 +11,7 @@
 import { icon, iconLabel, SR_ONLY } from "./icons";
 import {
   actionControl,
+  addField,
   heading as findingHeading,
   explanation,
   type MaskAction,
@@ -174,9 +175,17 @@ const STYLE = `
   .preview .detail{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
   .preview .type{display:flex;align-items:center;gap:6px;color:var(--df-muted);font:10px/1.4 var(--df-mono);text-transform:uppercase;letter-spacing:.08em}
   .preview .repeat{padding:0 8px;border:1px solid var(--df-line);border-radius:999px;line-height:18px}
+  .preview .flagopt{flex-basis:100%;display:flex;align-items:center;gap:8px;color:var(--df-muted);font-size:12px}
+  .flagopt input{margin:0;accent-color:var(--df-accent)}
   .value-pair{display:flex;align-items:center;gap:8px;min-width:0}
-  .seg button:focus-visible{outline:2px solid var(--df-focus);outline-offset:1px}
-  .seg button:disabled{opacity:.5;cursor:default}
+  .mask-selection{position:absolute;right:calc(var(--size) + 8px);bottom:0;pointer-events:auto;white-space:nowrap}
+  button.act.mask-selection{background:var(--df-surface)}
+  .maskadd{display:flex;align-items:center;gap:4px;padding:8px 0;border-block:1px solid var(--df-line)}
+  .maskadd input{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0 12px;border-radius:999px;border:1px solid var(--df-line);background:var(--df-surface);color:inherit;font:inherit}
+  .maskadd button{display:grid;place-items:center;border:none;background:transparent;color:var(--df-muted);width:32px;height:32px;cursor:pointer}
+  .maskadd span{color:var(--df-muted);font:11px var(--df-mono)}
+  .seg button:focus-visible,.maskadd button:focus-visible,.panel input:focus-visible{outline:2px solid var(--df-focus);outline-offset:1px}
+  .seg button:disabled,.maskadd button:disabled{opacity:.5;cursor:default}
   .seg{flex:none;display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:var(--df-hover)}
   .seg button{cursor:pointer;font-family:inherit;border-radius:999px;min-height:24px;padding:0 10px;border:1px solid transparent;background:none;color:var(--df-muted);font-size:11px;white-space:nowrap}
   .seg button:hover{background:none;color:var(--df-text)}
@@ -307,6 +316,7 @@ interface PreviewItem {
   entityType?: string;
   kept?: boolean;
   action?: MaskAction;
+  added?: string;
 }
 function modeOf(item: PreviewItem) {
   return item.kept ? "keep" : (item.action ?? "replace");
@@ -339,7 +349,12 @@ export class Badge {
   private readonly dot: HTMLButtonElement;
   private readonly panel: HTMLDivElement;
   private readonly title: HTMLHeadingElement;
+  private readonly field: ReturnType<typeof addField>;
+  private readonly shortcut: HTMLButtonElement;
+  private selection = "";
+  private added = 0;
   private chosen = 0;
+  private flagged = new Set<string>();
   private restoreFocus?: string;
   private readonly files: HTMLParagraphElement;
   private readonly paused: HTMLParagraphElement;
@@ -382,6 +397,8 @@ export class Badge {
       retry?: () => void;
       mode?: (original: string, mode: MaskAction) => void;
       modeAll?: (mode: MaskAction) => void;
+      count?: (phrase: string) => number;
+      add?: (phrase: string) => void;
     },
     site: Site = siteFor(location.hostname),
   ) {
@@ -471,6 +488,24 @@ export class Badge {
     root
       .querySelector(".retry")!
       .addEventListener("click", () => actions.retry?.());
+    this.field = addField(actions.count ?? (() => 0), (phrase) =>
+      actions.add?.(phrase),
+    );
+    this.previewList.after(this.field.form);
+    this.shortcut = document.createElement("button");
+    this.shortcut.type = "button";
+    this.shortcut.className = "act mask-selection";
+    this.shortcut.innerHTML = icon("add", 14) + "Mask selection";
+    this.shortcut.hidden = true;
+    this.shortcut.addEventListener("mousedown", (e) => e.preventDefault());
+    this.shortcut.addEventListener("click", () => {
+      if (!this.selection) return;
+      this.openPopup();
+      actions.add?.(this.selection);
+      this.showSelection("");
+      this.place();
+    });
+    this.wrap.append(this.shortcut);
     root.addEventListener("keydown", (event) => {
       if (
         event instanceof KeyboardEvent &&
@@ -607,7 +642,7 @@ export class Badge {
       this.dot.title = state.notices?.length
         ? `${total} found · ${state.notices.map((notice) => notice.title).join(" · ")}`
         : `${total} found · click to review`;
-      this.title.textContent = findingHeading(total, 0);
+      this.title.textContent = findingHeading(total, this.added);
     } else if (state.kind === "failed") {
       // Say so rather than look like a check still running
       const updated = state.code === "extension_reloaded";
@@ -825,37 +860,57 @@ export class Badge {
     this.showActions();
   }
 
+  showSelection(value: string) {
+    this.selection = value;
+    this.shortcut.hidden = !value;
+  }
+
   resetDraft() {
     this.restoreFocus = undefined;
+    this.flagged.clear();
+    this.field.input.value = "";
+    this.showSelection("");
+  }
+
+  flags() {
+    return Array.from(this.flagged);
   }
 
   /** Group repeated values for display only. Core still reviews every occurrence. */
   preview(findings: readonly PreviewItem[]): void {
     const groups = new Map<string, PreviewItem[]>();
     for (const finding of findings) {
-      const key = finding.original;
+      const key = finding.added ?? finding.original;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(finding);
     }
     this.chosen = findings.filter((item) => modeOf(item) !== "keep").length;
-    const ordered = Array.from(groups.values()).toSorted(([a], [b]) =>
-      groups.size > 6
-        ? (a.entityType ?? "").localeCompare(b.entityType ?? "")
-        : 0,
+    this.added = findings.filter((item) => item.added).length;
+    const ordered = Array.from(groups.values()).toSorted(
+      ([a], [b]) =>
+        Number(!!a.added) - Number(!!b.added) ||
+        (groups.size > 6
+          ? (a.entityType ?? "").localeCompare(b.entityType ?? "")
+          : 0),
     );
     this.previewList.hidden = !findings.length;
     this.previewList.replaceChildren();
     let previousType: string | undefined;
     for (const [index, items] of ordered.entries()) {
-      const { original, entityType, marker } = items[0];
+      const { original, entityType, added, marker } = items[0];
       const mode = modeOf(items[0]);
       const row = document.createElement("li");
       const details = document.createElement("div");
       details.className = "detail";
       const type = document.createElement("span");
       type.className = "type";
-      const label = entityType ? (LABELS[entityType] ?? entityType) : "";
-      if (groups.size <= 6 || label !== previousType) type.textContent = label;
+      const label = added
+        ? "Added by you"
+        : entityType
+          ? (LABELS[entityType] ?? entityType)
+          : "";
+      if (groups.size <= 6 || label !== previousType || added)
+        type.textContent = label;
       previousType = label;
       if (items.length > 1) {
         const repeat = document.createElement("span");
@@ -891,6 +946,19 @@ export class Badge {
           this.mode?.(original, choice);
         }),
       );
+      if (added) {
+        const flag = document.createElement("label");
+        flag.className = "flagopt";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = this.flagged.has(added);
+        box.addEventListener("change", () => {
+          if (box.checked) this.flagged.add(added);
+          else this.flagged.delete(added);
+        });
+        flag.append(box, "Always flag this phrase");
+        row.append(flag);
+      }
       this.previewList.append(row);
     }
     const bulk = this.panel.querySelector<HTMLElement>(".bulk")!;
@@ -1000,6 +1068,10 @@ export class Badge {
         : "Nothing to mask";
     primary.disabled = this.busy || rechecking || (!chosen && !intercepted);
     const locked = this.busy || this.kind === "checking";
+    this.field.form.hidden = !found && this.kind !== "clean";
+    this.field.input.disabled = locked;
+    this.field.update();
+    this.shortcut.disabled = locked;
     for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
       ".seg button",
     )) {
@@ -1007,6 +1079,10 @@ export class Badge {
       if (reversible) explainVaultDown(control, this.maskOnlyMode);
       control.disabled = locked || (reversible && this.maskOnlyMode);
     }
+    for (const box of this.panel.querySelectorAll<HTMLInputElement>(
+      ".flagopt input",
+    ))
+      box.disabled = locked || this.maskOnlyMode;
     this.buttons.undo.hidden = !this.history.undo;
     this.buttons.redo.hidden = !this.history.redo;
     this.buttons.undo.disabled = this.busy || !this.history.undo;

@@ -349,6 +349,23 @@ async function settingsWithoutVault(
   };
 }
 
+/** One-time flags are part of the reserved preview, never the stored policy. */
+function reviewSettings(base: Settings, message: OffscreenRequest) {
+  const request = message.request;
+  const settings = forSite(normalizeSettings(base), message.host);
+  if ("phrases" in request && request.phrases?.length) {
+    if (
+      !Array.isArray(request.phrases) ||
+      request.phrases.some((p) => typeof p !== "string" || !p.trim())
+    )
+      throw new Error("Invalid phrase");
+    settings.denylist = [
+      ...new Set([...settings.denylist, ...request.phrases]),
+    ];
+  }
+  return settings;
+}
+
 /**
  * Answer a request that doesn't need the vault, masking values for good since
  * originals can't be saved.
@@ -359,7 +376,7 @@ async function settingsWithoutVault(
 async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
   const { request } = message;
   const stored = await settingsWithoutVault(message.legacySettings);
-  const settings = forSite(normalizeSettings(stored.settings), message.host);
+  const settings = reviewSettings(stored.settings, message);
   await selectModel(settings);
   const version = await policyVersion(stored);
   switch (request.type) {
@@ -517,7 +534,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
     await devices.writeRouting(routing);
     accessState = { phase: "ready", routing };
   }
-  const settings = forSite(normalizeSettings(stored.settings), message.host);
+  const settings = reviewSettings(stored.settings, message);
   await selectModel(settings);
   let result: unknown;
   switch (request.type) {

@@ -203,7 +203,7 @@ test("shows the header's controls for all values only with two or more", () => {
   expect(head.textContent).toContain("Mask doesn't.");
 });
 
-test("groups more than six distinct values by type", () => {
+test("groups more than six distinct values by type and puts additions last", () => {
   const { badge, wrap } = mount();
   const rows = Array.from({ length: 6 }, (_, i) => ({
     entityType: i % 2 ? "EMAIL" : "PHONE",
@@ -217,8 +217,14 @@ test("groups more than six distinct values by type", () => {
       (el) => el.textContent,
     ).filter(Boolean);
   expect(labels()).toHaveLength(6);
-  badge.preview([...rows, { ...rows[0], original: "extra" }]);
-  expect(labels()).toEqual(["Email address", "Phone number"]);
+  badge.preview([
+    { original: "Acme", marker: "[CUSTOM]", added: "Acme" },
+    ...rows,
+  ]);
+  expect(labels()).toEqual(["Email address", "Phone number", "Added by you"]);
+  expect(
+    wrap.querySelector(".preview li:last-child .original")!.textContent,
+  ).toBe("Acme");
 });
 
 test.each([

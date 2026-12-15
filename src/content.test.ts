@@ -1527,6 +1527,27 @@ function selectionReply(request: Request): unknown {
     })),
   };
 }
+test("a phrase that overlaps existing findings restores the prior preview", async () => {
+  const scans: string[][] = [];
+  const box = await start(async (request) => {
+    if (request.type === "scan") scans.push(request.phrases ?? []);
+    return selectionReply(request);
+  });
+  await type(box, "jane@example.com john@example.com");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const input = root.querySelector<HTMLInputElement>(".maskadd input")!;
+  input.value = "example.com";
+  input.dispatchEvent(new Event("input"));
+  expect(root.querySelector(".maskadd span")!.textContent).toBe("2 matches");
+  root
+    .querySelector(".maskadd")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(scans.slice(-3)).toEqual([[], ["example.com"], []]);
+  expect(choices()).toHaveLength(2);
+  expect(box.value).toBe("jane@example.com john@example.com");
+});
+
 test("selection shows exact refreshed tokens, preserves choices on recheck and resets on edit", async () => {
   const box = await start(async (request) => selectionReply(request));
   await type(box, "jane@example.com john@example.com");

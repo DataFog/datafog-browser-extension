@@ -24,6 +24,7 @@ export type Request =
       tabId?: number;
       keep?: KeepPlace[];
       redact?: KeepPlace[];
+      phrases?: string[];
     }
   | {
       type: "select";
@@ -33,10 +34,11 @@ export type Request =
       previewId: string;
       keep: KeepPlace[];
       redact?: KeepPlace[];
+      phrases?: string[];
     }
   | { type: "redact"; text: string; keep?: KeepPlace[] }
   | { type: "pseudonymize"; text: string; previewId?: string }
-  | { type: "apply"; text: string; previewId: string }
+  | { type: "apply"; phrases?: string[]; text: string; previewId: string }
   | { type: "protection"; protected: boolean }
   | { type: "open-panel" }
   | { type: "block-sends" }
@@ -143,7 +145,13 @@ export type VaultRequest =
     >
   | { type: "restore"; text: string }
   | { type: "pseudonymize"; text: string; tabId: number; previewId?: string }
-  | { type: "apply"; text: string; tabId: number; previewId: string }
+  | {
+      type: "apply";
+      phrases?: string[];
+      text: string;
+      tabId: number;
+      previewId: string;
+    }
   | { type: "always-allow"; entityType: string; value: string }
   | { type: "settings-get" }
   | { type: "settings-save"; settings: Settings }

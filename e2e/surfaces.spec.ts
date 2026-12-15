@@ -899,9 +899,7 @@ test("circle hover explains status, click opens actions, Escape and outside clic
   expect((await badge.state(".panel")).visible).toBe(false);
   await badge.click(".dot");
   expect((await badge.state(".panel")).visible).toBe(true);
-  await chat
-    .locator("#prompt-textarea")
-    .click({ position: { x: 8, y: 8 }, timeout: 3000 });
+  await chat.locator("#prompt-textarea").click();
   expect((await badge.state(".panel")).visible).toBe(false);
 });
 

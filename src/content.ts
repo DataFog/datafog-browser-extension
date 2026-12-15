@@ -26,8 +26,8 @@ import {
   watchAnswers,
 } from "./originals";
 import { clickSend, watchPage } from "./page";
-import { type MaskAction } from "./mask-controls";
-import { loadSettings } from "./settings";
+import { phraseMatches, type MaskAction } from "./mask-controls";
+import { loadSettings, saveSettings } from "./settings";
 import { claimPage, isRetired, onRetire } from "./single";
 import { siteFor } from "./site";
 import { PENDING_UPDATE } from "./update";
@@ -93,6 +93,7 @@ let findings: ReviewItem[] = [];
 let kept: KeepPlace[] = [];
 let redacted: KeepPlace[] = [];
 let choicesText = "";
+let phrases: string[] = [];
 let previewId: string | undefined;
 // Whether the last check was made without the vault, so only Mask works
 let maskOnly = false;
@@ -147,6 +148,9 @@ const badge = new Badge({
   send: sendAnyway,
   mode: (original, mode) => void chooseFinding(original, mode),
   modeAll: (mode) => void chooseFinding(null, mode),
+  count: (phrase) =>
+    composer ? phraseMatches(readText(composer), phrase).length : 0,
+  add: (phrase) => void addPhrase(phrase),
   retry: () => void refreshPolicy(),
 });
 
@@ -267,6 +271,7 @@ async function scanNow(force = false): Promise<void> {
     kept = [];
     redacted = [];
     choicesText = text;
+    phrases = [];
     badge.resetDraft();
   }
   // Anything typed since means the redaction no longer lines up with the text
@@ -289,6 +294,7 @@ async function scanNow(force = false): Promise<void> {
     type: "scan",
     seq: mine,
     text,
+    ...draftFlags(),
     ...(kept.length ? { keep: kept } : {}),
     ...(redacted.length
       ? {
@@ -322,7 +328,7 @@ async function scanNow(force = false): Promise<void> {
   previewId = response.previewId;
   maskOnly = response.maskOnly === true;
   badge.setMaskOnly(maskOnly);
-  badge.preview(findings);
+  badge.preview(findings.map((f) => ({ ...f, added: addedPhrase(f) })));
   // Values that couldn't be checked stay as typed, so they count as found:
   // a held send waits for the user to deal with them
   const setAside = response.unresolved ?? [];
@@ -528,6 +534,7 @@ function schedule(delay: number): void {
       : undefined;
   operationId++;
   redaction = null;
+  phrases = [];
   badge.resetDraft();
   findings = [];
   previewId = undefined;
@@ -741,10 +748,79 @@ function updateAction(state: ActionState): void {
   );
 }
 
+function draftFlags() {
+  return phrases.length ? { phrases: [...phrases] } : {};
+}
+function addedPhrase(item: ReviewItem) {
+  return phrases.find(
+    (phrase) => phrase.toLowerCase() === item.original.toLowerCase(),
+  );
+}
+
+async function addPhrase(phrase: string) {
+  if (
+    !composer ||
+    scanState.kind !== "checked" ||
+    actionState.kind === "working" ||
+    readText(composer) !== scanState.text ||
+    !phraseMatches(scanState.text, phrase).length
+  )
+    return;
+  if (phrases.some((p) => p.toLowerCase() === phrase.toLowerCase())) return;
+  phrases.push(phrase);
+  pasteIntent = null;
+  const mine = revision;
+  await scanNow(true);
+  if (mine !== revision || scanState.kind !== "checked") return;
+  if (!findings.some((f) => addedPhrase(f) === phrase)) {
+    phrases.pop();
+    // Restore the reservation for the visible choices after an overlapping flag.
+    await scanNow(true);
+    if (mine !== revision || scanState.kind !== "checked") return;
+    updateAction({
+      kind: "failed",
+      message: "Couldn't add that phrase. Check for overlapping values.",
+    });
+  }
+}
+
+function updateSelection() {
+  if (!composer || !enabled || isRetired()) return;
+  const selection = window.getSelection();
+  let phrase = "";
+  if (composer instanceof HTMLTextAreaElement) {
+    if (document.activeElement === composer)
+      phrase = composer.value.slice(
+        composer.selectionStart,
+        composer.selectionEnd,
+      );
+  } else if (
+    selection?.rangeCount &&
+    !selection.isCollapsed &&
+    composer.contains(selection.getRangeAt(0).commonAncestorContainer)
+  )
+    phrase = selection.toString();
+  phrase = phrase.trim();
+  badge.showSelection(
+    phrase && phraseMatches(readText(composer), phrase).length ? phrase : "",
+  );
+}
+document.addEventListener("selectionchange", updateSelection);
+document.addEventListener("select", updateSelection);
+
 async function chooseFinding(original: string | null, mode: MaskAction) {
   const places: KeepPlace[] = [];
+  const phrase =
+    original === null
+      ? undefined
+      : phrases.find((p) => p.toLowerCase() === original.toLowerCase());
   for (const item of findings) {
-    if (original !== null && item.original !== original) continue;
+    if (
+      original !== null &&
+      item.original !== original &&
+      (!phrase || addedPhrase(item) !== phrase)
+    )
+      continue;
     if (item.start !== undefined && item.end !== undefined)
       places.push({ start: item.start, end: item.end });
   }
@@ -791,6 +867,7 @@ async function select(
     text,
     seq: scan,
     previewId: reservation,
+    ...draftFlags(),
     keep: next,
     redact: nextRedacted.filter(
       (place) =>
@@ -829,7 +906,7 @@ async function select(
   previewId = response.previewId;
   maskOnly = response.maskOnly === true;
   badge.setMaskOnly(maskOnly);
-  badge.preview(findings);
+  badge.preview(findings.map((f) => ({ ...f, added: addedPhrase(f) })));
   updateAction({ kind: "idle" });
 }
 
@@ -862,7 +939,7 @@ async function transform(
     }
   >(
     mixed
-      ? { type: "apply", text, previewId: previewId ?? "" }
+      ? { type: "apply", text, previewId: previewId ?? "", ...draftFlags() }
       : { type: "pseudonymize", text, ...(previewId ? { previewId } : {}) },
   );
   if (
@@ -929,6 +1006,7 @@ async function transform(
     });
     return;
   }
+  const flags = badge.flags();
   const applied = await replaceFound(element, text, response);
   if (
     composer !== element ||
@@ -955,6 +1033,23 @@ async function transform(
       badge.close();
       sendAnyway();
     }
+    await saveFlags(flags);
+  }
+}
+
+async function saveFlags(flags: string[]) {
+  if (!flags.length) return;
+  try {
+    const settings = await loadSettings();
+    await saveSettings({
+      ...settings,
+      denylist: [...new Set([...settings.denylist, ...flags])],
+    });
+  } catch {
+    updateAction({
+      kind: "failed",
+      message: "Couldn't save Always flag. Add the phrase in settings.",
+    });
   }
 }
 
@@ -971,8 +1066,10 @@ async function applyComposer(): Promise<void> {
       findings.every((item) => item.kept || item.action === "keep"))
   ) {
     if (sendState.kind === "warned" && sendState.text === readText(composer)) {
+      const flags = badge.flags();
       badge.close();
       sendAnyway();
+      await saveFlags(flags);
     }
     return;
   }
@@ -1250,6 +1347,7 @@ function redoRedaction(): void {
  */
 function bind(element: HTMLElement): void {
   composer = element;
+  phrases = [];
   badge.resetDraft();
   revision++;
   lastScanned = "";
@@ -1329,6 +1427,8 @@ onRetire(() => {
   composers.disconnect();
   edits.disconnect();
   answerVisibility.dispose();
+  document.removeEventListener("selectionchange", updateSelection);
+  document.removeEventListener("select", updateSelection);
   badge.destroy();
 });
 
