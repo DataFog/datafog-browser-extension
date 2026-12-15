@@ -699,11 +699,13 @@ test("welcome asks separately for usage counts, saves on Continue and finishes o
   await welcome.locator("#pin-next").click();
   await welcome.locator("#walkthrough-next").click();
   const usage = welcome.getByRole("checkbox", {
-    name: "Share usage counts (optional)",
+    name: "Share anonymous usage statistics (optional)",
   });
   await expect(usage).toBeEnabled();
   await expect(usage).not.toBeChecked();
-  await expect(usage).toHaveAccessibleDescription(/Cloudflare.*Settings/);
+  await expect(usage).toHaveAccessibleDescription(
+    "We use these statistics only to improve datafog. Counts are grouped by day, never by user. Turn this off anytime in Settings.",
+  );
   await welcome.locator("#entities-all").click();
   await expect(usage).not.toBeChecked();
   await usage.focus();
