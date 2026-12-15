@@ -1,3 +1,4 @@
+import { SCOPED_RESTORATION } from "./scoped-restoration";
 /**
  * Content script on each chat site: watches the chat box as the user types.
  *
@@ -1183,6 +1184,7 @@ async function answer(request: TabRequest): Promise<object> {
     return { text: answerText(latestAnswer()) };
   }
   if (request.type === "show-originals") {
+    if (SCOPED_RESTORATION) return { shown: 0 };
     const latest = latestAnswer();
     return { shown: latest ? showOriginals(latest, request.values) : 0 };
   }

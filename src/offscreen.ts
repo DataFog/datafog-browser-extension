@@ -466,7 +466,7 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
 
 function originals(stored: Preferences): ReviewItem[] {
   return stored.markers.flatMap((marker) => {
-    const value = host.restore(marker).values[0];
+    const value = host.localOriginal(marker);
     return value
       ? [
           {

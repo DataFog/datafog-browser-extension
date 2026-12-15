@@ -1,3 +1,4 @@
+import { SCOPED_RESTORATION } from "./scoped-restoration";
 /**
  * Service worker: keeps the offscreen document open and passes the content
  * script's requests to it. Core runs there, since Chrome stops this worker
@@ -194,6 +195,7 @@ async function activeTab(windowId: number): Promise<number> {
  * @returns The restored answer, and how many values show in the page.
  */
 async function restoreLatest(windowId: number): Promise<RestoredInPage> {
+  if (SCOPED_RESTORATION) throw coded("unverified_conversation");
   const tabId = await activeTab(windowId);
   let answer: string | null;
   try {
@@ -513,6 +515,8 @@ async function handle(
       await recheckTabs(policyVersion);
     }
   }
+  if (request.type === "restore" && SCOPED_RESTORATION)
+    throw coded("unverified_conversation");
   if (request.type === "restore") return forwardVault(request, host);
   if (request.type === "open-panel") {
     const panel = tabId === undefined ? undefined : panels.get(tabId);

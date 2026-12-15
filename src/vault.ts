@@ -1,3 +1,4 @@
+import { SCOPED_RESTORATION } from "./scoped-restoration";
 import { covers, validateManual } from "./pdf-manual";
 import { customEdit } from "./pdf-custom";
 /**
@@ -1227,6 +1228,16 @@ export class VaultHost<V extends Vault = Vault> {
     }
   }
 
+  /** Existing extension-only Originals list. No chat request may use this lookup. */
+  localOriginal(marker: string): RestoredValue | undefined {
+    return this.readOriginals(marker).values[0];
+  }
+
+  restore(text: string): RestoredWithValues {
+    if (SCOPED_RESTORATION) throw failure("unverified_conversation");
+    return this.readOriginals(text);
+  }
+
   /**
    * Put the original values back in place of the vault's markers. Markers the
    * vault can't restore, such as ones it never issued, are left as they are.
@@ -1235,7 +1246,7 @@ export class VaultHost<V extends Vault = Vault> {
    * @returns The restored text, how many markers were and weren't, and each
    *   restored marker's value.
    */
-  restore(text: string): RestoredWithValues {
+  private readOriginals(text: string): RestoredWithValues {
     const owner = this.owner;
     if (!owner || owner.closed) throw failure("vault_locked");
     this.touch();
