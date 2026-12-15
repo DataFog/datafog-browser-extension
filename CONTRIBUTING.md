@@ -9,6 +9,15 @@ Contributions are welcome. Each pull request describes:
 
 It also follows the [changelog policy](#changelog).
 
+## Atomic commits
+
+Keep each commit focused on one change that a reviewer can understand and
+revert independently. Include the tests and documentation that explain that
+change. Separate unrelated cleanup, formatting and housekeeping from behavior
+changes. Write a descriptive commit subject, review the staged diff and run
+the relevant checks for each commit. Run the full [test checklist](#tests)
+before opening the PR.
+
 ## Setup
 
 You need Node.js 24 (see `.nvmrc`) and Google Chrome.
