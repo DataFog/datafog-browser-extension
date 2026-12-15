@@ -46,7 +46,9 @@ To try the badge without a chat site, serve `harness/` (for example
 
 Keep prompt text and documents local and values out of logs and errors.
 The only usage requests allowed are the [opt-in counters](docs/usage-counts.md)
-in the service worker. Never attach properties or identifiers to them.
+in the service worker. Keep payloads within the [shared schema](src/usage-schema.ts).
+The only optional field is an approved public extension version for reliability
+counts. Never attach user, device, installation or build identifiers.
 
 ## Tests
 

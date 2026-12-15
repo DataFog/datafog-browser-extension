@@ -60,7 +60,7 @@ To uninstall, choose **Remove** on datafog in `chrome://extensions`. This also d
 
 ## Privacy
 
-datafog checks text locally. Your prompts, PDFs and saved originals stay out of usage reports. **Settings → Privacy** lets you opt in to sharing [feature and error counts](docs/usage-counts.md) with DataFog via Cloudflare. Sharing starts off. Turn it off anytime to clear pending counts. Detection is powered by [DataFog Core](https://github.com/DataFog/datafog-core). See the [privacy policy](https://datafog.ai/privacy-policy).
+datafog checks text locally. Your prompts, PDFs and saved originals stay out of usage reports. **Settings → Privacy** lets you opt in to sharing [feature and error counts](docs/usage-counts.md) with DataFog via Cloudflare. Reliability counts can include the public extension version. Sharing starts off. Turn it off anytime to clear pending counts. Detection is powered by [DataFog Core](https://github.com/DataFog/datafog-core). See the [privacy policy](https://datafog.ai/privacy-policy).
 
 ## Contributing and security
 

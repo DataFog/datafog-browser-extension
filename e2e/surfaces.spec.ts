@@ -704,7 +704,7 @@ test("welcome asks separately for usage counts, saves on Continue and finishes o
   await expect(usage).toBeEnabled();
   await expect(usage).not.toBeChecked();
   await expect(usage).toHaveAccessibleDescription(
-    "We use these statistics only to improve datafog. Counts are grouped by day, never by user. Turn this off anytime in Settings.",
+    "We use these statistics only to improve datafog. Counts are grouped by day and extension version, never by user. Turn this off anytime in Settings.",
   );
   await welcome.locator("#entities-all").click();
   await expect(usage).not.toBeChecked();
