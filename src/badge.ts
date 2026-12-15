@@ -492,6 +492,23 @@ export class Badge {
       actions.add?.(phrase),
     );
     this.previewList.after(this.field.form);
+    // Chat sites move stray keystrokes into their composer. Keep keys typed
+    // in the add field from reaching page handlers. Text still goes in.
+    for (const type of ["keydown", "keypress", "keyup", "paste"])
+      window.addEventListener(
+        type,
+        (event) => {
+          if (event.target !== this.host) return;
+          if (root.activeElement !== this.field.input) return;
+          if (
+            event instanceof KeyboardEvent &&
+            (event.key === "Escape" || event.key === "Tab")
+          )
+            return;
+          event.stopImmediatePropagation();
+        },
+        true,
+      );
     this.shortcut = document.createElement("button");
     this.shortcut.type = "button";
     this.shortcut.className = "act mask-selection";
