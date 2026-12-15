@@ -16,8 +16,49 @@
   font-size: 12px;
 }
 .pdf-all[hidden],
-.manual-bar[hidden] {
+.manual-bar[hidden],
+#pdf-add[hidden] {
   display: none;
+}
+#pdf-add,
+.maskadd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.maskadd {
+  flex: 1;
+  min-width: 0;
+}
+.maskadd input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--text);
+  font: 13px var(--sans);
+}
+.maskadd span {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.maskadd button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border-radius: 999px;
+}
+.maskadd input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 .seg {
   display: inline-flex;
@@ -47,20 +88,26 @@
   font-weight: 500;
 }
 .manual-bar {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  padding: 6px 0;
-}
-.manual-bar div {
-  white-space: pre-wrap;
-  max-height: 5em;
-  overflow: auto;
-  font-weight: 600;
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 20px);
+  width: max-content;
+  font: 12px/1.5 var(--sans);
+  border-radius: 24px;
+  padding: 4px 8px;
+  background: var(--surface);
+  box-shadow: 0 6px 22px #0002;
+  border: 1px solid var(--line);
 }
 .manual-bar button {
-  margin: 4px;
-  padding: 5px 9px;
-  cursor: pointer;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 12px;
 }
 .pdf-document-text .pdf-inline-value {
   user-select: text;

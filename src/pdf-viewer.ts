@@ -7,6 +7,7 @@ import { LABELS } from "./settings";
 import {
   renderAllControls,
   renderPdfView,
+  renderPdfAdd,
   findingModes,
   findingDisplay,
   type PdfViewerSnapshot,
@@ -82,6 +83,7 @@ function render(): void {
   const list = el("finding-list");
   list.replaceChildren();
   el("finding-table").hidden = page.findings.length === 0;
+  renderPdfAdd(el("pdf-add"), state, command);
   el("finding-count").textContent = heading(
     page.findings.length,
     page.findings.filter((f) => f.manual).length,

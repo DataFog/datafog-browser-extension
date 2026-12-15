@@ -14,7 +14,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Clarify that Preview, Copy preview and Insert into chat do not send a PDF or submit the draft.
 - Test a gated PDF selection protocol for reversible masks. Keep it unavailable when delivery cannot be verified.
 - Add an opt-in development check that keeps placeholders visible when DataFog cannot verify which conversation received them.
-- Select missed text in PDF review to mask one occurrence without saving its original. Remove or undo manual masks before copying or inserting.
+- Mask one occurrence by selecting text in Original or Preview, or type a phrase to mask matches on every PDF page.
 - Preserve Rampart token positions so repeated numbers and words cannot move findings onto unrelated text. Read aligned PDF columns with source-mapped detection views, retain transaction context, and join anchored street-address components. Add offline PDF masking, restoration, and evaluation coverage for issue #112; remaining model limitations are documented in the [PDF 112 report](https://github.com/DataFog/datafog-test-fixtures/blob/main/browser-extension/pdf-112/REPORT.md).
 
 ## [1.3.0] - 2026-12-09

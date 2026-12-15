@@ -1,5 +1,12 @@
+import { phraseMatches } from "./mask-controls";
 import { clearSelectionBar } from "./pdf-selection";
-import { covers, overlaps, validateRange, type Manual } from "./pdf-manual";
+import {
+  covers,
+  overlaps,
+  selectionDisabledReason,
+  validateRange,
+  type Manual,
+} from "./pdf-manual";
 /** File contents and review state live only in extension-owned documents. */
 import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
 import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
@@ -22,6 +29,7 @@ import {
   type PdfRange,
 } from "./pdf-review";
 import {
+  renderPdfAdd,
   renderAllControls,
   renderPdfView,
   type PdfViewAction,
@@ -149,6 +157,7 @@ function clear(): void {
   pageSelect.replaceChildren();
   clearSelectionBar(el("pdf-preview"));
   el("pdf-preview").replaceChildren();
+  el("pdf-add").replaceChildren();
   el("pdf-findings").replaceChildren();
   insert.disabled = true;
   copy.disabled = true;
@@ -308,6 +317,7 @@ function render(): void {
     command,
     maskOnly,
   );
+  renderPdfAdd(el("pdf-add"), state, command);
   updatePdfViewer(state);
   el("pdf-original").setAttribute("aria-pressed", String(mode === "original"));
   el("pdf-as-sent").setAttribute("aria-pressed", String(mode === "as-sent"));
@@ -467,6 +477,64 @@ async function refreshPreview(): Promise<void> {
     render();
   }
 }
+/** Validate the entire addition before publishing it, including matches on other pages. */
+function addMasks(
+  action: Extract<PdfViewerCommand, { type: "manual" | "phrase" }>,
+): Overlay[] {
+  if (action.type === "manual" && action.choice === "replace") {
+    const reason = selectionDisabledReason(reversibleManual, maskOnly);
+    if (reason) throw new Error(reason);
+  }
+  let next = [...masks];
+  for (const [pageIndex, entry] of pages.entries()) {
+    if (
+      action.type === "manual" &&
+      (pageIndex !== action.pageIndex || pageIndex !== Number(pageSelect.value))
+    )
+      continue;
+    const ranges =
+      action.type === "manual"
+        ? [action]
+        : phraseMatches(entry.page.text, action.phrase);
+    if (!ranges.length) continue;
+    const automatic = pageFindings(entry);
+    for (const { start, end } of ranges) {
+      const r = { start, end };
+      // A drag covering earlier masks replaces them in a single undo step.
+      if (action.type === "manual")
+        next = next.filter((m) => m.pageIndex !== pageIndex || !covers(r, m));
+      const existing = next.findIndex(
+        (m) => m.pageIndex === pageIndex && m.start === start && m.end === end,
+      );
+      if (existing !== -1) continue;
+      validateRange(
+        entry.page.text,
+        r,
+        automatic,
+        next.filter((m) => m.pageIndex === pageIndex),
+      );
+      if (entry.unchecked.some((part) => overlaps(part, r)))
+        throw new Error("Select checked text only.");
+      if (next.length >= 200)
+        throw new Error(
+          "A review can have up to 200 added values. Undo an addition first.",
+        );
+      next.push({
+        id: crypto.randomUUID(),
+        ...(action.type === "manual" && action.choice
+          ? { action: action.choice }
+          : {}),
+        pageIndex,
+        start,
+        end,
+        original: entry.page.text.slice(start, end),
+      });
+    }
+  }
+
+  return next;
+}
+
 function command(action: PdfViewerCommand): void {
   if (finalizing) return;
   if (action.type === "cancel") {
@@ -502,55 +570,29 @@ function command(action: PdfViewerCommand): void {
   if (working || previewPending) return;
   if (
     action.type === "manual" ||
+    action.type === "phrase" ||
     action.type === "remove-mask" ||
     action.type === "undo-mask"
   ) {
     if (sealed || phase !== "review") return;
-    const index = Number(pageSelect.value || 0);
-    const entry = pages[index];
     if (action.type === "undo-mask") {
       const previous = history.pop();
       if (!previous) return;
       masks = previous;
     } else {
       let next: Overlay[];
-      if (action.type === "manual") {
-        if (action.choice === "replace" && (!reversibleManual || maskOnly))
-          return;
-        if (mode !== "original" || !entry || index !== action.pageIndex) return;
-        const { start, end } = action;
-        if (onPage(index).some((m) => m.start === start && m.end === end))
-          return;
+      if (action.type === "remove-mask") {
+        const index = Number(pageSelect.value || 0);
+        next = masks.filter((m) => m.id !== action.id || m.pageIndex !== index);
+        if (next.length === masks.length) return;
+      } else {
         try {
-          validateRange(
-            entry.page.text,
-            action,
-            pageFindings(entry),
-            onPage(index),
-          );
-          if (entry.unchecked.some((r) => overlaps(r, action)))
-            throw new Error("Select checked text only.");
-          if (masks.length >= 200)
-            throw new Error("Remove a manual mask first.");
+          next = addMasks(action);
         } catch (error) {
           status(error instanceof Error ? error.message : "Invalid selection");
           render();
           return;
         }
-        next = [
-          ...masks,
-          {
-            id: crypto.randomUUID(),
-            ...(action.choice ? { action: action.choice } : {}),
-            pageIndex: index,
-            start,
-            end,
-            original: entry.page.text.slice(start, end),
-          },
-        ];
-      } else {
-        next = masks.filter((m) => m.id !== action.id || m.pageIndex !== index);
-        if (next.length === masks.length) return;
       }
       history = [...history.slice(-99), masks];
       masks = next;

@@ -81,6 +81,13 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
       );
     case "undo-mask":
       return true;
+    case "phrase":
+      return (
+        "phrase" in value &&
+        typeof value.phrase === "string" &&
+        !!value.phrase.trim() &&
+        value.phrase.length <= 4000
+      );
     case "remove-mask":
     case "select":
       return "id" in value && typeof value.id === "string";

@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { validateRange, validateManual } from "./pdf-manual";
+import { validateRange, validateManual, snapRange } from "./pdf-manual";
 import { pdfPieces } from "./pdf-review";
 
 test("exact Unicode, wrapped lines and complete automatic coverage", () => {
@@ -12,12 +12,12 @@ test("exact Unicode, wrapped lines and complete automatic coverage", () => {
   validateRange(text, range, partial, []);
   for (const start of [1, 7])
     expect(() => validateRange(text, { ...range, start }, [], [])).toThrow(
-      /characters/,
+      /character/,
     );
   expect(() =>
     validateRange(text, { ...range, start: 4 }, partial, []),
   ).toThrow(/whole/);
-  expect(() => validateRange(text, range, [], partial)).toThrow(/overlapping/);
+  expect(() => validateRange(text, range, [], partial)).toThrow(/overlaps/);
   expect(
     pdfPieces(16000, [{ start: 7990, end: 8010 }], []).filter(
       (p) => p.start <= 7990 && p.end >= 8010,
@@ -53,4 +53,15 @@ test("piece validation rejects forged records while adjacent edits stay separate
   ]) {
     expect(() => validateManual([{ ...chunk, manual }])).toThrow();
   }
+});
+
+test("dragging expands partial words, graphemes and touched findings", () => {
+  const text = "🙂 Jose\u0301 and jane@example.org";
+  expect(snapRange(text, { start: 1, end: 6 }, [])).toEqual({
+    start: 0,
+    end: 8,
+  });
+  expect(
+    snapRange(text, { start: 10, end: 17 }, [{ start: 13, end: text.length }]),
+  ).toEqual({ start: 9, end: text.length });
 });

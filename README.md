@@ -14,7 +14,7 @@ datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek fo
 - **Mask what matters.** Pick **Reversible mask**, **Mask**, or **Keep** for each value. Repeated values share one choice. Put it all back with Undo if needed.
 - **Read answers with your original values.** Turn on **Show originals** in an answer to see the details you masked. The chat site only ever sees placeholders.
 - **Check PDFs too.** Drop a PDF into the **Mask** tab. You’ll see the masked **Preview** first. Switch to **Original** to compare. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
-- **Add text to mask.** Type a phrase to find all matches in the draft, or select text to mask it.
+- **Add text to mask.** Type a phrase to find all matches in the draft or PDF, or select text to mask it. Manually added PDF text supports permanent masking only.
 - **Your rules.** Always allow a value you don't care about, always flag one you do, and choose which kinds of details and which sites to check.
 
 ## Mask or reversible mask?

@@ -1,11 +1,14 @@
-import { SCOPED_RESTORATION } from "./scoped-restoration";
 import type { PdfViewerSnapshot, PdfViewerCommand } from "./pdf-view";
-import { overlaps, validateRange } from "./pdf-manual";
+import {
+  covers,
+  overlaps,
+  validateRange,
+  snapRange,
+  selectionDisabledReason,
+} from "./pdf-manual";
 const listeners = new WeakMap<HTMLElement, AbortController>();
 export function clearSelectionBar(container: HTMLElement) {
   listeners.get(container)?.abort();
-  if (container.previousElementSibling?.matches(".manual-bar"))
-    container.previousElementSibling.remove();
 }
 export function selectionBar(
   container: HTMLElement,
@@ -13,38 +16,40 @@ export function selectionBar(
   send: (c: PdfViewerCommand) => void,
 ) {
   clearSelectionBar(container);
-  if (!state.reviewId || state.sealed) return;
+  if (!state.reviewId || state.sealed || state.working) return;
   const controller = new AbortController();
   listeners.set(container, controller);
   const options = { signal: controller.signal };
   const bar = document.createElement("div");
   bar.className = "manual-bar";
   bar.setAttribute("aria-live", "polite");
+  bar.hidden = true;
   container.before(bar);
+  controller.signal.addEventListener("abort", () => bar.remove());
+  bar.addEventListener("mousedown", (e) => e.preventDefault());
   const page = state.pages[state.pageIndex];
-  const button = (title: string, fn: () => void) => {
+  const button = (title: string, fn?: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = title;
-    b.disabled = state.working;
-    b.addEventListener("click", fn);
+    if (fn) b.addEventListener("click", fn);
     bar.append(b);
+    return b;
   };
-  const reset = () => {
-    bar.textContent =
-      state.mode === "original"
-        ? "Select text to mask anything DataFog missed. "
-        : "";
-    if (state.canUndo)
-      button("Undo manual change", () => send({ type: "undo-mask" }));
-  };
-  reset();
-  if (state.working || state.mode !== "original") return;
+  function reset() {
+    bar.hidden = true;
+    bar.replaceChildren();
+  }
   const positions = new WeakMap<Node, number>();
   let at = 0;
   function visit(node: Node) {
     positions.set(node, at);
     if (node instanceof Element && node.matches(".pdf-inline-controls")) return;
+    if (node instanceof HTMLElement && node.dataset.placeholder) {
+      // Count source characters even though Preview shows a different length.
+      at = Number(node.dataset.placeholder);
+      return;
+    }
     if (node instanceof Text) at += node.length;
     else for (const child of node.childNodes) visit(child);
   }
@@ -70,76 +75,88 @@ export function selectionBar(
   }
   function capture() {
     const selection = window.getSelection();
+    if (bar.contains(document.activeElement)) return;
+    reset();
     if (!selection?.rangeCount || selection.isCollapsed) return;
     const range = selection.getRangeAt(0);
-    if (!container.contains(range.commonAncestorContainer)) {
-      if (
-        container.contains(range.startContainer) ||
-        container.contains(range.endContainer)
-      )
-        bar.textContent = "Select a shorter section in one column.";
+    if (!container.contains(range.commonAncestorContainer)) return;
+    const rect = range.getBoundingClientRect();
+    const bounds = container.getBoundingClientRect();
+    if (
+      rect.bottom < bounds.top ||
+      rect.top > bounds.bottom ||
+      rect.top > innerHeight ||
+      rect.bottom < 0
+    )
       return;
-    }
-    const start = offset(range.startContainer, range.startOffset),
-      end = offset(range.endContainer, range.endOffset);
-    const r = { start, end };
+    const start = offset(range.startContainer, range.startOffset);
+    const end = offset(range.endContainer, range.endOffset);
     try {
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        range.toString() !== page.text.slice(start, end)
+      )
+        throw new Error("Select text outside placeholders and controls.");
+      const r = snapRange(page.text, { start, end }, page.findings);
+      if (
+        state.mode === "as-sent" &&
+        page.findings.some((f) => f.action !== "keep" && overlaps(f, r))
+      )
+        throw new Error("Select text outside placeholders.");
       validateRange(
         page.text,
         r,
         page.findings.filter((f) => !f.manual),
-        page.findings.filter((f) => f.manual),
+        page.findings.filter((f) => f.manual && !covers(r, f)),
       );
-      if (range.toString() !== page.text.slice(start, end))
-        throw new Error("Close the controls and select the text again.");
+      const reason = selectionDisabledReason(
+        state.reversibleManual,
+        state.maskOnly,
+      );
+      const reversible = button("Reversible mask", () => {
+        if (reason) return;
+        cancel();
+        send({
+          type: "manual",
+          pageIndex: state.pageIndex,
+          ...r,
+          choice: "replace",
+        });
+      });
+      if (reason) {
+        reversible.disabled = true;
+        reversible.title = reason;
+        reversible.setAttribute("aria-description", reason);
+      } else {
+        reversible.title = "Save this selection locally for restoration";
+      }
+      const mask = button("Mask", () => {
+        cancel();
+        send({ type: "manual", pageIndex: state.pageIndex, ...r });
+      });
+      (reason ? mask : reversible).className = "primary";
+      mask.title = "Mask " + page.text.slice(r.start, r.end);
     } catch (error) {
       bar.textContent =
         error instanceof Error ? error.message : "Invalid selection";
-      button("Cancel", cancel);
-      return;
     }
-    const covered = page.findings.filter((f) => overlaps(f, r));
-    bar.textContent = "";
-    const quote = document.createElement("div");
-    quote.textContent = page.text.slice(start, end);
-    bar.append(quote);
-    if (covered.length)
-      bar.append(
-        "Replaces " +
-          covered.map((f) => f.original + " (" + f.action + ")").join(", ") +
-          ". ",
-      );
-    if (SCOPED_RESTORATION && state.reversibleManual)
-      bar.append(
-        "Mask saves no original. Reversible mask saves the selection locally. ",
-      );
-    else if (covered.some((f) => f.action === "replace"))
-      bar.append(
-        "This selection will be masked without saving new originals. ",
-      );
-    button(SCOPED_RESTORATION ? "Mask" : "Mask selected text", () =>
-      send({ type: "manual", pageIndex: state.pageIndex, start, end }),
-    );
-    if (SCOPED_RESTORATION) {
-      if (state.reversibleManual && !state.maskOnly)
-        button("Reversible mask", () =>
-          send({
-            type: "manual",
-            choice: "replace",
-            pageIndex: state.pageIndex,
-            start,
-            end,
-          }),
-        );
-      else
-        bar.append(
-          state.maskOnly
-            ? " Reversible mask requires an unlocked vault. "
-            : " Reversible mask is unavailable because delivery to this conversation cannot be verified. ",
-        );
-    }
-    button("Cancel", cancel);
+    const close = button("×", cancel);
+    close.setAttribute("aria-label", "Cancel");
+    close.title = "Cancel";
+    bar.hidden = false;
+    bar.style.left =
+      Math.max(4, Math.min(rect.left, innerWidth - bar.offsetWidth - 4)) + "px";
+    bar.style.top =
+      Math.max(
+        4,
+        rect.bottom + bar.offsetHeight + 12 < innerHeight
+          ? rect.bottom + 8
+          : rect.top - bar.offsetHeight - 8,
+      ) + "px";
   }
+  window.addEventListener("scroll", capture, { ...options, capture: true });
+  window.addEventListener("resize", capture, options);
   let dragging = false;
   container.addEventListener(
     "pointerdown",
@@ -176,7 +193,10 @@ export function selectionBar(
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Escape" && bar.querySelector("div")) cancel();
+      if (e.key === "Escape" && !bar.hidden) {
+        e.preventDefault();
+        cancel();
+      }
     },
     options,
   );

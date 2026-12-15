@@ -1,4 +1,10 @@
-import { type MaskAction, actionControl, explanation } from "./mask-controls";
+import {
+  type MaskAction,
+  actionControl,
+  addField,
+  explanation,
+  phraseMatches,
+} from "./mask-controls";
 
 import { selectionBar } from "./pdf-selection";
 /** Shared document view; only mounted inside extension-owned pages. */
@@ -46,6 +52,7 @@ export type PdfViewerCommand =
       start: number;
       end: number;
     }
+  | { type: "phrase"; phrase: string }
   | { type: "remove-mask"; id: string }
   | { type: "undo-mask" }
   | { type: "action"; id: string; action: PdfViewAction }
@@ -109,6 +116,36 @@ export function findingModes(
   );
 }
 
+export function renderPdfAdd(
+  container: HTMLElement,
+  state: PdfViewerSnapshot,
+  send: (command: PdfViewerCommand) => void,
+) {
+  const field = addField(
+    (phrase) =>
+      state.pages.reduce(
+        (count, page) => count + phraseMatches(page.text, phrase).length,
+        0,
+      ),
+    (phrase) => send({ type: "phrase", phrase }),
+  );
+  const previous = container.querySelector("input");
+  field.input.value = previous?.value ?? "";
+  field.input.disabled = state.working;
+  field.update();
+  const focused = previous?.matches(":focus");
+  container.hidden = !!state.sealed;
+  container.replaceChildren(field.form);
+  if (focused) field.input.focus();
+  if (state.canUndo) {
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.textContent = "Undo";
+    undo.disabled = state.working;
+    undo.addEventListener("click", () => send({ type: "undo-mask" }));
+    container.append(undo);
+  }
+}
 export function renderPdfView(
   container: HTMLElement,
   snapshot: PdfViewerSnapshot,

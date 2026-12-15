@@ -119,6 +119,9 @@ describe("PDF shared document rendering", () => {
     expect(
       isViewerCommand({ type: "action", id: "first", action: "send" }),
     ).toBe(false);
+    const selection = { type: "manual", pageIndex: 0, start: 1, end: 5 };
+    expect(isViewerCommand({ ...selection, choice: "replace" })).toBe(true);
+    expect(isViewerCommand({ ...selection, choice: "unknown" })).toBe(false);
     expect(isViewerCommand({ type: "page", pageIndex: 1.5 })).toBe(false);
     expect(
       isViewerCommand({ type: "action", id: "first", action: "redact" }),
@@ -179,12 +182,14 @@ it("keeps original offsets for reverse keyboard selections and releases the sele
     document.dispatchEvent(new Event("selectionchange"));
   };
   select();
-  const bar = container.previousElementSibling!;
-  expect(bar.querySelector("div")?.textContent).toBe(text.slice(3));
+  const bar = document.querySelector<HTMLElement>(".manual-bar")!;
+  expect(bar.querySelector("button.primary")?.getAttribute("title")).toBe(
+    "Mask " + text.slice(3),
+  );
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   expect(bar.querySelector("button")).toBeNull();
   select();
-  bar.querySelector("button")!.click();
+  bar.querySelector<HTMLButtonElement>("button.primary")!.click();
   expect(send).toHaveBeenCalledWith({
     type: "manual",
     pageIndex: 0,
