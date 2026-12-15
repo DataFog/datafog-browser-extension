@@ -41,3 +41,22 @@ Releases are made by the maintainers.
    ```sh
    gh workflow run ci.yml --ref v<version> -f target=macos-chrome
    ```
+
+## Rehearse an upgrade
+
+Before publishing a GitHub release, the workflow verifies the SHA-256 digest
+of the v1.3.0 baseline and loads both ZIPs in a disposable Chrome profile.
+It checks a synthetic encrypted original, an existing preference, onboarding
+completion and disabled sharing. It also checks that the old code can restore
+both the old and new originals after a simulated rollback. This exercises
+local persistence across restarts, without connecting to a Store account.
+
+To repeat the check after packaging, run the following from the project root.
+
+```sh
+gh release download v1.3.0 --pattern datafog-1.3.0.zip --dir release/baseline
+node scripts/check-upgrade.mjs release/baseline/datafog-1.3.0.zip "release/datafog-$(node -p 'require("./manifest.json").version').zip"
+```
+
+When updating the compatibility baseline, change the download tag, filenames
+and pinned digest together. Keep coverage of older readable storage formats.
