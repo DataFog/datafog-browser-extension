@@ -8,6 +8,7 @@ import type {
   RestoredValue,
   RestoredWithValues,
 } from "./messages";
+import { answerCopy, type AnswerCopy } from "./answer-copy";
 import { icon, iconLabel, SR_ONLY, type IconName } from "./icons";
 import type { Site } from "./site";
 import { followTheme, unfollowTheme } from "./theme";
@@ -260,6 +261,28 @@ interface AnswerControl {
 
 const textOf = (answer: HTMLElement) => answer.textContent ?? "";
 
+/**
+ * Write a restored answer with its formatting, or its plain text.
+ *
+ * @param copy The answer's Markdown and HTML, when it could be rebuilt.
+ * @param fallback The restored plain text.
+ */
+async function writeClipboard(
+  copy: AnswerCopy | null,
+  fallback: string,
+): Promise<void> {
+  if (!copy || typeof ClipboardItem === "undefined") {
+    await navigator.clipboard.writeText(copy?.text ?? fallback);
+    return;
+  }
+  await navigator.clipboard.write([
+    new ClipboardItem({
+      "text/plain": new Blob([copy.text], { type: "text/plain" }),
+      "text/html": new Blob([copy.html], { type: "text/html" }),
+    }),
+  ]);
+}
+
 /** How long an answer stays unchanged before its missing row is given up on. */
 const ROW_WAIT_MS = 2000;
 
@@ -439,7 +462,7 @@ export function watchAnswers(
         return;
       }
       // Validate immediately before the clipboard write, never after a stale read.
-      await navigator.clipboard.writeText(response.text);
+      await writeClipboard(answerCopy(answer, response.values), response.text);
       if (response.restored > 0) recordUsage("restoration_completed");
       if (valid(answer, control, version))
         notice(

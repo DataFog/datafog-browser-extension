@@ -912,6 +912,10 @@ test("typed draft flags group matches, respect Keep and persist only on request"
   await expect
     .poll(async () => (await badge.state(".dot")).title)
     .toBe("Ready");
+  await openBadge(badge);
+  expect((await badge.state("h2")).text).toBe("Ready");
+  await chat.screenshot({ path: testInfo.outputPath("ready.png") });
+  await badge.click(".close");
   await editor.fill("orchid and ORCHID, orchids");
   await expect
     .poll(async () => (await badge.state(".dot")).title)

@@ -950,6 +950,10 @@ export class Extension {
     await expect(
       panel.locator("#unlocked:not([hidden]),#vault-error:not([hidden])"),
     ).toHaveCount(1);
+    // The panel slides open, and can't be captured until it has a width
+    await expect
+      .poll(() => panel.evaluate(() => window.innerWidth))
+      .toBeGreaterThan(0);
     return panel;
   }
 
