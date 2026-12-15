@@ -817,27 +817,19 @@ async function addPhrase(phrase: string) {
   }
 }
 
-function updateSelection() {
-  if (!composer || !enabled || isRetired()) return;
-  const selection = window.getSelection();
-  let phrase = "";
-  if (composer instanceof HTMLTextAreaElement) {
-    if (document.activeElement === composer)
-      phrase = composer.value.slice(
-        composer.selectionStart,
-        composer.selectionEnd,
-      );
-  } else if (
-    selection?.rangeCount &&
-    !selection.isCollapsed &&
-    composer.contains(selection.getRangeAt(0).commonAncestorContainer)
-  )
-    phrase = selection.toString();
-  phrase = phrase.trim();
-  badge.showSelection(phrase && unlistedMatches(phrase).length ? phrase : "");
+/**
+ * The text selected in the chat box, or elsewhere on the page.
+ *
+ * @returns The selection, without spaces around it.
+ */
+function selectedText(): string {
+  const text =
+    composer instanceof HTMLTextAreaElement &&
+    document.activeElement === composer
+      ? composer.value.slice(composer.selectionStart, composer.selectionEnd)
+      : (window.getSelection()?.toString() ?? "");
+  return text.trim();
 }
-document.addEventListener("selectionchange", updateSelection);
-document.addEventListener("select", updateSelection);
 
 async function chooseFinding(original: string | null, mode: MaskAction) {
   const places: KeepPlace[] = [];
@@ -1309,6 +1301,12 @@ async function answer(request: TabRequest): Promise<object> {
   if (request.type === "chat-text") {
     return { text: composer ? readText(composer) : null };
   }
+  if (request.type === "mask-selection") {
+    const phrase = selectedText();
+    if (composer && enabled && !isRetired() && phrase)
+      badge.addSelection(phrase);
+    return {};
+  }
   if (request.type === "latest-answer") {
     // Shown values aren't in the page's text; read the markers under them
     hideOriginals();
@@ -1500,8 +1498,6 @@ onRetire(() => {
   composers.disconnect();
   edits.disconnect();
   answerVisibility.dispose();
-  document.removeEventListener("selectionchange", updateSelection);
-  document.removeEventListener("select", updateSelection);
   badge.destroy();
 });
 

@@ -179,6 +179,8 @@ export type TabRequest =
   | { type: "pdf-check"; draft: PdfDraft }
   | { type: "pdf-insert-approved"; draft: PdfDraft; text: string }
   | { type: "chat-text" }
+  /** Mask selection was chosen from the right-click menu. */
+  | { type: "mask-selection" }
   | { type: "latest-answer" }
   | { type: "show-originals"; values: RestoredValue[] }
   | { type: "hide-originals" }

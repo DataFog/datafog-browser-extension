@@ -36,6 +36,10 @@ describe("manifest", () => {
     expect(build).toContain('"src/unavailable.ts"');
   });
 
+  it("can add Mask selection to the right-click menu", () => {
+    expect(manifest.permissions).toContain("contextMenus");
+  });
+
   it("can open the offscreen document that runs Core", () => {
     expect(manifest.permissions).toContain("offscreen");
     expect(build).toContain('"offscreen.html"');

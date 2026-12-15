@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Mask selected text from the right-click menu. This replaces the button that appeared beside a selection.
 - A PDF review has one scrollbar, and Insert into chat stays in view.
 - Clicking the circle beside an empty chat box says Ready. It used to open a blank popup.
 - Copy with originals keeps an answer's tables, lists, headings, links and code. Pasted text uses Markdown, and rich editors get the formatting.
