@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Forgetting a saved original also removes it from Always flag, so it stops being flagged.
 - Keep checking and masking a draft that holds a forgotten or unknown placeholder. One used to stop the whole check.
 - Use Keep, Mask and Undo across detected and manually added PDF values before copying or inserting.
 - Opt in to sharing usage counts under Settings → Privacy. Turn sharing off to erase pending reports.

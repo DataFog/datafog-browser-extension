@@ -246,6 +246,42 @@ test("forget requires row confirmation, preserves data on cancel/failure and ret
   expect($("save-status").textContent).toBe("Forgotten");
 });
 
+test("forget also takes the value off Always flag, whatever its case", async () => {
+  let forgotten = false;
+  const item = { ...ORIGINAL, original: "jane@example.com" };
+  await start((request) => {
+    if (request.type === "forget-original") forgotten = true;
+    return { ...READY, originals: forgotten ? [] : [item] };
+  });
+  settings.denylist = ["JANE@example.com", "Other"];
+  openOriginalMenu();
+  rowButton("forget").click();
+  expect(document.querySelector(".forget-confirm p")!.textContent).toBe(
+    "Forget this original?",
+  );
+  rowButton("confirm-forget").click();
+  await settle();
+  expect(settings.denylist).toEqual(["Other"]);
+  expect($("save-status").textContent).toBe("Forgotten");
+});
+
+test("forget says when a value couldn't be taken off Always flag", async () => {
+  await start(() => ({ ...READY, originals: [ORIGINAL] }));
+  settings.denylist = [ORIGINAL.original];
+  openOriginalMenu();
+  rowButton("forget").click();
+  send.mockImplementation(async (request: { type: string }) =>
+    request.type === "settings-save"
+      ? { error: "storage_unavailable" }
+      : request.type === "settings-get"
+        ? settings
+        : { ...READY, originals: [ORIGINAL] },
+  );
+  rowButton("confirm-forget").click();
+  await settle();
+  expect($("save-status").textContent).toContain("still in Always flag");
+});
+
 test("forget disables duplicate confirmation and invalidates an in-flight lookup on vault refresh", async () => {
   let finishForget!: (value: unknown) => void;
   let finishLookup!: (value: unknown) => void;
