@@ -69,6 +69,7 @@ await Promise.all([buildPdf(output("dist")), buildRampart(output("dist"))]);
 
 const common = {
   define: {
+    DATAFOG_EXPLICIT_RULES: String(process.argv.includes("--explicit-rules")),
     DATAFOG_SCOPED_RESTORATION: String(
       process.argv.includes("--scoped-restoration"),
     ),
