@@ -8,7 +8,7 @@ import type {
   ReviewItem,
   VaultStatus,
 } from "./messages";
-import { LABELS } from "./settings";
+import { LABELS, loadSettings, saveSettings } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
 import { panelTab } from "./panel-access";
 import { followTheme } from "./theme";
@@ -96,6 +96,23 @@ function row(
   item.append(token);
   return item;
 }
+/** Compare phrases as Always flag matches them, whatever their case. */
+function samePhrase(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Take a value off the Always flag list, if it's there.
+ *
+ * @param value The value to stop flagging.
+ */
+async function stopFlagging(value: string): Promise<void> {
+  const settings = await loadSettings();
+  const denylist = settings.denylist.filter((item) => !samePhrase(item, value));
+  if (denylist.length < settings.denylist.length)
+    await saveSettings({ ...settings, denylist });
+}
+
 /** Saved pairs are immutable; the row owns its menu and confirmation. */
 function originalRow(item: ReviewItem, allowed: boolean): HTMLLIElement {
   const entry = row(item.original, {
@@ -121,14 +138,7 @@ function originalRow(item: ReviewItem, allowed: boolean): HTMLLIElement {
   confirmation.className = "forget-confirm";
   confirmation.hidden = true;
   const prompt = document.createElement("p");
-  prompt.append("Forget this original? Chats that already contain ");
-  const forgottenToken = document.createElement("span");
-  forgottenToken.className = "token";
-  forgottenToken.textContent = item.marker;
-  prompt.append(
-    forgottenToken,
-    " keep the placeholder. It will no longer restore.",
-  );
+  prompt.textContent = "Forget this original?";
   confirmation.append(prompt);
   const note = document.createElement("span");
   note.className = "original-status";
@@ -205,11 +215,18 @@ function originalRow(item: ReviewItem, allowed: boolean): HTMLLIElement {
         );
         if ("error" in response) throw new Error(response.error);
       }
+      let stillFlagged = false;
+      if (kind === "forget")
+        await stopFlagging(item.original).catch(() => {
+          stillFlagged = true;
+        });
       note.textContent =
         kind === "copy"
           ? "Copied"
           : kind === "forget"
-            ? "Forgotten"
+            ? stillFlagged
+              ? "Forgotten, but it's still in Always flag. Remove it in Settings."
+              : "Forgotten"
             : "Allowed. Always flag still wins.";
       saved.textContent = note.textContent;
       working = false;

@@ -395,6 +395,52 @@ test("saved-original menu allows a value and confirmed Forget retires it across 
   ).toBeFalsy();
 });
 
+test("forgetting an always-flagged phrase stops the flag, and its leftover placeholder doesn't stop checks", async ({
+  extension,
+  chat,
+  badge,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  await editor.fill("Format this as a table");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await badge.click(".dot");
+  await badge.click(".maskadd input");
+  await chat.keyboard.type("Format this as a");
+  await chat.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await badge.state(".preview")).text)
+    .toContain("Added by you");
+  await badge.click(".preview input[type=checkbox]");
+  await badge.click(".pseudonymize");
+  await expect(editor).toHaveText(/^\[\[DENYLIST_[A-Z0-9]+\]\] table$/);
+  const masked = await editor.innerText();
+  const panel = await extension.panel();
+  await panel.locator('[data-view="vault"]').click();
+  const row = panel.locator("#originals li");
+  await row.locator(".original-menu-toggle").click();
+  await row.locator('[data-action="forget"]').click();
+  await row.locator('[data-action="confirm-forget"]').click();
+  await expect(row).toHaveCount(0);
+  await chat.bringToFront();
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await editor.fill(`${masked} for ${EMAIL}`);
+  await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
+  if (!(await badge.state(".pseudonymize")).visible) await badge.click(".dot");
+  await badge.click(".pseudonymize");
+  await expect(editor).toHaveText(
+    /^\[\[DENYLIST_[A-Z0-9]+\]\] table for \[\[EMAIL_[A-Z0-9]+\]\]$/,
+  );
+  expect(await editor.innerText()).toContain(masked);
+  await editor.fill("Format this as a list");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+});
+
 test("one mixed Apply replaces, redacts and skips independently with one Undo and only replaced originals saved", async ({
   chat,
   badge,

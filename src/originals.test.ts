@@ -382,6 +382,30 @@ test("a successful copy with no remaining originals does not count as restoratio
   expect(recordUsage).not.toHaveBeenCalled();
 });
 
+test("a copy shows progress, then a check, and an alert only when something is missing", async () => {
+  answer("[[EMAIL_A]]");
+  vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  let unrestored = 0;
+  stop = watchAnswers(siteFor("chatgpt.com"), async () => ({
+    ...RESULT,
+    unrestored,
+  })).dispose;
+  await tick();
+  const note = document
+    .querySelector("datafog-answer-control")!
+    .shadowRoot!.querySelector<HTMLElement>("[role='status']")!;
+  copyButton().click();
+  expect(note.dataset.icon).toBe("loading");
+  await tick();
+  expect(note.dataset.icon).toBe("check");
+  expect(note.textContent).toBe("Copied with originals.");
+  unrestored = 1;
+  copyButton().click();
+  await tick();
+  expect(note.dataset.icon).toBe("alert");
+  expect(note.textContent).toContain("without a saved original");
+});
+
 test("copy failure is visible and retry reads current originals again", async () => {
   answer("[[EMAIL_A]]");
   const write = vi
@@ -457,4 +481,35 @@ test("only explicitly revealed value spans fade; theme refresh does not replay m
   );
   toggle().click();
   expect(document.querySelector("datafog-original")).toBeNull();
+});
+
+function control(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("datafog-answer-control");
+}
+test("without a known action row, the control goes below the answer once it settles, then into the row", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("[[EMAIL_A]] str");
+    const actions = document.querySelector("[data-actions]")!;
+    actions.remove();
+    stop = watchAnswers(siteFor("chatgpt.com"), async () => RESULT).dispose;
+    await vi.advanceTimersByTimeAsync(1500);
+    content.textContent = "[[EMAIL_A]] streamed";
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(control()).toBeNull();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(control()!.previousSibling).toBe(content);
+    expect(control()!.hidden).toBe(false);
+    content.textContent = "[[EMAIL_A]] streamed more";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control()).toBeNull();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(control()!.previousSibling).toBe(content);
+    content.parentElement!.append(actions);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control()!.parentElement).toBe(actions);
+    expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

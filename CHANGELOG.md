@@ -4,6 +4,10 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Copy with originals shows a check when it works. It used to show an alert icon.
+- Show originals and Copy with originals appear again on Grok and DeepSeek. When a site's button row can't be found, they go right below the answer.
+- Forgetting a saved original also removes it from Always flag, so it stops being flagged.
+- Keep checking and masking a draft that holds a forgotten or unknown placeholder. One used to stop the whole check.
 - Offer optional usage sharing during setup. Selecting all sensitive details leaves the sharing preference unchanged.
 - Refresh all four onboarding demos and their still images. Follow a reversible mask from draft to restored answer and compare Preview with Original for a local PDF.
 - Use Keep, Mask and Undo across detected and manually added PDF values before copying or inserting.
