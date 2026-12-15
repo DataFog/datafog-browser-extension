@@ -214,6 +214,93 @@
         margin: 0 0 4px;
         color: var(--muted);
       }
+      #rules {
+        scroll-margin-top: 68px;
+      }
+      #rules h3 {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font: 10px/1.6 var(--mono);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        min-height: 32px;
+      }
+      #rules ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      #rules li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 36px;
+        border-top: 1px solid var(--line);
+      }
+      #rules li span:first-child {
+        flex: 1;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-weight: 500;
+      }
+      #rules button.icon {
+        justify-content: center;
+        width: 32px;
+        padding: 0;
+        border-color: transparent;
+        color: var(--muted);
+      }
+      #rules input {
+        border-radius: 999px;
+        min-width: 0;
+        height: 32px;
+      }
+      #rules button:focus-visible {
+        outline-offset: -2px;
+      }
+      .scope {
+        flex: none;
+        padding: 0 8px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--muted);
+        font: 10px/18px var(--mono);
+        letter-spacing: 0;
+        text-transform: none;
+      }
+      .add {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 0 12px;
+      }
+      .add input {
+        flex: 1;
+      }
+      .capped {
+        max-height: 388px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #rules li.added {
+          animation: added 2s ease-out;
+        }
+      }
+      @keyframes added {
+        from {
+          background: color-mix(in srgb, var(--ok) 25%, transparent);
+        }
+      }
+      .none {
+        margin: 0;
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+      }
     </style>
   </head>
   <body>
@@ -236,6 +323,43 @@
         <option value="rampart">Rampart (default, Latin scripts)</option>
         <option value="cnn">DataFog CNN</option>
       </select>
+    </section>
+    <section class="card" id="rules">
+      <h2 data-icon="allow">Rules</h2>
+      <p class="muted">Applied in the chat box and in file review</p>
+      <div id="allowlist-group">
+        <h3 data-icon="allow">Always allow · <span class="total">0</span></h3>
+        <form id="allowlist-add" class="add">
+          <input
+            id="allowlist-value"
+            aria-label="Value to always allow"
+            placeholder="Add a value"
+            autocomplete="off"
+          /><button type="submit" class="icon" data-icon="add" title="Add">
+            <span class="sr">Add</span>
+          </button>
+        </form>
+        <div class="capped">
+          <ul id="allowlist"></ul>
+          <ul id="not-sensitive"></ul>
+        </div>
+        <p class="none" hidden>No match. Press + to add it</p>
+      </div>
+      <div id="denylist-group">
+        <h3 data-icon="flag">Always flag · <span class="total">0</span></h3>
+        <form id="denylist-add" class="add">
+          <input
+            id="denylist-value"
+            aria-label="Phrase to always flag"
+            placeholder="Add a phrase"
+            autocomplete="off"
+          /><button type="submit" class="icon" data-icon="add" title="Add">
+            <span class="sr">Add</span>
+          </button>
+        </form>
+        <div class="capped"><ul id="denylist"></ul></div>
+        <p class="none" hidden>No match. Press + to add it</p>
+      </div>
     </section>
     <section class="card">
       <h2 data-icon="preferences">Behavior</h2>

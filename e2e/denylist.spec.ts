@@ -10,8 +10,7 @@ const PHRASE = "Project Atlas";
  * @param extension The loaded extension.
  */
 async function flag(extension: Extension): Promise<void> {
-  const panel = await extension.panel();
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   for (const list of ["denylist", "allowlist"]) {
     await panel.locator(`#${list}-value`).fill(PHRASE);
     await panel.locator(`#${list}-add button`).click();
@@ -54,24 +53,20 @@ test("deny list: a phrase is flagged and redacted even when allowed", async ({
   );
 });
 
-test("deny list: a phrase added in the side panel is flagged right away", async ({
+test("deny list: a phrase added in settings is flagged right away", async ({
   extension,
 }) => {
-  const home = await extension.newChat();
-  const panel = await extension.panel(undefined, home);
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   await panel.locator("#denylist-value").fill(PHRASE);
   await panel.locator("#denylist-add button").click();
   await expect(panel.locator("#denylist li")).toContainText(PHRASE);
 
   await typePlan(extension);
 
-  // The panel shows only while its own tab is in front
-  await home.bringToFront();
+  await panel.bringToFront();
   await panel.locator("#denylist li button").click();
   await expect(panel.locator("#denylist li")).toHaveCount(0);
   await panel.reload();
-  await panel.locator('[data-view="rules"]').click();
   await expect(panel.locator("#denylist li")).toHaveCount(0);
 });
 
@@ -85,11 +80,10 @@ test("deny list: adding a phrase confirms it and checks the open chat again", as
     .poll(() => badge.state(".dot").then((state) => state.title))
     .toContain("nothing found");
 
-  const panel = await extension.panel();
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   await panel.locator("#denylist-value").fill(PHRASE);
   await panel.locator("#denylist-add button").click();
-  await expect(panel.locator("#save-status")).toHaveText("Saved");
+  await expect(panel.locator("#status")).toHaveText("Saved");
   await expect(panel.locator("#denylist li")).toContainText(PHRASE);
 
   // Counted without editing the chat box
@@ -99,7 +93,7 @@ test("deny list: adding a phrase confirms it and checks the open chat again", as
 
   await panel.locator("#denylist-value").fill(PHRASE);
   await panel.locator("#denylist-add button").click();
-  await expect(panel.locator("#save-status")).toHaveText("Saved");
+  await expect(panel.locator("#status")).toHaveText("Saved");
   await expect(panel.locator("#denylist li")).toHaveCount(1);
 });
 

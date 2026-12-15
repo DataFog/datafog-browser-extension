@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Manage Always allow and Always flag in Settings. Lists with more than ten entries filter as you type.
 - Upgrade Core to 2.1. A remembered number no longer masks part of an amount, such as `16` in `$16.22`.
 - Remove the optional Git hook that ran signed-in ChatGPT tests on every commit. Maintainers can still run the suite manually.
 - Clarify that Preview, Copy preview and Insert into chat do not send a PDF or submit the draft.

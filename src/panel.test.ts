@@ -114,13 +114,7 @@ test("keeps views independent and renders sensitive values as text", async () =>
   }));
   expect($("originals").textContent).toContain("<b>value</b>");
   expect($("originals").querySelector("b")).toBeNull();
-  document.querySelector<HTMLElement>('[data-view="rules"]')!.click();
-  expect(
-    document.querySelector<HTMLElement>('[data-section="data"]')!.hidden,
-  ).toBe(true);
-  expect(
-    document.querySelector<HTMLElement>('[data-section="rules"]')!.hidden,
-  ).toBe(false);
+  expect(document.querySelector('[data-view="rules"]')).toBeNull();
 });
 test("failed access offers retry without creating or deleting data", async () => {
   let failed = true;
@@ -138,30 +132,10 @@ test("failed access offers retry without creating or deleting data", async () =>
     expect.objectContaining({ type: "vault-delete" }),
   );
 });
-test("saves rules through the encrypted settings contract", async () => {
+test("opens settings to manage rules", async () => {
   await start();
-  fill("denylist-value", "Project Mercury");
-  await submit("denylist-add");
-  expect(settings.denylist).toEqual(["Project Mercury"]);
-  expect($("denylist").textContent).toContain("Project Mercury");
-  // Sites and holding sends live on the settings page, not here
-  expect($("block-sends")).toBeNull();
-  expect(document.querySelector('[data-view="preferences"]')).toBeNull();
   $("settings").click();
   expect(chrome.runtime.openOptionsPage).toHaveBeenCalled();
-});
-test("refreshes retained exact type exceptions on a committed-policy notice", async () => {
-  let choice = false;
-  await start(() => ({
-    ...READY,
-    notSensitive: choice
-      ? [{ entityType: "EMAIL", value: "me@example.com" }]
-      : [],
-  }));
-  choice = true;
-  listener({ target: "panel", type: "vault-changed" });
-  await settle();
-  expect($("not-sensitive").textContent).toContain("me@example.com");
 });
 
 const ORIGINAL = {

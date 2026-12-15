@@ -288,7 +288,10 @@ test("settings show only category headings and all entity choices, preserving sa
   await expect(types).not.toContainText(
     /Pattern matched|Best with a label|Best guess|May over-flag|Off by default/,
   );
-  await expect(options.locator(".muted")).toHaveText("");
+  await expect(options.locator("#status")).toHaveText("");
+  await expect(options.locator("#rules .muted")).toHaveText(
+    "Applied in the chat box and in file review",
+  );
   const checked = () =>
     types
       .locator("input:checked")

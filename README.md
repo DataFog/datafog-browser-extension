@@ -53,7 +53,7 @@ Then load the `dist/` folder with **Load unpacked**, as in steps 2 and 3 above.
 
 Once it's installed, open a supported chat site and try typing `my email is jane@example.com`.
 
-Click the datafog icon in the toolbar to see saved originals and rules. The gear in that panel opens settings.
+Click the datafog icon in the toolbar to see saved originals. Use the gear to manage **Rules** in settings.
 
 To uninstall, choose **Remove** on datafog in `chrome://extensions`. This also deletes the vault.
 

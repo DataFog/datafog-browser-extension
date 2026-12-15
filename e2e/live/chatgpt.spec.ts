@@ -105,9 +105,7 @@ test("live: allowlist and global off apply to the real composer", async ({
 }) => {
   await composer.fill(SAMPLE);
   await found(badge, 2);
-  const panel = await extension.panel();
-  await panel.locator('[data-view="data"]').click();
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   await panel.locator("#allowlist-value").fill(EMAIL);
   await panel.locator("#allowlist-add button").click();
   await expect(panel.locator("#allowlist")).toContainText(EMAIL);
@@ -155,11 +153,10 @@ test("live: Always allow persists and rechecks an unchanged draft", async ({
   await expect
     .poll(async () => (await badge.state(".dot")).title)
     .toBe("Checked · nothing found");
-  await panel.locator('[data-view="rules"]').click();
-  await expect(panel.locator("#not-sensitive")).toContainText(EMAIL);
-  await panel.reload();
-  await panel.locator('[data-view="rules"]').click();
-  await expect(panel.locator("#not-sensitive")).toContainText(EMAIL);
+  const rules = await extension.options();
+  await expect(rules.locator("#not-sensitive")).toContainText(EMAIL);
+  await rules.reload();
+  await expect(rules.locator("#not-sensitive")).toContainText(EMAIL);
 });
 
 for (const method of ["button", "Enter"] as const) {

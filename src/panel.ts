@@ -8,13 +8,7 @@ import type {
   ReviewItem,
   VaultStatus,
 } from "./messages";
-import {
-  addToList,
-  LABELS,
-  loadSettings,
-  removeFromList,
-  type ListName,
-} from "./settings";
+import { LABELS } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
 import { panelTab } from "./panel-access";
 import { followTheme } from "./theme";
@@ -23,14 +17,9 @@ const element = (id: string) => document.getElementById(id)!;
 const status = element("vault-state");
 const error = element("vault-error");
 const saved = element("save-status");
-let activeView: "files" | "data" | "rules" = "files";
+let activeView: "files" | "data" = "files";
 let access: "initializing" | "ready" | "unavailable" = "initializing";
 let renderVersion = 0;
-/** How long "Saved" shows, in ms. */
-const SAVED_MS = 2000;
-let savedTimer = 0;
-let busy = false;
-
 followTheme(document.documentElement);
 
 // Icons are declared in the markup with data-icon and drawn once here
@@ -96,39 +85,26 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-view]"))
   button.addEventListener(
     "click",
     () =>
-      (button.dataset.view === "files" ||
-        button.dataset.view === "data" ||
-        button.dataset.view === "rules") &&
+      (button.dataset.view === "files" || button.dataset.view === "data") &&
       selectView(button.dataset.view),
   );
 
-interface RowDetail {
-  /** A small uppercase label above the value, such as its type. */
-  kicker?: string;
-  /** The token that stands in for the value in chats. */
-  token?: string;
-  /** Where a rule applies: "Any type" or one detected type. */
-  scope?: string;
-}
 function row(
   value: string,
-  detail: RowDetail = {},
-  remove?: () => Promise<void>,
+  detail: { kicker: string; token: string },
 ): HTMLLIElement {
   const item = document.createElement("li");
   const text = document.createElement("div");
   text.className = "value";
-  if (detail.kicker) {
-    const kicker = document.createElement("span");
-    kicker.className = "kicker";
-    kicker.textContent = detail.kicker;
-    text.append(kicker);
-  }
+  const kicker = document.createElement("span");
+  kicker.className = "kicker";
+  kicker.textContent = detail.kicker;
+  text.append(kicker);
   const shown = document.createElement("span");
   shown.className = "original-value";
   shown.title = value;
   const chars = Array.from(value);
-  if (detail.token && chars.length > 36) {
+  if (chars.length > 36) {
     shown.classList.add("middle-truncated");
     const head = document.createElement("span");
     head.className = "original-head";
@@ -140,30 +116,13 @@ function row(
   } else shown.textContent = value;
   text.append(shown);
   item.dataset.search =
-    `${value} ${detail.token ?? ""} ${detail.kicker ?? ""}`.toLowerCase();
+    `${value} ${detail.token} ${detail.kicker}`.toLowerCase();
   item.append(text);
-  if (detail.token) {
-    const token = document.createElement("span");
-    token.className = "token";
-    token.title = detail.token;
-    token.textContent = detail.token;
-    item.append(token);
-  }
-  if (detail.scope) {
-    const scope = document.createElement("span");
-    scope.className = "scope";
-    scope.textContent = detail.scope;
-    item.append(scope);
-  }
-  if (remove) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "icon";
-    setIconButton(button, "remove", "Remove");
-    button.title = `Remove ${value}`;
-    button.addEventListener("click", () => void mutate(remove));
-    item.append(button);
-  }
+  const token = document.createElement("span");
+  token.className = "token";
+  token.title = detail.token;
+  token.textContent = detail.token;
+  item.append(token);
   return item;
 }
 /** Saved pairs are immutable; the row owns its menu and confirmation. */
@@ -251,7 +210,7 @@ function originalRow(item: ReviewItem, allowed: boolean): HTMLLIElement {
     return control;
   }
   async function perform(kind: "copy" | "allow" | "forget"): Promise<void> {
-    if (working || busy) return;
+    if (working) return;
     working = true;
     for (const control of entry.querySelectorAll("button"))
       control.disabled = true;
@@ -327,27 +286,6 @@ function originalRow(item: ReviewItem, allowed: boolean): HTMLLIElement {
   return entry;
 }
 
-async function mutate(action: () => Promise<void>): Promise<void> {
-  if (busy) return;
-  busy = true;
-  saved.textContent = "Saving…";
-  error.hidden = true;
-  try {
-    await action();
-    saved.textContent = "Saved";
-    // A confirmation, not a section: it fades once read
-    window.clearTimeout(savedTimer);
-    savedTimer = window.setTimeout(() => {
-      if (saved.textContent === "Saved") saved.textContent = "";
-    }, SAVED_MS);
-    await refresh();
-  } catch {
-    saved.textContent =
-      "Save could not be confirmed. Retry to check the committed policy.";
-  } finally {
-    busy = false;
-  }
-}
 /** Keep row-owned menus, focus and pending actions across identical status reads. */
 const originalKeys = new WeakMap<Element, string>();
 function renderOriginals(response: VaultStatus): void {
@@ -387,13 +325,7 @@ async function refresh(): Promise<void> {
   if ("error" in response) {
     access = "unavailable";
     failure(response.error);
-    for (const id of [
-      "originals",
-      "not-sensitive",
-      "allowlist",
-      "denylist",
-      "lookup-result",
-    ])
+    for (const id of ["originals", "lookup-result"])
       element(id).replaceChildren();
   } else {
     access =
@@ -408,52 +340,12 @@ async function refresh(): Promise<void> {
     element("originals-note").textContent = response.originals?.length
       ? ""
       : "Nothing saved yet. Originals appear here after a reversible mask.";
-    element("not-sensitive").replaceChildren(
-      ...response.notSensitive.map((choice) =>
-        row(
-          choice.value,
-          { scope: LABELS[choice.entityType] ?? choice.entityType },
-          async () => {
-            const result = await ask<VaultStatus>({
-              type: "choice-clear",
-              ...choice,
-            });
-            if ("error" in result) throw new Error(result.error);
-          },
-        ),
-      ),
-    );
   }
   status.textContent = access === "ready" ? "ready" : "unavailable";
   element("vault-chip").dataset.access = access;
   element("unlocked").hidden = access !== "ready";
   element("retry-access").hidden = access !== "unavailable";
-  if (access !== "ready") return;
-  try {
-    const settings = await loadSettings();
-    if (version !== renderVersion) return;
-    for (const name of ["allowlist", "denylist"] as const)
-      element(name).replaceChildren(
-        ...settings[name].map((value) =>
-          row(value, name === "allowlist" ? { scope: "Any type" } : {}, () =>
-            removeFromList(name, value),
-          ),
-        ),
-      );
-  } catch {
-    failure("settings_unavailable");
-  }
 }
-for (const name of ["allowlist", "denylist"] as ListName[])
-  element(`${name}-add`).addEventListener("submit", (event) => {
-    event.preventDefault();
-    const field = document.querySelector<HTMLInputElement>(`#${name}-value`)!;
-    const value = field.value;
-    void mutate(async () => {
-      await addToList(name, value);
-      field.value = "";
-    });
-  });
 element("retry-access").addEventListener("click", () => void refresh());
 element("lookup").addEventListener("submit", (event) => {
   event.preventDefault();

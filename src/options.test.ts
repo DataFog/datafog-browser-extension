@@ -51,6 +51,7 @@ function click(selector: string): void {
 /** Load a fresh settings page. */
 // Whether the vault can't be opened, so saves fail
 let vaultUnavailable = false;
+let choices: { entityType: string; value: string }[];
 
 async function start(): Promise<void> {
   await import("./options");
@@ -64,10 +65,16 @@ beforeEach(() => {
   stored = {};
   storageChanges = [];
   vaultUnavailable = false;
+  choices = [];
   vi.stubGlobal("chrome", {
     runtime: {
       getManifest: () => ({ version: "1.2.3" }),
-      sendMessage: async (request: { type: string; settings?: Settings }) => {
+      sendMessage: async (request: {
+        type: string;
+        settings?: Settings;
+        entityType?: string;
+        value?: string;
+      }) => {
         sent.push(request.type);
         if (request.type === "settings-get")
           return { ...DEFAULT_SETTINGS, ...stored.settings };
@@ -75,7 +82,14 @@ beforeEach(() => {
         if (request.type === "vault-status")
           return vaultUnavailable
             ? { state: "locked", access: "unavailable" }
-            : { state: "unlocked", access: "ready" };
+            : { state: "unlocked", access: "ready", notSensitive: choices };
+        if (request.type === "choice-clear") {
+          choices = choices.filter(
+            (c) =>
+              c.value !== request.value || c.entityType !== request.entityType,
+          );
+          return {};
+        }
         if (request.type === "settings-save") {
           if (vaultUnavailable) return { error: "vault_key_missing" };
           await chrome.storage.local.set({ settings: request.settings });
@@ -212,11 +226,56 @@ test("restores the default sites, types and behavior, keeping the rules", async 
   ).toBe(false);
 });
 
-test("has no list editors: rules live in the sidebar", async () => {
+test("refreshes type-specific exceptions and removes only the chosen scope", async () => {
   await start();
-  expect(document.querySelector("#allowlist")).toBeNull();
-  expect(document.querySelector("#denylist")).toBeNull();
+  const value = "me@example.com";
+  choices = [
+    { entityType: "EMAIL", value },
+    { entityType: "PERSON", value },
+  ];
+  for (const listener of storageChanges)
+    listener({ policyVersion: { newValue: "updated" } }, "local");
+  await vi.waitFor(() => expect($("#not-sensitive").children).toHaveLength(2));
+  expect($("#not-sensitive li:last-child").textContent).toContain(
+    "Email address",
+  );
+  click("#not-sensitive li:last-child button");
+  await vi.waitFor(() => expect($("#not-sensitive").children).toHaveLength(1));
+  expect(choices).toEqual([{ entityType: "PERSON", value }]);
 });
+
+test.each(["allowlist", "denylist"] as const)(
+  "adds, filters, and removes %s rules",
+  async (name) => {
+    stored = {
+      settings: { [name]: Array.from({ length: 10 }, (_, i) => "draft " + i) },
+    };
+    await start();
+    const field = document.querySelector<HTMLInputElement>(
+      "#" + name + "-value",
+    )!;
+    await vi.waitFor(() => expect($("#" + name).children).toHaveLength(10));
+    expect(field.placeholder).not.toContain("find");
+    field.value = "newest";
+    $("#" + name + "-add").dispatchEvent(
+      new Event("submit", { cancelable: true }),
+    );
+    await vi.waitFor(() => expect(field.placeholder).toContain("or find"));
+    const list = $("#" + name);
+    expect(list.firstElementChild?.textContent).toContain("newest");
+    field.value = "draft 3";
+    field.dispatchEvent(new Event("input"));
+    expect(list.querySelectorAll("li:not([hidden])")).toHaveLength(1);
+    field.value = "another";
+    field.dispatchEvent(new Event("input"));
+    expect($("#" + name + "-group .none").hidden).toBe(false);
+    field.value = "";
+    field.dispatchEvent(new Event("input"));
+    list.querySelector("button")!.click();
+    await vi.waitFor(() => expect(list.children).toHaveLength(10));
+    expect(stored.settings?.[name]).not.toContain("newest");
+  },
+);
 
 test("saves the theme locally and marks the page with it", async () => {
   await start();

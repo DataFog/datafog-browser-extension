@@ -39,9 +39,9 @@ To try the badge without a chat site, serve `harness/` (for example
   settings, and `src/model.ts` runs the name and address model in a Worker.
 - `src/vault.ts` and `src/device.ts`: the encrypted vault, through FogVault and
   Core's adapter, and the automatic local device key.
-- `src/panel.ts`: saved originals, rules and preferences in the sidebar.
+- `src/panel.ts`: saved originals and the settings shortcut in the sidebar.
   `src/originals.ts` owns independent answer controls and local original display.
-- `src/options.ts` and `src/settings.ts`: the settings page and stored
+- `src/options.ts`, `src/rules.ts` and `src/settings.ts`: the settings page, rule lists and stored
   settings.
 
 Prompt text stays inside the extension, and the extension makes no network

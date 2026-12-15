@@ -13,6 +13,7 @@ import {
   TYPE_GROUPS,
 } from "./settings";
 import { icon, isIconName } from "./icons";
+import { setupRules } from "./rules";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
 import { SITE_NAMES } from "./site";
@@ -199,7 +200,9 @@ function changeFrom(control: EventTarget | null): Partial<Settings> | null {
   if (!(control instanceof HTMLInputElement)) return null;
   if (sites.contains(control))
     return { off: valuesOf("#sites input:not(:checked)") };
-  return { entities: valuesOf("#types input:checked") };
+  return control.closest("#types")
+    ? { entities: valuesOf("#types input:checked") }
+    : null;
 }
 
 const isTheme = (value: string): value is Theme =>
@@ -324,18 +327,35 @@ deleteForm.addEventListener("submit", (event) => {
         ? `Deletion didn't finish. Some data may remain; delete again to finish. (${response.error})`
         : "vault data deleted. Placeholders already in chats can't be shown again.";
     deleteStatus.classList.toggle("warning", "error" in response);
+    if (!("error" in response)) await refreshRules().catch(saveFailed);
   })();
 });
 
-void render().catch(() => {
-  showStatus(
-    "Settings unavailable. Open the sidebar to retry storage access or migrate existing data.",
-  );
-  for (const control of document.querySelectorAll<
-    HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
-    // Deleting stays available: it's how to start over from broken storage
-  >(
-    "input:not(#delete-confirm):not([name='theme']), button:not([id^='delete-'])",
-  ))
-    control.disabled = true;
+const refreshRules = setupRules((task) => {
+  saving = saving
+    .then(task)
+    .then(() => showStatus("Saved"))
+    .catch(saveFailed);
 });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && ("policyVersion" in changes || "settings" in changes))
+    void refreshRules().catch(saveFailed);
+});
+void render()
+  .then(() => refreshRules())
+  .then(() => {
+    if (location.hash === "#rules")
+      document.getElementById("rules")?.scrollIntoView();
+  })
+  .catch(() => {
+    showStatus(
+      "Settings unavailable. Open the sidebar to retry storage access or migrate existing data.",
+    );
+    for (const control of document.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
+      // Deleting stays available: it's how to start over from broken storage
+    >(
+      "input:not(#delete-confirm):not([name='theme']), button:not([id^='delete-'])",
+    ))
+      control.disabled = true;
+  });

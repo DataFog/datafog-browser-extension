@@ -604,8 +604,7 @@ test("settings: exact allowlist survives reopening and Redact preserves allowed 
   badge,
   extension,
 }) => {
-  const panel = await extension.panel();
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   await panel.locator("#allowlist-value").fill("jane@example.com");
   await panel.locator("#allowlist-add button").click();
   await expect(panel.locator("#allowlist li")).toContainText(
@@ -620,7 +619,6 @@ test("settings: exact allowlist survives reopening and Redact preserves allowed 
     "my email is jane@example.com and card [CREDIT_CARD]",
   );
   await panel.reload();
-  await panel.locator('[data-view="rules"]').click();
   await expect(panel.locator("#allowlist li")).toContainText(
     "jane@example.com",
   );
