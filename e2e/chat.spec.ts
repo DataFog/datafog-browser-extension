@@ -493,6 +493,10 @@ test("send blocking waits for an immediate send to be checked", async ({
   await options.locator("#block-sends").check();
   await saveOptions(options);
   await chat.reload();
+  // Load the detection model first. Loading it can outlast the 3 seconds a
+  // send is held for, which shows a different warning.
+  await chat.locator("#prompt-textarea").fill("first@example.com");
+  await found(badge, 1);
   await chat.locator("#prompt-textarea").fill(SAMPLE);
   // Send before the 400 ms typing debounce; no scan response is mocked.
   await chat.locator('[data-testid="send-button"]').click();
