@@ -3,7 +3,7 @@
 The Worker accepts one `text/plain` POST to `/v1/count` per counter, e.g.
 `pdf_processed:3`. It validates the [shared event list](../src/usage-schema.ts)
 and an integer from 1 to 100, adds it to the UTC **receipt** day's total
-with a single SQL upsert and returns an empty 204. There is no read endpoint.
+with a single SQL upsert and returns an empty 204. The collector has no read endpoint.
 
 ## Privacy and interpretation
 
@@ -80,3 +80,34 @@ FROM days CROSS JOIN events AS e
 LEFT JOIN daily_counts AS d ON d.day = days.day AND d.event = e.event
 ORDER BY days.day, e.event;
 ```
+
+## Team dashboard
+
+The separate `datafog-extension-metrics` Worker serves HTML at a private HTTPS link
+ending in `/<DASHBOARD_PATH>/` (including the trailing slash). Sign in as `team` with the shared password. Choose 7, 30 (default)
+or 90 UTC days, or expand **Daily totals for all events**. Missing days
+show zero. An unavailable database returns 503.
+
+Deploy from `cloudflare/dashboard/` after migrating the collector database.
+Verify both Workers point to the same D1 ID. At first deployment, the page
+stays closed until both [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+are set.
+
+```sh
+npx wrangler@4 deploy
+npx wrangler@4 secret put DASHBOARD_PATH
+npx wrangler@4 secret put DASHBOARD_PASSWORD
+```
+
+Generate an independent random path (32 to 64 URL-safe Base64 characters,
+without padding). Share the full link privately. It can appear in browser
+history and link previews. Use a separate randomly generated password, ideally
+at least 24 printable ASCII characters without spaces. Keep it in a team
+password manager. Never put the password in a URL, config, shell command,
+extension or PR. Rotate both secrets when access changes. [Basic authentication](https://developers.cloudflare.com/workers/examples/basic-auth/)
+uses one shared credential. Browsers can remember it until the session ends,
+so use a private window on shared devices. Failed authentication is limited
+to about 30 attempts per minute per Cloudflare location.
+
+The dashboard only performs a fixed, parameterized SELECT. The D1 binding
+itself has write capability, so restrict who can deploy changes to this Worker.

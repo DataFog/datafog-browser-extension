@@ -1,0 +1,38 @@
+{
+  "name": "datafog-extension-metrics",
+  "main": "worker.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "logpush": false,
+  "observability": {
+    "enabled": false,
+    "logs": {
+      "enabled": false,
+      "invocation_logs": false,
+      "persist": false,
+    },
+    "traces": {
+      "enabled": false,
+      "persist": false,
+    },
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "datafog-extension-counts",
+      "database_id": "53ae2461-92f5-4137-9b1b-b0e1d6b8449d",
+    },
+  ],
+  "ratelimits": [
+    {
+      "name": "FAILURES",
+      "namespace_id": "12912027",
+      "simple": {
+        "limit": 30,
+        "period": 60,
+      },
+    },
+  ],
+  "compatibility_flags": ["nodejs_compat"],
+}
