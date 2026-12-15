@@ -98,11 +98,14 @@ test("approved PDF text enters the provider only on insertion and leaves only on
   await marks.nth(1).click();
   await panel
     .locator("#pdf-preview")
-    .getByRole("radio", { name: "Mask", exact: true })
+    .getByRole("button", { name: "Mask", exact: true })
     .click();
   await expect(marks.nth(1)).toHaveClass(/redact/);
   await marks.nth(2).click();
-  await panel.locator("#pdf-preview").getByRole("checkbox").click();
+  await panel
+    .locator("#pdf-preview")
+    .getByRole("button", { name: "Keep", exact: true })
+    .click();
   await expect(marks.nth(2)).toHaveClass(/keep/);
   await panel.locator("#pdf-as-sent").click();
   await expect(marks.first()).toHaveText(/^\[\[EMAIL_[A-Z0-9]+\]\]$/);
@@ -130,7 +133,7 @@ test("approved PDF text enters the provider only on insertion and leaves only on
   await extension.restart();
   await extension.newChat();
   const reopened = await extension.panel();
-  await reopened.locator('[data-view="data"]').click();
+  await reopened.locator('[data-view="vault"]').click();
   await expect(reopened.locator("#originals")).toContainText(emails[0]);
   await expect(reopened.locator("#originals")).not.toContainText(emails[1]);
   await expect(reopened.locator("#originals")).not.toContainText(emails[2]);
@@ -227,6 +230,7 @@ for (const detector of ["cnn", "rampart"])
       .locator("#pdf-file")
       .setInputFiles("e2e/pdf-fixtures/mixed.pdf");
     await expect(panel.locator("#pdf-insert")).toBeEnabled({ timeout: 30000 });
+    await panel.locator("#pdf-original").click();
     const extracted = (await panel.locator("#pdf-preview").textContent()) ?? "";
     for (const value of ["jane@example.com", "123 Main Street", "Unit 4"]) {
       expect(extracted.toLowerCase().split(value.toLowerCase())).toHaveLength(
@@ -237,9 +241,7 @@ for (const detector of ["cnn", "rampart"])
       .locator("#pdf-preview .pdf-inline-value")
       .allTextContents();
     await panel.locator("#pdf-insert").click();
-    await expect(panel.locator("#pdf-status")).toContainText(
-      "Inserted into your draft",
-    );
+    await expect(panel.locator("#pdf-inserted")).toBeVisible();
     const approved = await chat.locator("#prompt-textarea").innerText();
     expect(approved).not.toContain("jane@example.com");
     await expect(chat.locator("#sent-count")).toHaveText("0");
@@ -341,23 +343,20 @@ test("All pages controls change every value in the PDF from the sidebar or the l
   const popup = await popupReady;
   await expect(popup.locator("#all-controls")).toBeVisible();
   // Leaving every value out from the larger view reaches the sidebar
-  await popup.locator('#all-controls [data-all="include"]').click();
-  await expect(panel.locator('#pdf-all [data-all="include"]')).toHaveAttribute(
-    "aria-checked",
-    "false",
+  await popup.locator('#all-controls [data-mode="keep"]').click();
+  await expect(panel.locator('#pdf-all [data-mode="keep"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
+  await popup.locator('#all-controls [data-mode="replace"]').click();
   await expect(
-    popup.locator('#all-controls [data-all="redact"]'),
-  ).toBeDisabled();
-  await popup.locator('#all-controls [data-all="include"]').click();
-  await expect(
-    popup.locator('#all-controls [data-all="replace"]'),
+    popup.locator('#all-controls [data-mode="replace"]'),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(popup.locator("#insert")).toBeEnabled();
   await popup.screenshot({ path: testInfo.outputPath("larger-view-all.png") });
   await popup.locator("#back").click();
-  await panel.locator('#pdf-all [data-all="redact"]').click();
-  await expect(panel.locator('#pdf-all [data-all="redact"]')).toHaveAttribute(
+  await panel.locator('#pdf-all [data-mode="redact"]').click();
+  await expect(panel.locator('#pdf-all [data-mode="redact"]')).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -418,21 +417,20 @@ test("without the vault, PDF review warns up front and inserts only masked value
   await expect(panel.locator("#pdf-vault-down")).toContainText(
     "The vault can't be opened right now",
   );
-  const reversible = panel.locator('#pdf-all [data-all="replace"]');
+  const reversible = panel.locator('#pdf-all [data-mode="replace"]');
   await expect(reversible).toBeDisabled();
   await expect(reversible).toHaveAttribute(
     "title",
     "Unavailable because the vault can't be opened right now",
   );
-  await expect(panel.locator('#pdf-all [data-all="redact"]')).toHaveAttribute(
+  await expect(panel.locator('#pdf-all [data-mode="redact"]')).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   await panel.screenshot({ path: testInfo.outputPath("pdf-vault-down.png") });
   await panel.locator("#pdf-insert").click();
-  await expect(panel.locator("#pdf-status")).toHaveText(
-    "Inserted with every included value masked.",
-  );
+  await expect(panel.locator("#pdf-inserted")).toBeVisible();
+  await expect(panel.locator("#pdf-vault")).toBeHidden();
   const composer = restarted.locator("#prompt-textarea");
   await expect(composer).toContainText("[EMAIL]");
   await expect(composer).not.toContainText("@example.org");
@@ -473,22 +471,19 @@ for (const fallback of [false, true])
     await panel.mouse.move(rect.left + 1, rect.y + 5, { steps: 12 });
     await panel.mouse.up();
     await panel.screenshot({ path: "output/selection-" + fallback + ".png" });
-    const gated = process.env.DATAFOG_EXPECT_SCOPED === "1";
-    if (gated) {
-      await expect(panel.locator(".manual-bar")).toContainText(
-        fallback
-          ? "requires an unlocked vault"
-          : "delivery to this conversation cannot be verified",
-      );
-      await expect(
-        panel
-          .locator(".manual-bar")
-          .getByRole("button", { name: "Reversible mask" }),
-      ).toHaveCount(0);
-    }
-    await panel
-      .locator(".manual-bar")
-      .getByText(gated ? "Mask" : "Mask selected text", { exact: true })
+    const bar = panel.locator(".manual-bar");
+    const reversible = bar.getByRole("button", { name: "Reversible mask" });
+    await expect(reversible).toBeDisabled();
+    await expect(reversible).toHaveAttribute(
+      "title",
+      fallback
+        ? /vault can't be opened/
+        : process.env.DATAFOG_EXPECT_SCOPED === "1"
+          ? /delivery to this conversation cannot be verified/
+          : /text added by hand/,
+    );
+    await bar
+      .getByRole("button", { name: "Mask", exact: true })
       .click({ timeout: 3000 });
     await panel.locator("#pdf-as-sent").click();
     await expect(view).toHaveText("orchid delta and [CUSTOM]");
@@ -525,6 +520,8 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   const popup = await ready;
   const view = popup.locator("#document-text");
   await expect(view.locator(".pdf-inline-value")).toHaveCount(2);
+  await popup.locator("#original").click();
+  await expect(view).toContainText("first@example.org");
   const coords = await view.evaluate((el) => {
     const r = document.createRange();
     r.setStart(el.firstChild!, 0);
@@ -536,15 +533,19 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   await popup.mouse.down();
   await popup.mouse.move(coords.end, coords.y, { steps: 15 });
   await popup.mouse.up();
-  await expect(popup.locator(".manual-bar")).toContainText(
-    "without saving new originals",
-  );
-  await popup.getByText("Mask selected text", { exact: true }).click();
+  await expect(
+    popup.locator(".manual-bar").getByText("Reversible mask"),
+  ).toBeDisabled();
+  await popup.locator(".manual-bar .primary").click();
   await expect(panel.locator(".manual")).toHaveText("ref first@example.org");
-  await popup.getByText("Remove mask").click();
-  await expect(view.locator(".manual")).toHaveCount(0);
-  await popup.getByText("Undo manual change").click();
-  await expect(view.locator(".manual")).toHaveCount(1);
+  await popup
+    .locator("#finding-list tr")
+    .filter({ hasText: "Added by you" })
+    .getByText("Keep", { exact: true })
+    .click();
+  await expect(view.locator(".manual.keep")).toHaveCount(1);
+  await popup.locator("#pdf-add").getByText("Undo").click();
+  await expect(view.locator(".manual.redact")).toHaveCount(1);
   await panel.locator("#pdf-as-sent").click();
   await expect(view).toContainText("[CUSTOM]");
   await expect(view).toContainText("[[EMAIL_");
@@ -577,7 +578,7 @@ test("manual merchant mask and undo preserve the statement", async ({
   await panel.locator("#pdf-file").setInputFiles(`${pdf112}/issue-112.pdf`);
   const ready = panel.locator("#pdf-insert");
   await expect(ready).toBeEnabled({ timeout: 30000 });
-  await panel.locator('#pdf-all [data-all="redact"]').click();
+  await panel.locator('#pdf-all [data-mode="redact"]').click();
   await expect(ready).toBeEnabled();
   const view = panel.locator("#pdf-preview");
   const merchant = "Netflix Monthly";
@@ -596,6 +597,14 @@ test("manual merchant mask and undo preserve the statement", async ({
       const node = walker.currentNode;
       const start = node.textContent!.indexOf(phrase);
       if (start >= 0) {
+        el.scrollIntoView({ block: "center" });
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + phrase.length);
+        el.scrollTop +=
+          range.getBoundingClientRect().top -
+          el.getBoundingClientRect().top -
+          el.clientHeight / 2;
         window
           .getSelection()!
           .setBaseAndExtent(node, start, node, start + phrase.length);
@@ -604,13 +613,74 @@ test("manual merchant mask and undo preserve the statement", async ({
     }
     throw new Error("Merchant missing");
   }, merchant);
-  await panel.getByText("Mask selected text", { exact: true }).click();
+  await panel.locator(".manual-bar .primary").click();
   await expect(ready).toBeEnabled();
   await panel.locator("#pdf-as-sent").click();
   expect(await view.textContent()).toBe(
     baseline!.replace(merchant, "[CUSTOM]"),
   );
-  await panel.getByText("Undo manual change").click();
+  await panel.locator("#pdf-add").getByText("Undo").click();
   await expect(ready).toBeEnabled();
   expect(await view.textContent()).toBe(baseline);
+});
+
+test("typed PDF phrases cover all pages and share Keep and Undo with selections", async ({
+  extension,
+  chat,
+}, testInfo) => {
+  const settings = await extension.options();
+  await settings.locator('input[value="PERSON"]').uncheck();
+  await expect(settings.locator("#status")).toHaveText("Saved");
+  await settings.close();
+  const panel = await extension.panel();
+  await panel.screenshot({ path: testInfo.outputPath("mask-start.png") });
+  await panel.locator('[data-view="vault"]').click();
+  await expect(panel.locator("#lookup")).toBeHidden();
+  await panel.screenshot({ path: testInfo.outputPath("vault-empty.png") });
+  await panel.locator("#mask-file").click();
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(
+      pagedPdf(
+        [["first@example.org orchid delta"], ["orchid, orchids"]],
+        "phrases.pdf",
+      ),
+    );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  const view = panel.locator("#pdf-preview");
+  await expect(view).toContainText("[[EMAIL_");
+  await view.evaluate((el) => {
+    const node = el.lastChild!;
+    const offset = node.textContent!.indexOf("delta");
+    window.getSelection()!.setBaseAndExtent(node, offset + 1, node, offset + 4);
+  });
+  await panel.locator(".manual-bar .primary").click();
+  await expect(view).toContainText("orchid [CUSTOM]");
+  const open = panel.context().waitForEvent("page");
+  await panel.locator("#pdf-larger").click();
+  const popup = await open;
+  const field = popup.getByPlaceholder("Add text to mask");
+  await field.fill("orchid");
+  await expect(popup.locator(".maskadd span")).toHaveText("2 matches");
+  await field.press("Enter");
+  await expect(view.locator(".manual")).toHaveCount(2);
+  await expect(popup.locator("#finding-count")).toHaveText(
+    "1 found, 2 added by you",
+  );
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  await panel.locator('#pdf-all [data-mode="keep"]').click();
+  await expect(view).toHaveText("first@example.org orchid delta");
+  await panel.locator("#pdf-add").getByText("Undo").click();
+  await expect(view).toContainText("[CUSTOM] [CUSTOM]");
+  await panel.locator("#pdf-page").selectOption("1");
+  await expect(view).toHaveText("[CUSTOM], orchids");
+  await panel.locator("#pdf-insert").click();
+  await expect(chat.locator("#prompt-textarea")).toContainText(
+    "[CUSTOM] [CUSTOM] [CUSTOM], orchids",
+  );
+  await expect(panel.locator("#pdf-saved")).toHaveText(
+    "1 original saved to Vault",
+  );
+  await panel.locator("#pdf-vault").click();
+  await expect(panel.locator("#originals")).toContainText("first@example.org");
 });

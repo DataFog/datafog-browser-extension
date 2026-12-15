@@ -51,6 +51,7 @@ prepare(output("dist"), [
   "pdf-viewer.html",
   "pdf-viewer.css",
   "pdf-panel.css",
+  "pdf-controls.css",
   "theme.css",
   "unavailable.html",
   "welcome.html",

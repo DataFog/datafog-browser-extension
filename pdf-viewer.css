@@ -1,20 +1,11 @@
-@font-face {
-  font-family: Geist;
-  src: url(fonts/geist-latin.woff2) format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  color: #0e1316;
-  background: #fff;
-  font:
-    14px Geist,
-    system-ui,
-    sans-serif;
+  color: var(--text);
+  background: var(--surface);
+  font: 13px/1.5 var(--sans);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -29,10 +20,10 @@ button {
   padding: 7px 11px;
 }
 button:hover {
-  background: #edf0ef;
+  background: var(--hover);
 }
 button:focus-visible {
-  outline: 2px solid #a83226;
+  outline: 2px solid var(--accent-text);
   outline-offset: 3px;
 }
 button:disabled {
@@ -43,7 +34,7 @@ header {
   display: flex;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid #d2d8d7;
+  border-bottom: 1px solid var(--line);
   padding: 12px 18px;
 }
 h1 {
@@ -61,7 +52,7 @@ header > button {
 }
 .view-tabs {
   display: flex;
-  border: 1px solid #d2d8d7;
+  border: 1px solid var(--line);
   border-radius: 24px;
   padding: 2px;
 }
@@ -71,17 +62,17 @@ header > button {
   padding: 6px 13px;
 }
 .view-tabs [aria-pressed="true"] {
-  background: #0e1316;
-  color: white;
+  background: var(--text);
+  color: var(--surface);
 }
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr) 372px;
   min-height: 0;
 }
 .document-pane {
-  background: #eef0ef;
+  background: var(--background);
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -97,7 +88,7 @@ article {
   max-width: 640px;
   min-height: 100%;
   padding: 42px;
-  background: white;
+  background: var(--surface);
   margin: auto;
   border-radius: 5px;
   box-shadow: 0 2px 6px #00000009;
@@ -114,9 +105,9 @@ article {
 .pdf-inline-value {
   display: inline;
   border: 0;
-  border-bottom: 2px solid #c0362c;
+  border-bottom: 2px solid var(--accent);
   border-radius: 3px;
-  background: #c0362c14;
+  background: var(--token-bg);
   font: inherit;
   line-height: inherit;
   padding: 0 2px;
@@ -125,15 +116,15 @@ article {
   overflow-wrap: anywhere;
 }
 .pdf-inline-value.redact {
-  border-color: #0e1316;
-  background: #0e131610;
+  border-color: var(--text);
+  background: var(--hover);
 }
 .pdf-inline-value.keep {
-  border-bottom: 1px dashed #687470;
+  border-bottom: 1px dashed var(--muted);
   background: none;
 }
 .pdf-inline-value[aria-expanded="true"] {
-  outline: 2px solid #c0362c;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .pdf-value-controls {
@@ -142,32 +133,17 @@ article {
   gap: 3px;
   white-space: nowrap;
 }
-.pdf-value-check {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid #c8cfce;
-  border-radius: 50%;
-  color: #a83226;
-}
 .pdf-inline-controls {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  z-index: 3;
-  background: white;
-  border: 1px solid #d2d8d7;
-  border-radius: 10px;
-  padding: 8px;
-  box-shadow: 0 6px 22px #0002;
-  white-space: normal;
+  display: inline-flex;
+  flex-wrap: wrap;
+  vertical-align: middle;
 }
 nav {
   align-self: center;
   display: flex;
   align-items: center;
-  background: #fff;
-  border: 1px solid #d2d8d7;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 30px;
   margin: 0 0 14px;
   gap: 8px;
@@ -178,19 +154,20 @@ nav button {
   padding: 0 12px;
 }
 aside {
-  border-left: 1px solid #d2d8d7;
+  border-left: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 h2 {
-  font-size: 15px;
-  margin: 18px 16px 6px;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 16px 16px 8px;
 }
 .finding-scroll {
   flex: 1;
   overflow: auto;
-  padding: 0 12px;
+  padding: 0 16px;
 }
 #finding-table {
   width: 100%;
@@ -198,90 +175,91 @@ h2 {
   border-spacing: 0;
   table-layout: fixed;
 }
-#finding-table th {
-  position: sticky;
-  top: 0;
-  background: #f1f2f1;
-  padding: 7px 4px;
-  text-align: left;
-  font-size: 12px;
+#finding-table tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
 }
-#finding-table th:first-child {
-  padding-left: 36px;
-  border-radius: 6px 0 0 6px;
-}
-#finding-table th:last-child {
-  width: 112px;
-  border-radius: 0 6px 6px 0;
-}
-#finding-table td {
-  padding: 9px 4px;
-  border-bottom: 1px solid #d2d8d7;
+#finding-table td:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 #finding-table tr.selected {
-  background: #c0362c0b;
+  background: var(--hover);
 }
-.finding-entity {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+.kept {
+  flex: none;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+#pdf-add {
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+}
+.finding-pair {
+  display: flex;
   align-items: center;
   gap: 8px;
 }
-#finding-table .pdf-radio-group {
-  flex-direction: column;
-  align-items: flex-start;
+.finding-pair svg {
+  flex: none;
+  color: var(--muted);
 }
 .finding-label {
+  font-family: var(--mono);
   display: block;
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #59636a;
+  color: var(--muted);
 }
 .finding-original {
   display: block;
   text-align: left;
-  padding: 5px 0;
+  min-width: 0;
+  padding: 2px 0;
+  font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-width: 100%;
 }
 .finding-replacement {
-  font:
-    11px ui-monospace,
-    monospace;
-  background: #c0362c12;
-  color: #a83226;
+  font: 11px/1.5 var(--mono);
+  flex: none;
+  background: var(--token-bg);
+  color: var(--accent-text);
   border-radius: 20px;
-  padding: 3px 8px;
-  display: inline-block;
-  max-width: 100%;
+  padding: 1px 8px;
+  max-width: 52%;
   overflow-wrap: anywhere;
 }
 .actions {
   display: flex;
   justify-content: space-between;
   padding: 14px;
-  border-top: 1px solid #d2d8d7;
+  border-top: 1px solid var(--line);
 }
 .primary {
-  background: #0e1316;
-  color: white;
+  background: var(--text);
+  color: var(--surface);
   border-radius: 24px;
   padding: 9px 22px;
 }
 .primary:hover {
-  background: #293437;
+  background: var(--primary);
 }
 footer {
   padding: 9px 18px;
-  border-top: 1px solid #d2d8d7;
+  border-top: 1px solid var(--line);
   font-size: 12px;
-  color: #59636a;
+  color: var(--muted);
 }
 #page-warning {
   font-size: 12px;
-  color: #8a3d26;
+  color: var(--accent-text);
   padding: 0 18px;
 }
 #page-warning:not(:empty) {
@@ -294,12 +272,18 @@ footer {
   article {
     padding: 24px;
   }
+  .actions {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px;
+  }
+  .actions button {
+    padding: 6px 10px;
+  }
   .paper-scroll {
     padding: 16px 12px 32px;
   }
-  .pdf-inline-controls {
-    left: -30px;
-  }
+
   .view-tabs button {
     padding: 5px 8px;
   }
@@ -310,7 +294,7 @@ footer {
   }
   aside {
     max-height: 34vh;
-    border-top: 1px solid #d2d8d7;
+    border-top: 1px solid var(--line);
   }
   header {
     gap: 6px;
@@ -320,97 +304,6 @@ footer {
     min-height: 300px;
   }
 }
-.pdf-inline-controls {
-  width: max-content;
-  max-width: calc(100vw - 32px);
-  white-space: nowrap;
-}
-.pdf-inline-controls button {
-  flex-shrink: 0;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
 .pdf-all {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   padding: 0 16px 10px;
-}
-.pdf-all[hidden] {
-  display: none;
-}
-.pdf-all-check {
-  border: 0;
-  background: none;
-  color: #a83226;
-  font-size: 18px;
-  padding: 3px 7px;
-}
-.pdf-all-label {
-  font-size: 12px;
-  color: #59636a;
-}
-.pdf-all-modes {
-  display: flex;
-  gap: 3px;
-  margin-left: auto;
-}
-.pdf-all-modes button {
-  font-size: 12px;
-  padding: 6px 9px;
-  border: 1px solid #d2d8d7;
-  background: #f4f6f5;
-  white-space: nowrap;
-}
-.pdf-all-modes button[aria-pressed="true"] {
-  background: #fff;
-  border-color: #a7b2b1;
-  font-weight: 600;
-}
-
-.pdf-radio-group,
-.pdf-radio-group label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.pdf-radio-group label {
-  min-height: 24px;
-  gap: 4px;
-  white-space: nowrap;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pdf-radio-group label:has(:disabled) {
-  opacity: 0.5;
-  cursor: default;
-}
-.pdf-radio-group input {
-  margin: 0;
-  accent-color: var(--accent-text, #a83226);
-}
-
-.manual-bar {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  padding: 6px 0;
-}
-.manual-bar div {
-  white-space: pre-wrap;
-  max-height: 5em;
-  overflow: auto;
-  font-weight: 600;
-}
-.manual-bar button {
-  margin: 4px;
-  padding: 5px 9px;
-  cursor: pointer;
-}
-.pdf-document-text .pdf-inline-value {
-  user-select: text;
-}
-.pdf-document-text .manual::after {
-  content: " Manual";
-  font-size: 0.75em;
-  font-weight: 600;
 }

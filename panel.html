@@ -11,13 +11,26 @@
         background: var(--surface);
         color: var(--text);
         margin: 0;
-        padding: 12px;
+        padding: 0 12px 12px;
       }
-      h2 {
-        margin: 0;
-        font-size: 13px;
-        font-weight: 500;
-        letter-spacing: -0.01em;
+      body,
+      [data-section="vault"],
+      #unlocked {
+        display: flex;
+        flex-direction: column;
+      }
+      [data-section="vault"],
+      #unlocked {
+        flex: 1;
+      }
+      #originals {
+        padding-bottom: 16px;
+      }
+      .original-row .token {
+        max-width: 46%;
+      }
+      #save-status:empty {
+        display: none;
       }
       svg.lucide {
         flex: none;
@@ -26,101 +39,182 @@
         display: none !important;
       }
 
-      /* Chrome provides the sidebar title; keep only local controls here. */
-      .top {
+      .tabs {
+        flex: none;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 12px;
-      }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 28px;
-        padding: 0 10px;
-        border: 1px solid var(--line);
-        border-radius: var(--radius-pill);
-        background: var(--surface);
-        color: var(--text);
-        font: 11px var(--mono);
-        cursor: pointer;
-      }
-      .chip .state {
-        color: var(--muted);
-      }
-      .chip .dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: var(--muted);
-      }
-      .chip[data-access="ready"] .dot {
-        background: var(--ok);
-      }
-      .chip[data-access="unavailable"] .dot {
-        background: var(--accent-text);
-      }
-
-      /*
-       * One shape rule: anything rounded is a full pill (chip, tokens,
-       * inputs, buttons). Structure comes from hairline rows, not boxes.
-       */
-      .tabs {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        margin: 0 -12px 4px;
-        padding: 0 12px;
+        gap: 2px;
+        margin: 0 -12px;
+        padding: 0 4px 0 12px;
         border-bottom: 1px solid var(--line);
       }
-      .tabs button {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        min-height: 40px;
-        padding: 0 8px;
+      .tabs [data-view] {
+        min-height: 44px;
+        padding: 0 10px;
         margin-bottom: -1px;
         border: 0;
         border-bottom: 2px solid transparent;
         border-radius: 0;
         background: none;
         color: var(--muted);
-        font: inherit;
-        cursor: pointer;
       }
-      .tabs button:hover:not(:disabled) {
+      .tabs [data-view]:hover {
         background: none;
         color: var(--text);
       }
-      .tabs button[aria-pressed="true"] {
+      .tabs [data-view][aria-pressed="true"] {
         border-bottom-color: var(--accent);
         color: var(--text);
         font-weight: 500;
       }
-
-      /* Sections are a kicker heading over rows */
-      .card {
-        position: relative;
-        margin-bottom: 16px;
+      .tabs .gear {
+        margin-left: auto;
       }
-      .heading {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        min-height: 36px;
-        margin-top: 8px;
+      .tab-alert {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
       }
-      .heading h2 {
-        flex: 1;
+      .round {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--background);
+      }
+      .start {
         display: flex;
-        align-items: center;
-        gap: 6px;
+        flex-direction: column;
+        gap: 16px;
+        padding-top: 16px;
+      }
+      .start h2 {
+        margin: 0 0 4px;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .start p {
+        margin: 0;
         color: var(--muted);
-        font: 10px/1.4 var(--mono);
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
+      }
+      .steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .steps li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 36px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+      }
+      .steps li:first-child {
+        border-top: 0;
+      }
+      .steps b {
+        width: 14px;
+        font: 400 11px var(--mono);
+      }
+
+      .done {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 16px;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      .done p {
+        margin: 0;
+        color: var(--muted);
+      }
+      .done .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text);
+        font-weight: 500;
+      }
+      .done .title svg {
+        color: var(--ok);
+      }
+      .done .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        margin-top: 12px;
+      }
+
+      .empty {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding-top: 28px;
+      }
+      .empty h2 {
+        margin: 8px 0 0;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .empty p {
+        margin: 0 0 8px;
+        color: var(--muted);
+      }
+      .down {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        padding-top: 20px;
+      }
+      .down p {
+        margin: 0;
+      }
+      .down .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--error);
+        font-weight: 500;
+      }
+      .down .retry {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .down code {
+        color: var(--muted);
+        font: 11px var(--mono);
+      }
+      .vault-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: auto 0 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .vault-foot .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--ok);
+      }
+      .vault-foot .quiet {
+        margin-left: auto;
+      }
+
+      .card {
+        margin-bottom: 16px;
       }
       ul {
         margin: 0;
@@ -167,28 +261,6 @@
         color: var(--muted);
         font: 10px/18px var(--mono);
       }
-      li.added {
-        animation: added 2s ease-out;
-      }
-      @keyframes added {
-        from {
-          background: color-mix(in srgb, var(--ok) 25%, transparent);
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        li.added {
-          animation: none;
-        }
-      }
-      .empty {
-        margin: 0;
-        padding: 12px 0;
-        color: var(--muted);
-      }
-      .empty:empty {
-        display: none;
-      }
-
       /* Controls */
       input,
       textarea {
@@ -265,43 +337,15 @@
         background: none;
         color: var(--text);
       }
-      form,
-      .row {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      form.add,
       form.search {
-        flex-direction: row;
+        display: flex;
         align-items: center;
         gap: 4px;
-        padding: 8px 0;
-        border-top: 1px solid var(--line);
-      }
-      form.search {
-        border: 0;
         padding: 12px 0;
       }
-      form.add input,
       form.search input {
         flex: 1;
         min-width: 0;
-      }
-      label {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      label.check {
-        flex-direction: row;
-        align-items: center;
-        gap: 8px;
-        min-height: 36px;
-        border-top: 1px solid var(--line);
-      }
-      .heading + label.check {
-        border-top: 0;
       }
       .buttons {
         display: flex;
@@ -309,22 +353,6 @@
         gap: 8px;
       }
 
-      /* Info popovers hold the explanations that used to sit under headings */
-      .info {
-        margin: 0 0 8px;
-        padding: 0;
-        color: var(--muted);
-      }
-      .info p {
-        margin: 0;
-      }
-
-      /* Status lines */
-      .error,
-      .warning {
-        margin: 8px 0;
-        color: var(--error);
-      }
       p.status {
         display: flex;
         align-items: center;
@@ -438,73 +466,35 @@
         display: none;
       }
     </style>
+    <link rel="stylesheet" href="pdf-controls.css" />
   </head>
   <body>
-    <header class="top">
-      <button
-        id="vault-chip"
-        class="chip"
-        type="button"
-        aria-expanded="false"
-        aria-controls="vault-info"
-        data-access="initializing"
-      >
-        <span class="dot" aria-hidden="true"></span>vault
-        <span id="vault-state" class="state" role="status">opening…</span>
+    <nav class="tabs" aria-label="Sidebar views">
+      <button data-view="mask" data-icon="file" aria-pressed="true">
+        Mask
+      </button>
+      <button data-view="vault" data-icon="originals" aria-pressed="false">
+        Vault<span
+          id="vault-alert"
+          class="tab-alert"
+          title="Vault unavailable"
+          hidden
+        ></span>
       </button>
       <button
+        class="icon gear"
         id="settings"
-        class="icon"
-        type="button"
         data-icon="settings"
         title="Settings"
-      >
-        <span class="sr">Settings</span>
-      </button>
-    </header>
-    <div id="vault-info" class="info" hidden>
-      <p>
-        Your vault is an encrypted store on this device. It opens automatically
-        in this Chrome profile, so anyone using the profile can use it.
-        Originals stay until you delete them in settings.
-      </p>
-      <button
-        id="vault-settings"
-        class="quiet"
-        type="button"
-        data-icon="external"
-      >
-        Open settings
-      </button>
-    </div>
-    <nav class="tabs" aria-label="Sidebar views">
-      <button
-        type="button"
-        data-view="files"
-        data-icon="file"
-        aria-pressed="true"
-      >
-        Files
-      </button>
-      <button
-        type="button"
-        data-view="data"
-        data-icon="originals"
-        aria-pressed="false"
-      >
-        Originals
-      </button>
-      <button
-        type="button"
-        data-view="rules"
-        data-icon="allow"
-        aria-pressed="false"
-      >
-        Rules
-      </button>
+        aria-label="Settings"
+      ></button>
     </nav>
-    <section id="pdf-tools" data-section="files" aria-label="Files">
-      <div id="pdf-empty">
+    <section id="pdf-tools" data-section="mask" aria-label="Mask">
+      <div id="pdf-empty" class="start">
+        <div>
+          <h2>Mask a PDF</h2>
+          <p>Files attached in chat aren't checked</p>
+        </div>
         <label
           id="pdf-drop"
           for="pdf-file"
@@ -524,6 +514,11 @@
             class="sr"
           />
         </label>
+        <ol class="steps">
+          <li><b>1</b>Review what was found</li>
+          <li><b>2</b>Mask, redact or keep each value</li>
+          <li><b>3</b>Insert into chat</li>
+        </ol>
       </div>
       <div id="pdf-file-card" hidden>
         <span class="pdf-file-icon" data-icon="file"></span>
@@ -552,10 +547,11 @@
       <div id="pdf-review" hidden>
         <div class="pdf-toolbar">
           <div class="pdf-modes" aria-label="Preview mode">
-            <button id="pdf-original" type="button" aria-pressed="true">
-              Original</button
-            ><button id="pdf-as-sent" type="button" aria-pressed="false">
+            <button id="pdf-as-sent" type="button" aria-pressed="true">
               Preview
+            </button>
+            <button id="pdf-original" type="button" aria-pressed="false">
+              Original
             </button>
           </div>
           <button
@@ -575,6 +571,7 @@
           ><span id="pdf-page-warning" role="status"></span>
         </div>
         <div id="pdf-all" class="pdf-all" hidden></div>
+        <div id="pdf-add"></div>
         <div id="pdf-preview" aria-label="Document preview"></div>
         <div id="pdf-findings" hidden></div>
         <div id="pdf-hold" role="status" hidden>
@@ -599,79 +596,61 @@
           </button>
         </div>
       </div>
-      <div id="pdf-inserted" hidden>
-        <button id="pdf-another" type="button">Choose another PDF</button>
+      <div id="pdf-inserted" class="done" role="status" hidden>
+        <p class="title" data-icon="check">Inserted into chat</p>
+        <p id="pdf-saved" hidden></p>
+        <div class="buttons">
+          <button id="pdf-another" type="button">Choose another PDF</button>
+          <button id="pdf-vault" class="quiet" hidden>
+            View in Vault<span data-icon="arrow"></span>
+          </button>
+        </div>
       </div>
     </section>
-    <p id="vault-error" class="error" role="alert" hidden></p>
-    <button id="retry-access" type="button" data-icon="retry" hidden>
-      Retry
-    </button>
-    <div id="unlocked" hidden>
-      <section data-section="data" hidden>
-        <div class="card">
-          <form id="lookup" class="search">
-            <label class="sr" for="lookup-marker">Find a placeholder</label
-            ><input
-              id="lookup-marker"
-              type="search"
-              placeholder="Find a placeholder or value"
-              autocomplete="off"
-            /><button
-              type="submit"
-              class="icon"
-              data-icon="search"
-              title="Look up original"
-            >
-              <span class="sr">Look up original</span>
-            </button>
-          </form>
-          <p id="lookup-result" role="status"></p>
-          <ul id="originals"></ul>
-          <p id="originals-note" class="empty"></p>
+    <section data-section="vault" aria-label="Vault" hidden>
+      <div id="vault-error" class="down" role="alert" hidden>
+        <p class="title" data-icon="warning">Vault unavailable</p>
+        <p>
+          Everything in it stays as it was. Masking still works, but Reversible
+          mask and restoring originals are paused.
+        </p>
+        <div class="retry">
+          <button id="retry-access" data-icon="retry">Retry</button
+          ><code id="vault-code"></code>
         </div>
-      </section>
-      <section data-section="rules" hidden>
-        <div class="card">
-          <div class="heading">
-            <h2 data-icon="allow">Always allow</h2>
-          </div>
-          <ul id="allowlist"></ul>
-          <ul id="not-sensitive"></ul>
-          <form id="allowlist-add" class="add">
-            <input
-              id="allowlist-value"
-              aria-label="Value to always allow"
-              placeholder="Add a value"
-              autocomplete="off"
-            /><button type="submit" class="icon" data-icon="add" title="Add">
-              <span class="sr">Add</span>
-            </button>
-          </form>
+      </div>
+      <div id="unlocked" hidden>
+        <div id="originals-note" class="empty">
+          <span class="round" data-icon="originals"></span>
+          <h2>Nothing saved yet</h2>
+          <p>Originals appear here after a reversible mask</p>
+          <button id="mask-file" class="primary">Mask a file</button>
         </div>
-        <div class="card">
-          <div class="heading">
-            <h2 data-icon="flag">Always flag</h2>
-          </div>
-          <p id="recognition-help" hidden>
-            Use Always flag to protect a phrase in future messages and files.
-            New reversible masks alone won’t add matches. Previously saved
-            matches remain active.
-          </p>
-          <ul id="denylist"></ul>
-          <form id="denylist-add" class="add">
-            <input
-              id="denylist-value"
-              aria-label="Phrase to always flag"
-              placeholder="Add a phrase"
-              autocomplete="off"
-            /><button type="submit" class="icon" data-icon="add" title="Add">
-              <span class="sr">Add</span>
-            </button>
-          </form>
-        </div>
-      </section>
-    </div>
+        <form id="lookup" class="search">
+          <label class="sr" for="lookup-marker">Find a placeholder</label
+          ><input
+            id="lookup-marker"
+            type="search"
+            placeholder="Find a placeholder or value"
+            autocomplete="off"
+          /><button
+            type="submit"
+            class="icon"
+            data-icon="search"
+            title="Look up original"
+          >
+            <span class="sr">Look up original</span>
+          </button>
+        </form>
+        <p id="lookup-result" role="status"></p>
+        <ul id="originals"></ul>
+        <footer class="vault-foot">
+          <span class="dot"></span
+          ><span id="vault-state" role="status">Ready</span
+          ><button class="quiet" id="vault-settings">Manage</button>
+        </footer>
+      </div>
+    </section>
     <p id="save-status" class="status" role="status"></p>
     <div id="update" class="row card" hidden>
       <p>An update is ready.</p>

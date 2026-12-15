@@ -130,6 +130,8 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
   await load();
   expect(get("pdf-tools").dataset.state).toBe("review");
   expect(get("pdf-file-name").textContent).toBe("contract.pdf");
+  expect(get("pdf-as-sent").getAttribute("aria-pressed")).toBe("true");
+  get("pdf-original").click();
   expect(get("pdf-preview").textContent).toBe(`Hello ${original}.`);
   get("pdf-as-sent").click();
   expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
@@ -138,7 +140,7 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
   );
   document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
   const mask = document.querySelector<HTMLInputElement>(
-    '.pdf-radio-group input[value="redact"]',
+    '.seg button[data-mode="redact"]',
   )!;
   mask.click();
   await vi.waitFor(() =>
@@ -435,7 +437,7 @@ test("with sends held, a file with nothing unchecked inserts as usual", async ()
  */
 function allControl(action: string): HTMLButtonElement {
   return document.querySelector<HTMLButtonElement>(
-    `#pdf-all [data-all="${action}"]`,
+    `#pdf-all [data-mode="${action}"]`,
   )!;
 }
 /** Wait until a refreshed preview can be inserted. */
@@ -456,12 +458,11 @@ test("controls for all pages change every value at once", async () => {
   });
   await load();
   expect(get("pdf-all").hidden).toBe(false);
-  expect(allControl("include").getAttribute("aria-checked")).toBe("true");
-  allControl("include").click();
+  expect(allControl("replace").getAttribute("aria-pressed")).toBe("true");
+  allControl("keep").click();
   await settled();
-  expect(allControl("include").getAttribute("aria-checked")).toBe("false");
-  expect(allControl("redact").disabled).toBe(true);
-  allControl("include").click();
+  expect(allControl("keep").getAttribute("aria-pressed")).toBe("true");
+  allControl("replace").click();
   await settled();
   expect(allControl("replace").getAttribute("aria-pressed")).toBe("true");
   allControl("redact").click();
@@ -521,24 +522,23 @@ test("without the vault, a PDF review warns up front and only masks", async () =
   expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
   document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
   const reversible = document.querySelector<HTMLInputElement>(
-    '.pdf-value-controls input[value="replace"]',
+    '.pdf-value-controls button[data-mode="replace"]',
   )!;
   expect(reversible.disabled).toBe(true);
   expect(reversible.title).toBe(VAULT_DOWN_REASON);
 
   // Values brought back are masked, since nothing can be reversibly masked
-  allControl("include").click();
+  allControl("keep").click();
   await settled();
-  allControl("include").click();
+  allControl("redact").click();
   await settled();
   expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
   get("pdf-insert").click();
   await vi.waitFor(() =>
     expect(get("pdf-tools").dataset.state).toBe("inserted"),
   );
-  expect(get("pdf-status").textContent).toBe(
-    "Inserted with every included value masked.",
-  );
+  expect(get("pdf-inserted").textContent).toContain("Inserted into chat");
+  expect(get("pdf-vault").hidden).toBe(true);
   const inserted = JSON.stringify(
     requests().find((request) => request.type === "pdf-insert"),
   );
@@ -562,4 +562,88 @@ test("says up front when names and addresses weren't checked in a PDF", async ()
 test("shows no model warning when the model checked the PDF", async () => {
   await load();
   expect(get("pdf-model-down").hidden).toBe(true);
+});
+
+test("an unsupported reversible selection never becomes a permanent mask", async () => {
+  await load();
+  get("pdf-larger").click();
+  const command = viewerOpen.mock.calls[0][1];
+  const before = previewCount;
+  command({
+    type: "manual",
+    choice: "replace",
+    pageIndex: 0,
+    start: 0,
+    end: 5,
+  });
+  await tick();
+  expect(previewCount).toBe(before);
+  expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
+  expect(get("pdf-status").textContent).toContain("Reversible mask");
+});
+
+test("a scoped selection preserves its exact approved marker through Keep, Undo and insertion", async () => {
+  // Simulate an eligible scan and an approved marker without authorizing a provider.
+  vi.spyOn(
+    await import("./scoped-restoration"),
+    "SCOPED_RESTORATION",
+    "get",
+  ).mockReturnValue(true);
+  const marker = "[[CUSTOM_AB12]]";
+  extraction.mockResolvedValue({
+    pages: [{ pageNumber: 1, text: "orchid orchid", blocks: [], warnings: [] }],
+    warnings: [],
+  });
+  send.mockImplementation(async (request: PdfRequest) => {
+    if (request.type === "pdf-scan")
+      return { ...(await answer(request)), reversibleManual: true };
+    if (request.type === "pdf-preview" && request.chunks[0].manual?.length) {
+      const chunk = request.chunks[0];
+      const manual = chunk.manual![0];
+      const { start, end } = manual;
+      const replacement = manual.action === "replace" ? marker : "[CUSTOM]";
+      exact = {
+        previewId: String(++previewCount),
+        policyVersion: "p1",
+        chunks: [
+          {
+            id: chunk.id,
+            text:
+              chunk.text.slice(0, start) + replacement + chunk.text.slice(end),
+            edits: [{ start, end, replacement }],
+          },
+        ],
+      };
+      return exact;
+    }
+    return answer(request);
+  });
+  await load();
+  get("pdf-larger").click();
+  const command = viewerOpen.mock.calls[0][1];
+  command({
+    type: "manual",
+    choice: "replace",
+    pageIndex: 0,
+    start: 7,
+    end: 13,
+  });
+  await settled();
+  expect(get("pdf-preview").textContent).toBe("orchid " + marker);
+  const id =
+    get("pdf-preview").querySelector<HTMLElement>(".manual")!.dataset.findingId;
+  command({ type: "action", id, action: "keep" });
+  await settled();
+  expect(get("pdf-preview").textContent).toBe("orchid orchid");
+  command({ type: "undo-mask" });
+  await settled();
+  expect(get("pdf-preview").textContent).toBe("orchid " + marker);
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(get("pdf-saved").textContent).toBe("1 original saved to Vault");
+  expect(requests()).toContainEqual(
+    expect.objectContaining({ type: "pdf-insert", text: "orchid " + marker }),
+  );
 });

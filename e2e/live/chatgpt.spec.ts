@@ -105,9 +105,7 @@ test("live: allowlist and global off apply to the real composer", async ({
 }) => {
   await composer.fill(SAMPLE);
   await found(badge, 2);
-  const panel = await extension.panel();
-  await panel.locator('[data-view="data"]').click();
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   await panel.locator("#allowlist-value").fill(EMAIL);
   await panel.locator("#allowlist-add button").click();
   await expect(panel.locator("#allowlist")).toContainText(EMAIL);
@@ -148,18 +146,17 @@ test("live: Always allow persists and rechecks an unchanged draft", async ({
   await expect(composer).toContainText("[[EMAIL_");
   await badge.click(".undo");
   const panel = await extension.panel();
-  await panel.locator('[data-view="data"]').click();
+  await panel.locator('[data-view="vault"]').click();
   const row = panel.locator("#originals li").filter({ hasText: EMAIL });
   await row.locator(".original-menu-toggle").click();
   await row.locator('[data-action="allow"]').click();
   await expect
     .poll(async () => (await badge.state(".dot")).title)
     .toBe("Checked · nothing found");
-  await panel.locator('[data-view="rules"]').click();
-  await expect(panel.locator("#not-sensitive")).toContainText(EMAIL);
-  await panel.reload();
-  await panel.locator('[data-view="rules"]').click();
-  await expect(panel.locator("#not-sensitive")).toContainText(EMAIL);
+  const rules = await extension.options();
+  await expect(rules.locator("#not-sensitive")).toContainText(EMAIL);
+  await rules.reload();
+  await expect(rules.locator("#not-sensitive")).toContainText(EMAIL);
 });
 
 for (const method of ["button", "Enter"] as const) {
@@ -194,13 +191,13 @@ for (const method of ["button", "Enter"] as const) {
       /\[\[EMAIL_[A-Z0-9]+\]\]/,
     )![0];
     if (method === "button") {
-      await badge.click(".choose");
+      await badge.click('.preview [data-mode="keep"]');
       await expect
         .poll(async () => (await badge.state(".pseudonymize")).text)
         .toBe("Send as is");
       await badge.click(".pseudonymize");
     } else {
-      expect((await badge.state(".pseudonymize")).text).toBe("Apply & send");
+      expect((await badge.state(".pseudonymize")).text).toBe("Mask 1 and send");
       await badge.click(".pseudonymize");
     }
     await expect(userMessages).toHaveCount(before + 1, {
@@ -348,10 +345,10 @@ test("live: choosing findings preserves the skipped value and commits the displa
   await composer.fill(`Contact ${EMAIL} / ${card}`);
   await found(badge, 2);
   await openBadge(badge);
-  await badge.click(`.choose[aria-label="Include ${card}"]`);
+  await badge.click(`[aria-label="Action for ${card}"] [data-mode="keep"]`);
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Apply");
+    .toBe("Mask 1");
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);
@@ -391,7 +388,7 @@ test("live: opt-in paste replaces locally with quick Undo and never sends", asyn
 
   await expect
     .poll(async () => (await badge.state(".paste-toast")).text)
-    .toContain("Masked 2 items");
+    .toContain("Masked 2");
   await expect(userMessagesIn(chat)).toHaveCount(before);
   await badge.click(".toast-undo");
   await expect(composer).toHaveText(SAMPLE);

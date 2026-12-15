@@ -4,16 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Review document · DataFog</title>
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="pdf-viewer.css" />
+    <link rel="stylesheet" href="pdf-controls.css" />
   </head>
   <body>
     <header>
       <img src="icons/icon32.png" width="24" height="24" alt="DataFog" />
       <h1 id="file-name">Document review</h1>
       <div class="view-tabs" aria-label="Document view">
-        <button id="original" type="button" aria-pressed="true">Original</button
-        ><button id="as-sent" type="button" aria-pressed="false">
-          Preview
+        <button id="as-sent" type="button" aria-pressed="true">Preview</button>
+        <button id="original" type="button" aria-pressed="false">
+          Original
         </button>
       </div>
       <button
@@ -53,15 +55,10 @@
         <div id="all-controls" class="pdf-all" hidden></div>
         <div class="finding-scroll">
           <table id="finding-table" aria-labelledby="finding-count" hidden>
-            <thead>
-              <tr>
-                <th scope="col">Entity</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
             <tbody id="finding-list"></tbody>
           </table>
         </div>
+        <div id="pdf-add"></div>
         <div class="actions">
           <button id="copy" type="button">Copy preview</button
           ><button id="insert" class="primary" type="button">

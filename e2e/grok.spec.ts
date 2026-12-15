@@ -53,7 +53,7 @@ for (const sendMethod of ["button", "Enter"] as const) {
       .toContain("Choose how to send this message.");
     await expect
       .poll(async () => (await badge.state(".pseudonymize")).text)
-      .toBe("Apply & send");
+      .toBe("Mask 2 and send");
     await send();
     if (sendMethod === "button") {
       await expect(chat.locator("#sent-count")).toHaveText("0");

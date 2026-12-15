@@ -1084,7 +1084,7 @@ test("holds repeated native sends until an explicit popup choice", async () => {
   expect(native.dispatchEvent(event)).toBe(false);
   expect(panel.hidden).toBe(false);
   expect(panelButton("pseudonymize").hidden).toBe(false);
-  expect(panelButton("pseudonymize").textContent).toBe("Apply & send");
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
   expect(panelButton("send").hidden).toBe(true);
 });
 
@@ -1499,7 +1499,9 @@ const CHOOSABLE = [
 function choices(): NodeListOf<HTMLButtonElement> {
   return document
     .querySelector("datafog-badge")!
-    .shadowRoot!.querySelectorAll<HTMLButtonElement>(".choose");
+    .shadowRoot!.querySelectorAll<HTMLButtonElement>(
+      '.preview li [data-mode="keep"]',
+    );
 }
 function selectionReply(request: Request): unknown {
   if (request.type !== "scan" && request.type !== "select") return {};
@@ -1525,22 +1527,86 @@ function selectionReply(request: Request): unknown {
     })),
   };
 }
+test("a phrase that overlaps existing findings restores the prior preview", async () => {
+  const scans: string[][] = [];
+  const box = await start(async (request) => {
+    if (request.type === "scan") scans.push(request.phrases ?? []);
+    return selectionReply(request);
+  });
+  await type(box, "jane@example.com john@example.com");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const input = root.querySelector<HTMLInputElement>(".maskadd input")!;
+  input.value = "example.com";
+  input.dispatchEvent(new Event("input"));
+  expect(root.querySelector(".maskadd span")!.textContent).toBe("2 matches");
+  root
+    .querySelector(".maskadd")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(scans.slice(-3)).toEqual([[], ["example.com"], []]);
+  expect(choices()).toHaveLength(2);
+  expect(box.value).toBe("jane@example.com john@example.com");
+});
+
+test("an added phrase stays flagged after edits while it's still in the draft", async () => {
+  const scans: string[][] = [];
+  const box = await start(async (request) => {
+    if (request.type !== "scan" && request.type !== "select") return {};
+    if (request.type === "scan") scans.push(request.phrases ?? []);
+    const at = request.text.indexOf("Atlas");
+    const added = request.phrases?.includes("Atlas") && at >= 0;
+    return {
+      seq: request.seq,
+      enabled: true,
+      counts: added ? { CUSTOM: 1 } : {},
+      blockSends: true,
+      previewId: "p",
+      findings: added
+        ? [
+            {
+              entityType: "CUSTOM",
+              original: "Atlas",
+              marker: "[[CUSTOM_A]]",
+              start: at,
+              end: at + 5,
+              action: "replace",
+              kept: false,
+            },
+          ]
+        : [],
+    };
+  });
+  await type(box, "Project Atlas launches");
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const input = root.querySelector<HTMLInputElement>(".maskadd input")!;
+  input.value = "Atlas";
+  input.dispatchEvent(new Event("input"));
+  root
+    .querySelector(".maskadd")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  await type(box, "Project Atlas launches today");
+  expect(scans.at(-1)).toEqual(["Atlas"]);
+  await type(box, "Project launches today");
+  expect(scans.at(-1)).toEqual([]);
+});
+
 test("selection shows exact refreshed tokens, preserves choices on recheck and resets on edit", async () => {
   const box = await start(async (request) => selectionReply(request));
   await type(box, "jane@example.com john@example.com");
   choices()[1].focus();
   choices()[1].click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(choices()[1].getAttribute("aria-checked")).toBe("false");
-  expect(panelButton("pseudonymize").textContent).toBe("Apply");
+  expect(choices()[1].getAttribute("aria-pressed")).toBe("true");
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 1");
   expect(
     document.querySelector("datafog-badge")!.shadowRoot!.activeElement,
   ).toBe(choices()[1]);
   await fromWorker({ type: "recheck" });
   await vi.advanceTimersByTimeAsync(0);
-  expect(choices()[1].getAttribute("aria-checked")).toBe("false");
+  expect(choices()[1].getAttribute("aria-pressed")).toBe("true");
   await type(box, "jane@example.com john@example.com!");
-  expect(choices()[1].getAttribute("aria-checked")).toBe("true");
+  expect(choices()[1].getAttribute("aria-pressed")).toBe("false");
 });
 test("row modes refresh the reservation and popup has no Always allow shortcut", async () => {
   const seen: Request[] = [];
@@ -1552,7 +1618,9 @@ test("row modes refresh the reservation and popup has no Always allow shortcut",
   choices()[1].click();
   await vi.advanceTimersByTimeAsync(0);
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  root.querySelector<HTMLInputElement>('li .mode[data-mode="redact"]')!.click();
+  root
+    .querySelector<HTMLInputElement>('li button[data-mode="redact"]')!
+    .click();
   await vi.advanceTimersByTimeAsync(0);
   expect(seen).toContainEqual(
     expect.objectContaining({
@@ -1572,7 +1640,7 @@ test("header buttons mask every value one way at once", async () => {
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   const all = (mode: string): HTMLButtonElement =>
-    root.querySelector<HTMLButtonElement>(`.mode-all[data-mode="${mode}"]`)!;
+    root.querySelector<HTMLButtonElement>(`.bulk button[data-mode="${mode}"]`)!;
   expect(all("replace").getAttribute("aria-pressed")).toBe("true");
   all("redact").click();
   await vi.advanceTimersByTimeAsync(0);
@@ -1590,8 +1658,8 @@ test("header buttons mask every value one way at once", async () => {
   expect(all("replace").getAttribute("aria-pressed")).toBe("false");
   expect(
     Array.from(
-      root.querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]'),
-    ).map((radio) => radio.checked),
+      root.querySelectorAll<HTMLInputElement>('li button[data-mode="redact"]'),
+    ).map((radio) => radio.getAttribute("aria-pressed") === "true"),
   ).toEqual([true, true]);
   all("replace").click();
   await vi.advanceTimersByTimeAsync(0);
@@ -1604,23 +1672,19 @@ test("include all leaves every value out, then puts them all back", async () => 
   const box = await start(async (request) => selectionReply(request));
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  const includeAll = root.querySelector<HTMLButtonElement>(".choose-all")!;
+  const bulk = (mode: string) =>
+    root.querySelector<HTMLButtonElement>(`.bulk [data-mode="${mode}"]`)!;
   choices()[1].click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(includeAll.getAttribute("aria-checked")).toBe("mixed");
-  includeAll.click();
+  expect(root.querySelector(".bulk [aria-pressed=true]")).toBeNull();
+  bulk("keep").click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(includeAll.getAttribute("aria-checked")).toBe("true");
-  includeAll.click();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(includeAll.getAttribute("aria-checked")).toBe("false");
-  expect(
-    Array.from(choices()).map((choice) => choice.getAttribute("aria-checked")),
-  ).toEqual(["false", "false"]);
   expect(panelButton("pseudonymize").disabled).toBe(true);
-  expect(root.querySelector<HTMLButtonElement>(".mode-all")!.disabled).toBe(
-    true,
-  );
+  expect(bulk("keep").getAttribute("aria-pressed")).toBe("true");
+  bulk("replace").click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bulk("replace").getAttribute("aria-pressed")).toBe("true");
+  expect(panelButton("pseudonymize").disabled).toBe(false);
 });
 test("late selection response cannot restore a stale draft's checkbox choices or preview", async () => {
   let resolve!: (value: unknown) => void;
@@ -1643,8 +1707,8 @@ test("late selection response cannot restore a stale draft's checkbox choices or
   });
   await vi.advanceTimersByTimeAsync(0);
   expect(box.value).toBe("new draft");
-  expect(choices()[0].getAttribute("aria-checked")).toBe("true");
-  expect(panelButton("pseudonymize").textContent).toBe("Apply");
+  expect(choices()[0].getAttribute("aria-pressed")).toBe("false");
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 2");
 });
 
 test("failed selection refreshes intended skips and disables both transforms when all are skipped", async () => {
@@ -1659,7 +1723,7 @@ test("failed selection refreshes intended skips and disables both transforms whe
   await type(box, "jane@example.com john@example.com");
   choices()[0].click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(choices()[0].getAttribute("aria-checked")).toBe("false");
+  expect(choices()[0].getAttribute("aria-pressed")).toBe("true");
   expect(
     document
       .querySelector("datafog-badge")!
@@ -1670,14 +1734,17 @@ test("failed selection refreshes intended skips and disables both transforms whe
   expect(panelButton("pseudonymize").disabled).toBe(true);
   expect(
     Array.from(choices()).every(
-      (choice) => choice.getAttribute("aria-checked") === "false",
+      (choice) => choice.getAttribute("aria-pressed") === "true",
     ),
   ).toBe(true);
-  expect(panelButton("pseudonymize").textContent).toBe("Apply");
-  choices()[0].click();
+  expect(panelButton("pseudonymize").textContent).toBe("Nothing to mask");
+  document
+    .querySelector("datafog-badge")!
+    .shadowRoot!.querySelector<HTMLButtonElement>('li [data-mode="replace"]')!
+    .click();
   await vi.advanceTimersByTimeAsync(0);
   expect(panelButton("pseudonymize").disabled).toBe(false);
-  expect(panelButton("pseudonymize").textContent).toBe("Apply");
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 1");
 });
 
 function replacementReply(request: Request): unknown {
@@ -1731,7 +1798,7 @@ test("intercepted primary waits for durable save and sends the applied current d
   const sent = watchSent();
   await type(box, "jane@example.com");
   expect(pressEnter(box)).toBe(false);
-  expect(panelButton("pseudonymize").textContent).toBe("Apply & send");
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
   expect(pressEnter(box)).toBe(false);
   expect(sent).not.toHaveBeenCalled();
   expect(pressEnter(box, true)).toBe(false);
@@ -1749,8 +1816,8 @@ test("intercepted primary waits for durable save and sends the applied current d
   expect(
     document
       .querySelector("datafog-badge")!
-      .shadowRoot!.querySelector<HTMLElement>(".paste-toast")!.hidden,
-  ).toBe(true);
+      .shadowRoot!.querySelector<HTMLElement>(".paste-toast")!.textContent,
+  ).toContain("Masked 1 and sent");
 });
 test.each(["failed", "edited", "policy"])(
   "intercepted Replace never sends after a %s save outcome",
@@ -1875,7 +1942,7 @@ test("paste replacement is opt-in, uses the exact preview, offers Undo and never
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   expect(root.querySelector<HTMLElement>(".paste-toast")!.hidden).toBe(false);
   expect(root.querySelector(".paste-toast")!.textContent).toContain(
-    "Masked 1 item · Undo",
+    "Masked 1 · Undo",
   );
   root.querySelector<HTMLButtonElement>(".toast-undo")!.click();
   await vi.advanceTimersByTimeAsync(0);
@@ -1955,7 +2022,7 @@ test("failed intercepted scan retains send intent through retry and confirmed re
     .shadowRoot!.querySelector<HTMLButtonElement>(".retry")!
     .click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(panelButton("pseudonymize").textContent).toBe("Apply & send");
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
   panelButton("pseudonymize").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(box.value).toBe("[[EMAIL_A]]");
@@ -2030,19 +2097,22 @@ test("mixed row choices apply one saved batch and one Undo restores both occurre
   await type(box, original);
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   root
-    .querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]')[1]
+    .querySelectorAll<HTMLInputElement>('li button[data-mode="redact"]')[1]
     .click();
   await vi.advanceTimersByTimeAsync(0);
   expect(
-    root.querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]')[1]
-      .checked,
+    root
+      .querySelectorAll<HTMLInputElement>('li button[data-mode="redact"]')[1]
+      .getAttribute("aria-pressed") === "true",
   ).toBe(true);
   expect(root.activeElement).toBe(
-    root.querySelectorAll<HTMLInputElement>('li .mode[data-mode="redact"]')[1],
+    root.querySelectorAll<HTMLInputElement>('li button[data-mode="redact"]')[1],
   );
   panelButton("pseudonymize").click();
   expect(box.value).toBe(original);
-  expect(root.querySelector<HTMLInputElement>(".mode")!.disabled).toBe(true);
+  expect(root.querySelector<HTMLInputElement>(".seg button")!.disabled).toBe(
+    true,
+  );
   finish({
     applied: true,
     saved: true,
@@ -2099,13 +2169,16 @@ test("late row mode response cannot revive choices after editing the draft", asy
   );
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
-  root.querySelector<HTMLInputElement>('li .mode[data-mode="redact"]')!.click();
+  root
+    .querySelector<HTMLInputElement>('li button[data-mode="redact"]')!
+    .click();
   await type(box, "jane@example.com john@example.com!");
   finish(selectionReply(pending));
   await vi.advanceTimersByTimeAsync(0);
   expect(
-    root.querySelector<HTMLInputElement>('li .mode[data-mode="replace"]')!
-      .checked,
+    root
+      .querySelector<HTMLInputElement>('li button[data-mode="replace"]')!
+      .getAttribute("aria-pressed") === "true",
   ).toBe(true);
   expect(box.value).toBe("jane@example.com john@example.com!");
 });
@@ -2156,11 +2229,10 @@ test("holds a send when the only value couldn't be checked, until Send anyway", 
 
   expect(pressEnter(box)).toBe(false);
   expect(sent).not.toHaveBeenCalled();
-  // Nothing can be applied, so only Send anyway is offered
-  expect(panelButton("pseudonymize").hidden).toBe(true);
+  expect(panelButton("pseudonymize").textContent).toBe("Send as is");
   expect(unresolvedRows()).toHaveLength(1);
 
-  panelButton("send").click();
+  panelButton("pseudonymize").click();
   expect(sent).toHaveBeenCalledOnce();
 });
 
@@ -2291,17 +2363,17 @@ test("without the vault, the popup warns up front, Reversible mask says why it's
     `1 found · ${VAULT_DOWN.title}`,
   );
   const reversible = root.querySelector<HTMLButtonElement>(
-    'li .mode[data-mode="replace"]',
+    'li button[data-mode="replace"]',
   )!;
   expect(reversible.disabled).toBe(true);
   expect(reversible.title).toBe(VAULT_DOWN_REASON);
   expect(reversible.getAttribute("aria-description")).toBe(VAULT_DOWN_REASON);
   expect(
-    root.querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
+    root.querySelector<HTMLButtonElement>('li button[data-mode="redact"]')!
       .title,
   ).toBe("");
   expect(
-    root.querySelector<HTMLButtonElement>('li .mode[data-mode="redact"]')!
+    root.querySelector<HTMLButtonElement>('li button[data-mode="redact"]')!
       .disabled,
   ).toBe(false);
   panelButton("pseudonymize").click();
@@ -2335,12 +2407,12 @@ test("without the vault and the model, both warnings show and the All Reversible
           modelUnavailable: true,
           findings: [
             { ...email, start: 12, end: 28 },
-            { ...email, start: 33, end: 49 },
+            { ...email, original: "john@example.com", start: 33, end: 49 },
           ],
         }
       : maskOnlyReply(request),
   );
-  await type(box, "my email is jane@example.com and jane@example.com");
+  await type(box, "my email is jane@example.com and john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   expect(
     [...root.querySelectorAll(".notice strong")].map(
@@ -2348,12 +2420,12 @@ test("without the vault and the model, both warnings show and the All Reversible
     ),
   ).toEqual([VAULT_DOWN.title, MODEL_DOWN.title]);
   const all = root.querySelector<HTMLButtonElement>(
-    '.mode-all[data-mode="replace"]',
+    '.bulk button[data-mode="replace"]',
   )!;
   expect(all.disabled).toBe(true);
   expect(all.title).toBe(VAULT_DOWN_REASON);
   expect(
-    root.querySelector<HTMLButtonElement>('.mode-all[data-mode="redact"]')!
+    root.querySelector<HTMLButtonElement>('.bulk button[data-mode="redact"]')!
       .disabled,
   ).toBe(false);
 });

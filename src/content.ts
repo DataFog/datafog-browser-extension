@@ -26,7 +26,8 @@ import {
   watchAnswers,
 } from "./originals";
 import { clickSend, watchPage } from "./page";
-import { loadSettings } from "./settings";
+import { phraseMatches, type MaskAction } from "./mask-controls";
+import { loadSettings, saveSettings } from "./settings";
 import { claimPage, isRetired, onRetire } from "./single";
 import { siteFor } from "./site";
 import { PENDING_UPDATE } from "./update";
@@ -67,7 +68,7 @@ let lastContent = "";
 type ScanState =
   | { kind: "idle" | "dirty" | "disabled" }
   | { kind: "checking"; text: string; seq: number }
-  | { kind: "checked"; text: string; found: boolean }
+  | { kind: "checked"; text: string; found: boolean; unresolvedOnly: boolean }
   | { kind: "unavailable"; text: string; code: string };
 let scanState: ScanState = { kind: "idle" };
 let redaction: Redaction | null = null;
@@ -92,6 +93,7 @@ let findings: ReviewItem[] = [];
 let kept: KeepPlace[] = [];
 let redacted: KeepPlace[] = [];
 let choicesText = "";
+let phrases: string[] = [];
 let previewId: string | undefined;
 // Whether the last check was made without the vault, so only Mask works
 let maskOnly = false;
@@ -144,10 +146,11 @@ const badge = new Badge({
   undo: undoRedaction,
   redo: redoRedaction,
   send: sendAnyway,
-  choose: (index) => void chooseFinding(index),
-  mode: (index, mode) => void chooseFinding(index, mode),
-  chooseAll: (include) => void chooseAll(include),
-  modeAll: (mode) => void modeAll(mode),
+  mode: (original, mode) => void chooseFinding(original, mode),
+  modeAll: (mode) => void chooseFinding(null, mode),
+  count: (phrase) =>
+    composer ? phraseMatches(readText(composer), phrase).length : 0,
+  add: (phrase) => void addPhrase(phrase),
   retry: () => void refreshPolicy(),
 });
 
@@ -268,6 +271,7 @@ async function scanNow(force = false): Promise<void> {
     kept = [];
     redacted = [];
     choicesText = text;
+    keepPhrases(text);
   }
   // Anything typed since means the redaction no longer lines up with the text
   badge.offer({
@@ -289,6 +293,7 @@ async function scanNow(force = false): Promise<void> {
     type: "scan",
     seq: mine,
     text,
+    ...draftFlags(),
     ...(kept.length ? { keep: kept } : {}),
     ...(redacted.length
       ? {
@@ -322,12 +327,20 @@ async function scanNow(force = false): Promise<void> {
   previewId = response.previewId;
   maskOnly = response.maskOnly === true;
   badge.setMaskOnly(maskOnly);
-  badge.preview(findings);
+  badge.preview(findings.map((f) => ({ ...f, added: addedPhrase(f) })));
   // Values that couldn't be checked stay as typed, so they count as found:
   // a held send waits for the user to deal with them
   const setAside = response.unresolved ?? [];
-  const found = Object.keys(response.counts).length > 0 || setAside.length > 0;
-  scanState = { kind: "checked", text, found };
+  const found =
+    findings.length > 0 ||
+    Object.keys(response.counts).length > 0 ||
+    setAside.length > 0;
+  scanState = {
+    kind: "checked",
+    text,
+    found,
+    unresolvedOnly: !findings.length && setAside.length > 0,
+  };
   // What isn't working is said up front, whatever was found
   const notices = [
     ...(response.maskOnly ? [VAULT_DOWN] : []),
@@ -520,6 +533,7 @@ function schedule(delay: number): void {
       : undefined;
   operationId++;
   redaction = null;
+  keepPhrases(composer ? readText(composer) : "");
   findings = [];
   previewId = undefined;
   badge.preview([]);
@@ -733,57 +747,98 @@ function updateAction(state: ActionState): void {
 }
 
 /**
- * Include or leave out one value, or set its action.
+ * Keep the added phrases that still appear in the draft, so an edit doesn't
+ * quietly stop masking them.
  *
- * @param index The value's row in the preview.
- * @param mode The action to set, or none to flip whether it's included.
+ * @param text The draft as it is now.
  */
-async function chooseFinding(
-  index: number,
-  mode?: "replace" | "redact",
-): Promise<void> {
-  const finding = findings[index];
-  if (finding?.start === undefined || finding.end === undefined) return;
-  const place = { start: finding.start, end: finding.end };
-  const same = (other: KeepPlace): boolean =>
-    other.start === place.start && other.end === place.end;
-  const next = mode
-    ? kept
-    : kept.some(same)
-      ? kept.filter((other) => !same(other))
-      : [...kept, place];
-  const nextRedacted = mode
-    ? [
-        ...redacted.filter((other) => !same(other)),
-        ...(mode === "redact" ? [place] : []),
-      ]
-    : redacted;
-  await select(next, nextRedacted);
+function keepPhrases(text: string) {
+  phrases = phrases.filter((phrase) => phraseMatches(text, phrase).length);
+  badge.resetDraft(phrases);
 }
 
-/** Where each value in the preview sits in the draft. */
-function previewPlaces(): KeepPlace[] {
-  return findings.flatMap(({ start, end }) =>
-    start === undefined || end === undefined ? [] : [{ start, end }],
+function draftFlags() {
+  return phrases.length ? { phrases: [...phrases] } : {};
+}
+function addedPhrase(item: ReviewItem) {
+  return phrases.find(
+    (phrase) => phrase.toLowerCase() === item.original.toLowerCase(),
   );
 }
 
-/**
- * Include every value, or leave them all out.
- *
- * @param include Whether to include them.
- */
-async function chooseAll(include: boolean): Promise<void> {
-  await select(include ? [] : previewPlaces(), redacted);
+async function addPhrase(phrase: string) {
+  if (
+    !composer ||
+    scanState.kind !== "checked" ||
+    actionState.kind === "working" ||
+    readText(composer) !== scanState.text ||
+    !phraseMatches(scanState.text, phrase).length
+  )
+    return;
+  if (phrases.some((p) => p.toLowerCase() === phrase.toLowerCase())) return;
+  phrases.push(phrase);
+  pasteIntent = null;
+  const mine = revision;
+  await scanNow(true);
+  if (mine !== revision || scanState.kind !== "checked") return;
+  if (!findings.some((f) => addedPhrase(f) === phrase)) {
+    phrases.pop();
+    // Restore the reservation for the visible choices after an overlapping flag.
+    await scanNow(true);
+    if (mine !== revision || scanState.kind !== "checked") return;
+    updateAction({
+      kind: "failed",
+      message: "Couldn't add that phrase. Check for overlapping values.",
+    });
+  }
 }
 
-/**
- * Set the same action for every value.
- *
- * @param mode The action.
- */
-async function modeAll(mode: "replace" | "redact"): Promise<void> {
-  await select(kept, mode === "redact" ? previewPlaces() : []);
+function updateSelection() {
+  if (!composer || !enabled || isRetired()) return;
+  const selection = window.getSelection();
+  let phrase = "";
+  if (composer instanceof HTMLTextAreaElement) {
+    if (document.activeElement === composer)
+      phrase = composer.value.slice(
+        composer.selectionStart,
+        composer.selectionEnd,
+      );
+  } else if (
+    selection?.rangeCount &&
+    !selection.isCollapsed &&
+    composer.contains(selection.getRangeAt(0).commonAncestorContainer)
+  )
+    phrase = selection.toString();
+  phrase = phrase.trim();
+  badge.showSelection(
+    phrase && phraseMatches(readText(composer), phrase).length ? phrase : "",
+  );
+}
+document.addEventListener("selectionchange", updateSelection);
+document.addEventListener("select", updateSelection);
+
+async function chooseFinding(original: string | null, mode: MaskAction) {
+  const places: KeepPlace[] = [];
+  const phrase =
+    original === null
+      ? undefined
+      : phrases.find((p) => p.toLowerCase() === original.toLowerCase());
+  for (const item of findings) {
+    if (
+      original !== null &&
+      item.original !== original &&
+      (!phrase || addedPhrase(item) !== phrase)
+    )
+      continue;
+    if (item.start !== undefined && item.end !== undefined)
+      places.push({ start: item.start, end: item.end });
+  }
+  const other = (p: KeepPlace) =>
+    !places.some((place) => place.start === p.start && place.end === p.end);
+  await select(
+    [...kept.filter(other), ...(mode === "keep" ? places : [])],
+    [...redacted.filter(other), ...(mode === "redact" ? places : [])],
+  );
 }
 
 /**
@@ -821,6 +876,7 @@ async function select(
     text,
     seq: scan,
     previewId: reservation,
+    ...draftFlags(),
     keep: next,
     redact: nextRedacted.filter(
       (place) =>
@@ -859,7 +915,7 @@ async function select(
   previewId = response.previewId;
   maskOnly = response.maskOnly === true;
   badge.setMaskOnly(maskOnly);
-  badge.preview(findings);
+  badge.preview(findings.map((f) => ({ ...f, added: addedPhrase(f) })));
   updateAction({ kind: "idle" });
 }
 
@@ -892,7 +948,7 @@ async function transform(
     }
   >(
     mixed
-      ? { type: "apply", text, previewId: previewId ?? "" }
+      ? { type: "apply", text, previewId: previewId ?? "", ...draftFlags() }
       : { type: "pseudonymize", text, ...(previewId ? { previewId } : {}) },
   );
   if (
@@ -959,6 +1015,7 @@ async function transform(
     });
     return;
   }
+  const flags = badge.flags();
   const applied = await replaceFound(element, text, response);
   if (
     composer !== element ||
@@ -979,14 +1036,29 @@ async function transform(
         ? "Originals saved, but the editor did not accept the change. Nothing was sent."
         : "The editor didn't take the full change. Check your draft before sending.",
   });
-  if (applied && !sendAfter)
-    badge.replaced(
-      response.edits.length,
-      mixed && (response.redacted ?? 0) > 0 ? "Applied" : "Masked",
-    );
-  if (applied && sendAfter) {
-    badge.close();
-    sendAnyway();
+  if (applied) {
+    badge.replaced(response.edits.length, sendAfter);
+    if (sendAfter) {
+      badge.close();
+      sendAnyway();
+    }
+    await saveFlags(flags);
+  }
+}
+
+async function saveFlags(flags: string[]) {
+  if (!flags.length) return;
+  try {
+    const settings = await loadSettings();
+    await saveSettings({
+      ...settings,
+      denylist: [...new Set([...settings.denylist, ...flags])],
+    });
+  } catch {
+    updateAction({
+      kind: "failed",
+      message: "Couldn't save Always flag. Add the phrase in settings.",
+    });
   }
 }
 
@@ -997,10 +1069,16 @@ async function applyComposer(): Promise<void> {
     scanState.kind !== "checked"
   )
     return;
-  if (findings.length > 0 && findings.every((item) => item.kept)) {
+  if (
+    scanState.unresolvedOnly ||
+    (findings.length > 0 &&
+      findings.every((item) => item.kept || item.action === "keep"))
+  ) {
     if (sendState.kind === "warned" && sendState.text === readText(composer)) {
+      const flags = badge.flags();
       badge.close();
       sendAnyway();
+      await saveFlags(flags);
     }
     return;
   }
@@ -1278,6 +1356,8 @@ function redoRedaction(): void {
  */
 function bind(element: HTMLElement): void {
   composer = element;
+  phrases = [];
+  badge.resetDraft();
   revision++;
   lastScanned = "";
   redaction = null;
@@ -1356,6 +1436,8 @@ onRetire(() => {
   composers.disconnect();
   edits.disconnect();
   answerVisibility.dispose();
+  document.removeEventListener("selectionchange", updateSelection);
+  document.removeEventListener("select", updateSelection);
   badge.destroy();
 });
 

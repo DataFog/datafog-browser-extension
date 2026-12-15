@@ -197,14 +197,15 @@ export async function redactAll(badge: ClosedShadow): Promise<void> {
   const count = (await badge.state(rows)).matches;
   for (let index = 0; index < count; index++) {
     const row = `${rows}:nth-child(${index + 1})`;
-    if ((await badge.state(`${row} .choose`)).checked !== "true") continue;
-    const selector = `${row} .mode[data-mode="redact"]`;
+    if ((await badge.state(`${row} [data-mode="keep"]`)).pressed === "true")
+      continue;
+    const selector = `${row} button[data-mode="redact"]`;
     await expect
       .poll(async () => (await badge.state(selector)).disabled)
       .toBe(false);
     await badge.click(selector);
     await expect
-      .poll(async () => (await badge.state(selector)).checked)
+      .poll(async () => (await badge.state(selector)).pressed)
       .toBe("true");
     await expect
       .poll(async () => (await badge.state(".pseudonymize")).disabled)
@@ -946,10 +947,9 @@ export class Extension {
     const [panel] = candidates;
     if (!panel) throw new Error("Native side panel target was not attached");
     await this.verifyPage(panel);
-    await expect(panel.locator("#vault-chip")).toHaveAttribute(
-      "data-access",
-      /^(ready|unavailable)$/,
-    );
+    await expect(
+      panel.locator("#unlocked:not([hidden]),#vault-error:not([hidden])"),
+    ).toHaveCount(1);
     return panel;
   }
 

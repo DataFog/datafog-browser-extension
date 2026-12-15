@@ -1,3 +1,5 @@
+import { SCOPED_RESTORATION } from "./scoped-restoration";
+import { VAULT_DOWN_REASON } from "./notices";
 import type { PdfPreviewChunk } from "./messages";
 import type { PdfRange } from "./pdf-review";
 export interface Manual extends PdfRange {
@@ -35,11 +37,15 @@ export function validateRange(
     segments.containing(start)?.index !== start ||
     (end !== text.length && segments.containing(end)?.index !== end)
   )
-    throw new Error("Select complete characters.");
+    throw new Error("Invalid character boundary.");
   if (automatic.some((f) => overlaps(f, r) && !covers(r, f)))
-    throw new Error("Select the whole highlighted finding.");
+    throw new Error(
+      "This phrase overlaps a finding. Select the whole value instead.",
+    );
   if (manual.some((f) => overlaps(f, r)))
-    throw new Error("Remove the overlapping manual mask first.");
+    throw new Error(
+      "This overlaps text you added. Select the entire value or undo the earlier addition.",
+    );
 }
 export function validateManual(chunks: PdfPreviewChunk[]) {
   const ids = new Set<string>();
@@ -72,4 +78,46 @@ export function validateManual(chunks: PdfPreviewChunk[]) {
       ids.add(m.id);
     }
   }
+}
+
+export const MANUAL_REASON =
+  "Reversible mask isn't available for text added by hand in a PDF.";
+
+/** Only a verified selection can request a reversible save in a scoped build. */
+export function selectionDisabledReason(
+  reversibleManual = false,
+  maskOnly = false,
+) {
+  if (maskOnly) return VAULT_DOWN_REASON;
+  if (!SCOPED_RESTORATION) return MANUAL_REASON;
+  if (!reversibleManual)
+    return "Reversible mask is unavailable because delivery to this conversation cannot be verified.";
+  return undefined;
+}
+
+/** Expand a drag to whole words and complete findings before validating it. */
+export function snapRange(
+  text: string,
+  range: PdfRange,
+  findings: readonly PdfRange[],
+): PdfRange {
+  const words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(
+    text,
+  );
+  const first = words.containing(range.start);
+  const last = words.containing(range.end - 1);
+  const result = {
+    start: first?.isWordLike ? first.index : range.start,
+    end: last?.isWordLike ? last.index + last.segment.length : range.end,
+  };
+  const chars = new Intl.Segmenter().segment(text);
+  const tail = chars.containing(result.end - 1);
+  result.start = chars.containing(result.start)?.index ?? result.start;
+  if (tail) result.end = tail.index + tail.segment.length;
+  for (const f of findings)
+    if (overlaps(f, result)) {
+      result.start = Math.min(result.start, f.start);
+      result.end = Math.max(result.end, f.end);
+    }
+  return result;
 }

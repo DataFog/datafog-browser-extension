@@ -169,7 +169,7 @@ test("hides when the chat box is off screen", async () => {
   expect(wrap.style.visibility).toBe("hidden");
 });
 
-test("keeps only Close in the popup header and shows Apply for findings", () => {
+test("keeps only Close in the popup header and shows a mask count for findings", () => {
   const { badge, wrap } = mount();
   const actions = wrap.querySelector<HTMLElement>(".actions")!;
 
@@ -178,7 +178,7 @@ test("keeps only Close in the popup header and shows Apply for findings", () => 
 
   badge.show({ kind: "found", counts: { EMAIL: 1 } });
   expect(actions.hidden).toBe(false);
-  expect(actions.querySelector(".pseudonymize")!.textContent).toBe("Apply");
+  expect(actions.querySelector(".pseudonymize")!.textContent).toBe("Mask 1");
   expect(wrap.querySelector(".more")).toBeNull();
   expect(wrap.querySelector(".dismiss")).toBeNull();
   expect(wrap.querySelector(".sidebar")).toBeNull();
@@ -189,24 +189,42 @@ test("keeps only Close in the popup header and shows Apply for findings", () => 
 
 test("shows the header's controls for all values only with two or more", () => {
   const { badge, wrap } = mount();
-  const head = wrap.querySelector<HTMLElement>(".preview-head")!;
-  const hidden = (): boolean[] =>
-    Array.from(
-      head.querySelectorAll<HTMLElement>(".choose-all, .all-label, .modes"),
-      (control) => control.hidden === true,
-    );
+  const head = wrap.querySelector<HTMLElement>(".bulk")!;
   const row = { original: "jane@example.com", marker: "[EMAIL]" };
-  badge.show({ kind: "found", counts: { EMAIL: 1 } });
-  badge.preview([row]);
-  expect(hidden()).toEqual([true, true, true]);
-  expect(head.classList.contains("bulk")).toBe(false);
-  expect(head.querySelector<HTMLElement>(".mode-help")!.hidden).toBe(false);
-  badge.preview([row, { ...row, kept: true }]);
-  expect(hidden()).toEqual([false, false, false]);
-  expect(head.classList.contains("bulk")).toBe(true);
-  expect(head.querySelector(".choose-all")!.getAttribute("aria-checked")).toBe(
-    "mixed",
-  );
+  badge.show({ kind: "found", counts: { EMAIL: 2 } });
+  badge.preview([row, row]);
+  expect(head.hidden).toBe(true);
+  expect(wrap.querySelectorAll(".preview li")).toHaveLength(1);
+  expect(wrap.querySelector(".repeat")!.textContent).toBe("×2");
+  expect(wrap.querySelector(".pseudonymize")!.textContent).toBe("Mask 2");
+  badge.preview([row, { ...row, original: "second", kept: true }]);
+  expect(head.hidden).toBe(false);
+  expect(head.querySelector("[aria-pressed=true]")).toBeNull();
+  expect(head.textContent).toContain("Mask doesn't.");
+});
+
+test("groups more than six distinct values by type and puts additions last", () => {
+  const { badge, wrap } = mount();
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    entityType: i % 2 ? "EMAIL" : "PHONE",
+    original: String(i),
+    marker: "[VALUE]",
+  }));
+  badge.preview([...rows, rows[0]]);
+  const labels = () =>
+    Array.from(
+      wrap.querySelectorAll(".preview .type"),
+      (el) => el.textContent,
+    ).filter(Boolean);
+  expect(labels()).toHaveLength(6);
+  badge.preview([
+    { original: "Acme", marker: "[CUSTOM]", added: "Acme" },
+    ...rows,
+  ]);
+  expect(labels()).toEqual(["Email address", "Phone number", "Added by you"]);
+  expect(
+    wrap.querySelector(".preview li:last-child .original")!.textContent,
+  ).toBe("Acme");
 });
 
 test.each([

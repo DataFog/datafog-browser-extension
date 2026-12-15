@@ -31,7 +31,7 @@ async function saveOptions(options: Page): Promise<void> {
   await options.close();
 }
 
-test("the extension scans the editor and shows type counts", async ({
+test("the extension scans the editor and shows finding types", async ({
   extension,
 }) => {
   const page = await extension.newChat();
@@ -41,10 +41,10 @@ test("the extension scans the editor and shows type counts", async ({
   await openBadge(badge);
   await expect
     .poll(() => badge.state("ul").then((state) => state.text))
-    .toContain("Email address: 1");
+    .toContain("Email address");
   await expect
     .poll(() => badge.state("ul").then((state) => state.text))
-    .toContain("Card number: 1");
+    .toContain("Card number");
   // The draft popup previews the finding before replacement.
   expect((await badge.state(".panel")).text).toContain("jane@example.com");
 });
@@ -60,7 +60,7 @@ test("phone numbers are detected by default and can be turned off", async ({
   await openBadge(badge);
   await expect
     .poll(() => badge.state("ul").then((state) => state.text))
-    .toContain("Phone number: 1");
+    .toContain("Phone number");
 
   const options = await extension.options();
   const phone = options.getByRole("checkbox", {
@@ -161,7 +161,7 @@ for (const { entity, label, text } of modelDetectors) {
     await openBadge(badge);
     await expect
       .poll(() => badge.state("ul").then((state) => state.text))
-      .toContain(`${label}: 1`);
+      .toContain(label);
   });
 }
 
@@ -232,8 +232,8 @@ for (const sample of addressBoundaryCases) {
         .poll(() => badge.state(".unresolved").then((state) => state.visible))
         .toBe(false);
       await expect
-        .poll(() => badge.state(".counts").then((state) => state.text))
-        .toContain("Mailing address: 1");
+        .poll(() => badge.state(".preview").then((state) => state.text))
+        .toContain("Mailing address");
       await redactAll(badge);
       await expect(composer).toContainText("[ADDRESS]");
       await expect(composer).toContainText("[EMAIL]");
@@ -283,7 +283,7 @@ for (const { entity, label, text } of optInDetectors) {
     await openBadge(badge);
     await expect
       .poll(() => badge.state("ul").then((state) => state.text))
-      .toContain(`${label}: 1`);
+      .toContain(label);
 
     const reopened = await extension.options();
     await expect(reopened.locator(`input[value="${entity}"]`)).toBeChecked();
@@ -428,7 +428,7 @@ for (const sendMethod of ["button", "Enter"] as const) {
     expect((await badge.state(".send")).visible).toBe(false);
     await expect
       .poll(async () => (await badge.state(".pseudonymize")).text)
-      .toBe("Apply & send");
+      .toBe("Mask 2 and send");
     await send();
     if (sendMethod === "button") {
       await expect(chat.locator("#sent-count")).toHaveText("0");
@@ -455,14 +455,15 @@ test("send blocking: Send as is bypasses the warning exactly once", async ({
   await found(badge, 2);
   await chat.locator('[data-testid="send-button"]').click();
   await expect(chat.locator("#sent-count")).toHaveText("0");
-  await badge.click(".preview li:first-child .choose");
+  await badge.click(".preview li:first-child [data-mode=keep]");
   await expect
     .poll(
       async () =>
-        (await badge.state(".preview li:nth-child(2) .choose")).disabled,
+        (await badge.state(".preview li:nth-child(2) [data-mode=keep]"))
+          .disabled,
     )
     .toBe(false);
-  await badge.click(".preview li:nth-child(2) .choose");
+  await badge.click(".preview li:nth-child(2) [data-mode=keep]");
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
     .toBe("Send as is");
@@ -589,7 +590,7 @@ test("settings: disabling a detector persists and leaves that type untouched", a
   await chat.locator("#prompt-textarea").fill(SAMPLE);
   await found(badge, 1);
   await openBadge(badge);
-  expect((await badge.state("ul")).text).toContain("Card number: 1");
+  expect((await badge.state("ul")).text).toContain("Card number");
   expect((await badge.state("ul")).text).not.toContain("Email address");
   await redactAll(badge);
   await expect(chat.locator("#prompt-textarea")).toHaveText(
@@ -604,8 +605,7 @@ test("settings: exact allowlist survives reopening and Redact preserves allowed 
   badge,
   extension,
 }) => {
-  const panel = await extension.panel();
-  await panel.locator('[data-view="rules"]').click();
+  const panel = await extension.options();
   await panel.locator("#allowlist-value").fill("jane@example.com");
   await panel.locator("#allowlist-add button").click();
   await expect(panel.locator("#allowlist li")).toContainText(
@@ -614,13 +614,12 @@ test("settings: exact allowlist survives reopening and Redact preserves allowed 
   await chat.locator("#prompt-textarea").fill(SAMPLE);
   await found(badge, 1);
   await openBadge(badge);
-  expect((await badge.state("ul")).text).toContain("Card number: 1");
+  expect((await badge.state("ul")).text).toContain("Card number");
   await redactAll(badge);
   await expect(chat.locator("#prompt-textarea")).toHaveText(
     "my email is jane@example.com and card [CREDIT_CARD]",
   );
   await panel.reload();
-  await panel.locator('[data-view="rules"]').click();
   await expect(panel.locator("#allowlist li")).toContainText(
     "jane@example.com",
   );
@@ -686,13 +685,13 @@ test("held mixed Apply & send commits exactly the chosen preview and sends once"
   await chat.locator('[data-testid="send-button"]').click();
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Apply & send");
+    .toBe("Mask 2 and send");
   expect((await badge.state(".send")).visible).toBe(false);
   await expect(chat.locator("#sent-count")).toHaveText("0");
-  await badge.click('.preview li:nth-child(2) .mode[data-mode="redact"]');
+  await badge.click('.preview li:nth-child(2) button[data-mode="redact"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Apply & send");
+    .toBe("Mask 2 and send");
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);
@@ -719,19 +718,17 @@ test("Mask in the header masks every value for good", async ({
   await composer.fill(SAMPLE);
   await found(badge, 2);
   await openBadge(badge);
-  await badge.click('.mode-all[data-mode="redact"]');
+  await badge.click('.bulk button[data-mode="redact"]');
   await expect
     .poll(
-      async () => (await badge.state('.mode-all[data-mode="redact"]')).pressed,
+      async () =>
+        (await badge.state('.bulk button[data-mode="redact"]')).pressed,
     )
     .toBe("true");
   await chat.screenshot({ path: testInfo.outputPath("mask-all.png") });
-  // Beside All, the tooltip opens under the info button too
-  await badge.click(".mode-help");
-  const help = (await badge.state(".mode-help")).rect;
-  const tip = (await badge.state(".mode-tooltip")).rect;
-  expect(tip.x).toBeLessThanOrEqual(help.x);
-  expect(tip.x + tip.width).toBeGreaterThanOrEqual(help.x + help.width);
+  expect((await badge.state(".bulk p")).text).toBe(
+    "Originals aren't saved and can't be restored",
+  );
   await badge.click(".pseudonymize");
   await expect(composer).toHaveText(
     "my email is [EMAIL] and card [CREDIT_CARD]",
@@ -746,7 +743,7 @@ test("proactive Enter replaces without sending and quick Undo restores the draft
   await composer.fill(SAMPLE);
   await found(badge, 2);
   await badge.click(".dot");
-  expect((await badge.state(".pseudonymize")).text).toBe("Apply");
+  expect((await badge.state(".pseudonymize")).text).toBe("Mask 2");
   expect((await badge.state(".close")).visible).toBe(true);
   await chat.keyboard.press("Escape");
   await expect
@@ -789,7 +786,7 @@ test("paste auto-replacement is opt-in, saves first, never sends, and offers Und
   await expect(chat.locator("#sent-count")).toHaveText("0");
   await expect
     .poll(async () => (await badge.state(".paste-toast")).text)
-    .toContain("Masked 2 items");
+    .toContain("Masked 2");
   await badge.click(".toast-undo");
   await expect(composer).toHaveText(SAMPLE);
   await expect(chat.locator("#sent-count")).toHaveText("0");
@@ -890,4 +887,69 @@ test("says up front when the model that finds names and addresses is down", asyn
   );
   await chat.waitForTimeout(180);
   await chat.screenshot({ path: testInfo.outputPath("model-down.png") });
+});
+
+test("typed draft flags group matches, respect Keep and persist only on request", async ({
+  chat,
+  badge,
+  extension,
+}, testInfo) => {
+  const editor = chat.locator("#prompt-textarea");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toBe("Ready");
+  await editor.fill("orchid and ORCHID, orchids");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await openBadge(badge);
+  await badge.click(".maskadd input");
+  await chat.keyboard.type("orchid");
+  expect((await badge.state(".maskadd span")).text).toBe("2 matches");
+  await chat.keyboard.press("Enter");
+  await found(badge, 2);
+  expect((await badge.state("h2")).text).toBe("0 found, 2 added by you");
+  expect((await badge.state(".preview li")).matches).toBe(1);
+  expect((await badge.state(".repeat")).text).toBe("×2");
+  await badge.click('.preview [data-mode="keep"]');
+  await expect
+    .poll(async () => (await badge.state(".pseudonymize")).text)
+    .toBe("Nothing to mask");
+  await badge.click('.preview [data-mode="redact"]');
+  await expect
+    .poll(async () => (await badge.state(".pseudonymize")).text)
+    .toBe("Mask 2");
+  await badge.click(".flagopt input");
+  await chat.screenshot({ path: testInfo.outputPath("draft-flag.png") });
+  await badge.click(".pseudonymize");
+  await expect(editor).toHaveText("[DENYLIST] and [DENYLIST], orchids");
+  const settings = await extension.options();
+  await expect(settings.locator("#denylist")).toContainText("orchid");
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+});
+
+test("selecting text offers a one-time reversible mask in the badge", async ({
+  chat,
+  badge,
+  extension,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  await editor.fill("ship orchid soon");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await editor.evaluate((el) =>
+    window
+      .getSelection()!
+      .setBaseAndExtent(el.firstChild!, 5, el.firstChild!, 11),
+  );
+  await badge.click(".mask-selection");
+  await found(badge, 1);
+  await expect
+    .poll(async () => (await badge.state(".preview")).text)
+    .toContain("Added by you");
+  await badge.click(".pseudonymize");
+  await expect(editor).toHaveText(/ship \[\[DENYLIST_[A-Z0-9]+\]\] soon/);
+  const settings = await extension.options();
+  await expect(settings.locator("#denylist-group .total")).toHaveText("0");
 });

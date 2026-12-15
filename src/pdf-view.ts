@@ -1,9 +1,17 @@
+import {
+  type MaskAction,
+  actionControl,
+  addField,
+  explanation,
+  phraseMatches,
+} from "./mask-controls";
+import { MANUAL_REASON, selectionDisabledReason } from "./pdf-manual";
 import { selectionBar } from "./pdf-selection";
 /** Shared document view; only mounted inside extension-owned pages. */
 import { VAULT_DOWN_REASON } from "./notices";
 
 export type PdfViewMode = "original" | "as-sent";
-export type PdfViewAction = "replace" | "redact" | "keep";
+export type PdfViewAction = MaskAction;
 export interface PdfViewFinding {
   id: string;
   start: number;
@@ -12,6 +20,7 @@ export interface PdfViewFinding {
   entityType: string;
   action: PdfViewAction;
   manual?: boolean;
+  selection?: boolean;
   replacement?: string;
 }
 export interface PdfViewPage {
@@ -36,8 +45,6 @@ export interface PdfViewerSnapshot {
   /** Whether the vault can't be opened, so values can only be masked. */
   maskOnly?: boolean;
 }
-/** An action for every value at once: include brings back left-out ones. */
-export type PdfAllAction = PdfViewAction | "include";
 export type PdfViewerCommand =
   | {
       type: "manual";
@@ -46,10 +53,10 @@ export type PdfViewerCommand =
       start: number;
       end: number;
     }
-  | { type: "remove-mask"; id: string }
+  | { type: "phrase"; phrase: string }
   | { type: "undo-mask" }
   | { type: "action"; id: string; action: PdfViewAction }
-  | { type: "all"; action: PdfAllAction }
+  | { type: "all"; action: PdfViewAction }
   | { type: "page"; pageIndex: number }
   | { type: "mode"; mode: PdfViewMode }
   | { type: "select"; id: string }
@@ -84,82 +91,58 @@ export function validViewFindings(page: PdfViewPage): PdfViewFinding[] {
       return true;
     });
 }
-/**
- * Turn a Reversible mask button off while the vault can't be opened, saying
- * why as a tooltip and to screen readers.
- *
- * @param button The button.
- */
-function reversibleOff(button: HTMLButtonElement | HTMLInputElement): void {
-  button.disabled = true;
-  button.title = VAULT_DOWN_REASON;
-  button.setAttribute("aria-description", VAULT_DOWN_REASON);
-}
-export function findingCheck(
-  finding: PdfViewFinding,
-  working: boolean,
-  onCommand: (command: PdfViewerCommand) => void,
-  maskOnly = false,
-): HTMLElement {
-  const check = document.createElement("button");
-  if (finding.manual) {
-    check.type = "button";
-    check.textContent = "Remove mask";
-    check.disabled = working;
-    check.addEventListener("click", () =>
-      onCommand({ type: "remove-mask", id: finding.id }),
-    );
-    return check;
-  }
-  check.type = "button";
-  check.className = "pdf-value-check";
-  check.setAttribute("role", "checkbox");
-  check.setAttribute("aria-checked", String(finding.action !== "keep"));
-  check.setAttribute("aria-label", `Protect ${finding.original}`);
-  check.textContent = finding.action === "keep" ? "○" : "✓";
-  check.disabled = working;
-  check.addEventListener("click", () =>
-    onCommand({
-      type: "action",
-      id: finding.id,
-      action:
-        finding.action !== "keep" ? "keep" : maskOnly ? "redact" : "replace",
-    }),
-  );
-  return check;
-}
 export function findingModes(
   finding: PdfViewFinding,
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
-  surface: "inline" | "table",
   maskOnly = false,
-): HTMLElement {
-  const controls = document.createElement("div");
-  if (finding.manual) return controls;
-  controls.className = "pdf-radio-group";
-  controls.setAttribute("role", "radiogroup");
-  controls.setAttribute("aria-label", `Action for ${finding.original}`);
+  reversibleManual = false,
+) {
+  const reason = finding.selection
+    ? selectionDisabledReason(reversibleManual, maskOnly)
+    : maskOnly
+      ? VAULT_DOWN_REASON
+      : finding.manual
+        ? MANUAL_REASON
+        : undefined;
+  return actionControl(
+    "Action for " + finding.original,
+    finding.action,
+    (action) => onCommand({ type: "action", id: finding.id, action }),
+    working,
+    reason,
+  );
+}
 
-  for (const [action, label] of [
-    ["redact", "Mask"],
-    ["replace", "Reversible mask"],
-  ] as const) {
-    const option = document.createElement("label");
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = `${surface}-${finding.id}`;
-    radio.value = action;
-    radio.checked = finding.action === action;
-    radio.disabled = working || finding.action === "keep";
-    if (maskOnly && action === "replace") reversibleOff(radio);
-    radio.addEventListener("change", () =>
-      onCommand({ type: "action", id: finding.id, action }),
-    );
-    option.append(radio, label);
-    controls.append(option);
+export function renderPdfAdd(
+  container: HTMLElement,
+  state: PdfViewerSnapshot,
+  send: (command: PdfViewerCommand) => void,
+) {
+  const field = addField(
+    (phrase) =>
+      state.pages.reduce(
+        (count, page) => count + phraseMatches(page.text, phrase).length,
+        0,
+      ),
+    (phrase) => send({ type: "phrase", phrase }),
+  );
+  const previous = container.querySelector("input");
+  field.input.value = previous?.value ?? "";
+  field.input.disabled = state.working;
+  field.update();
+  const focused = previous?.matches(":focus");
+  container.hidden = !!state.sealed;
+  container.replaceChildren(field.form);
+  if (focused) field.input.focus();
+  if (state.canUndo) {
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.textContent = "Undo";
+    undo.disabled = state.working;
+    undo.addEventListener("click", () => send({ type: "undo-mask" }));
+    container.append(undo);
   }
-  return controls;
 }
 export function renderPdfView(
   container: HTMLElement,
@@ -185,13 +168,15 @@ export function renderPdfView(
     mark.className = `pdf-inline-value ${finding.action}`;
     if (finding.manual) {
       mark.classList.add("manual");
-      mark.title = "Manual";
+      mark.title = "Added by you";
     }
     mark.dataset.findingId = finding.id;
+    if (mode === "as-sent" && finding.action !== "keep")
+      mark.dataset.placeholder = String(finding.end);
     mark.textContent = findingDisplay(finding, mode);
     mark.setAttribute(
       "aria-label",
-      `${finding.entityType}: ${mark.textContent}`,
+      `${finding.manual ? "Added by you" : finding.entityType}: ${mark.textContent}`,
     );
     mark.setAttribute("aria-expanded", String(finding.id === selectedId));
     mark.disabled = snapshot.working;
@@ -206,18 +191,12 @@ export function renderPdfView(
       const controls = document.createElement("span");
       controls.className = "pdf-value-controls";
       controls.append(
-        findingCheck(
+        findingModes(
           finding,
           snapshot.working || !!(finding.manual && snapshot.sealed),
           onCommand,
           snapshot.maskOnly,
-        ),
-        findingModes(
-          finding,
-          snapshot.working,
-          onCommand,
-          "inline",
-          snapshot.maskOnly,
+          snapshot.reversibleManual,
         ),
       );
       controls.classList.add("pdf-inline-controls");
@@ -249,61 +228,32 @@ export function renderAllControls(
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
   maskOnly = false,
+  sealed = false,
 ): void {
-  const focused = container.querySelector<HTMLElement>(":focus")?.dataset.all;
-  const findings = pages.flatMap((page) =>
-    page.findings.filter((f) => !f.manual),
-  );
+  const focused = container.querySelector<HTMLElement>(":focus")?.dataset.mode;
+  const findings = pages.flatMap((page) => page.findings);
   container.replaceChildren();
   container.hidden = findings.length < 2;
   if (container.hidden) return;
-  const included = findings.filter((finding) => finding.action !== "keep");
-  const every = included.length === findings.length;
-  const check = document.createElement("button");
-  check.type = "button";
-  check.className = "pdf-all-check";
-  check.dataset.all = "include";
-  check.setAttribute("role", "checkbox");
-  check.setAttribute("aria-label", "Protect every value on all pages");
-  check.setAttribute(
-    "aria-checked",
-    every ? "true" : included.length === 0 ? "false" : "mixed",
+  const manual = findings.some((f) => f.manual);
+  const current = findings.every((f) => f.action === findings[0].action)
+    ? findings[0].action
+    : undefined;
+  const label = document.createElement("strong");
+  label.textContent = "All pages";
+  const note = document.createElement("p");
+  note.textContent = explanation(current);
+  container.append(
+    label,
+    actionControl(
+      "Action for every value on all pages",
+      current,
+      (action) => onCommand({ type: "all", action }),
+      working || (manual && sealed),
+      maskOnly ? VAULT_DOWN_REASON : manual ? MANUAL_REASON : undefined,
+    ),
+    note,
   );
-  check.textContent = every ? "✓" : included.length === 0 ? "○" : "–";
-  check.disabled = working;
-  check.addEventListener("click", () =>
-    onCommand({ type: "all", action: every ? "keep" : "include" }),
-  );
-  const label = document.createElement("span");
-  label.className = "pdf-all-label";
-  label.textContent = pages.some((p) => p.findings.some((f) => f.manual))
-    ? "Automatic · All pages"
-    : "All pages";
-  const modes = document.createElement("div");
-  modes.className = "pdf-all-modes";
-  modes.setAttribute("role", "group");
-  modes.setAttribute("aria-label", "Action for every value on all pages");
-  for (const [action, text] of [
-    ["redact", "Mask"],
-    ["replace", "Reversible mask"],
-  ] as const) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.all = action;
-    button.textContent = text;
-    button.setAttribute(
-      "aria-pressed",
-      String(
-        included.length > 0 &&
-          included.every((finding) => finding.action === action),
-      ),
-    );
-    button.disabled = working || included.length === 0;
-    if (maskOnly && action === "replace") reversibleOff(button);
-    button.addEventListener("click", () => onCommand({ type: "all", action }));
-    modes.append(button);
-  }
-  container.append(check, label, modes);
   if (focused)
-    container.querySelector<HTMLElement>(`[data-all="${focused}"]`)?.focus();
+    container.querySelector<HTMLElement>(`[data-mode="${focused}"]`)?.focus();
 }

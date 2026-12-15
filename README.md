@@ -11,9 +11,10 @@ datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek fo
 ## Features
 
 - **Checks as you type.** A small circle beside the chat box shows what it found. Pasting is checked immediately.
-- **Mask what matters.** Pick **Mask** or **Reversible mask** for each finding, or leave it as typed, then apply. Put it all back with Undo if needed.
+- **Mask what matters.** Pick **Reversible mask**, **Mask**, or **Keep** for each value. Repeated values share one choice. Put it all back with Undo if needed.
 - **Read answers with your original values.** Turn on **Show originals** in an answer to see the details you masked. The chat site only ever sees placeholders.
-- **Check PDFs too.** Drop a PDF into the **Files** tab, review **Original**, then choose **Preview**. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
+- **Check PDFs too.** Drop a PDF into the **Mask** tab. You’ll see the masked **Preview** first. Switch to **Original** to compare. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
+- **Add text to mask.** Type a phrase to find all matches in the draft or PDF, or select text to mask it. Manually added PDF text supports permanent masking only.
 - **Your rules.** Always allow a value you don't care about, always flag one you do, and choose which kinds of details and which sites to check.
 
 ## Mask or reversible mask?
@@ -53,7 +54,7 @@ Then load the `dist/` folder with **Load unpacked**, as in steps 2 and 3 above.
 
 Once it's installed, open a supported chat site and try typing `my email is jane@example.com`.
 
-Click the datafog icon in the toolbar to see saved originals and rules. The gear in that panel opens settings.
+Click the datafog toolbar icon and open **Vault** to see saved originals. Use the gear to manage **Rules** in settings.
 
 To uninstall, choose **Remove** on datafog in `chrome://extensions`. This also deletes the vault.
 

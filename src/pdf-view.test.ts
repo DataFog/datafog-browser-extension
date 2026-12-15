@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from "vitest";
 import {
-  findingCheck,
   findingModes,
   renderAllControls,
   renderPdfView,
@@ -64,13 +63,13 @@ describe("PDF shared document rendering", () => {
       ".pdf-inline-controls button",
     );
     buttons[0].click();
-    expect(container.querySelector<HTMLInputElement>("input")!.disabled).toBe(
-      true,
-    );
+    expect(buttons).toHaveLength(3);
     const updated = state();
     updated.pages[0].findings[1].action = "replace";
     renderPdfView(container, { ...updated, selectedId: "second" }, command);
-    container.querySelector<HTMLInputElement>('input[value="redact"]')!.click();
+    container
+      .querySelector<HTMLInputElement>('button[data-mode="redact"]')!
+      .click();
     container.remove();
     expect(command.mock.calls).toEqual([
       [{ type: "action", id: "second", action: "replace" }],
@@ -80,23 +79,23 @@ describe("PDF shared document rendering", () => {
   it("keeps reversible modes disabled and re-includes by masking without the vault", () => {
     const finding = state().pages[0].findings[1];
     const command = vi.fn();
-    const check = findingCheck(finding, false, command, true);
-    check.click();
-    expect(command).toHaveBeenCalledWith({
-      type: "action",
-      id: finding.id,
-      action: "redact",
-    });
-    for (const surface of ["inline", "table"] as const) {
+    for (const manual of [false, true]) {
       const controls = findingModes(
-        { ...finding, action: "redact" },
+        { ...finding, manual },
         false,
         command,
-        surface,
-        true,
+        !manual,
       );
+      controls
+        .querySelector<HTMLButtonElement>('[data-mode="redact"]')!
+        .click();
+      expect(command).toHaveBeenCalledWith({
+        type: "action",
+        id: finding.id,
+        action: "redact",
+      });
       const reversible = controls.querySelector<HTMLInputElement>(
-        'input[value="replace"]',
+        'button[data-mode="replace"]',
       )!;
       expect(reversible.disabled).toBe(true);
       expect(reversible.title).toBeTruthy();
@@ -104,7 +103,7 @@ describe("PDF shared document rendering", () => {
         reversible.title,
       );
       expect(
-        controls.querySelector<HTMLInputElement>('input[value="redact"]')!
+        controls.querySelector<HTMLInputElement>('button[data-mode="redact"]')!
           .disabled,
       ).toBe(false);
     }
@@ -131,11 +130,14 @@ describe("PDF shared document rendering", () => {
     expect(
       isViewerCommand({ type: "action", id: "first", action: "send" }),
     ).toBe(false);
+    const selection = { type: "manual", pageIndex: 0, start: 1, end: 5 };
+    expect(isViewerCommand({ ...selection, choice: "replace" })).toBe(true);
+    expect(isViewerCommand({ ...selection, choice: "unknown" })).toBe(false);
     expect(isViewerCommand({ type: "page", pageIndex: 1.5 })).toBe(false);
     expect(
       isViewerCommand({ type: "action", id: "first", action: "redact" }),
     ).toBe(true);
-    expect(isViewerCommand({ type: "all", action: "include" })).toBe(true);
+    expect(isViewerCommand({ type: "all", action: "include" })).toBe(false);
     expect(isViewerCommand({ type: "all", action: "send" })).toBe(false);
     expect(
       isViewerCommand({ type: "action", id: "first", action: "include" }),
@@ -147,16 +149,15 @@ describe("PDF shared document rendering", () => {
     const onCommand = vi.fn();
     renderAllControls(container, snapshot.pages, false, onCommand);
     expect(container.hidden).toBe(false);
-    const check = container.querySelector<HTMLButtonElement>(".pdf-all-check")!;
-    expect(check.getAttribute("aria-checked")).toBe("mixed");
+    expect(container.textContent).toContain("Mask doesn't.");
     const mode = (action: string) =>
-      container.querySelector<HTMLButtonElement>(`[data-all="${action}"]`)!;
-    expect(mode("replace").getAttribute("aria-pressed")).toBe("true");
+      container.querySelector<HTMLButtonElement>(`[data-mode="${action}"]`)!;
+    expect(mode("replace").getAttribute("aria-pressed")).toBe("false");
     expect(mode("redact").getAttribute("aria-pressed")).toBe("false");
-    check.click();
+    mode("keep").click();
     mode("redact").click();
     expect(onCommand.mock.calls).toEqual([
-      [{ type: "all", action: "include" }],
+      [{ type: "all", action: "keep" }],
       [{ type: "all", action: "redact" }],
     ]);
     renderAllControls(
@@ -192,12 +193,14 @@ it("keeps original offsets for reverse keyboard selections and releases the sele
     document.dispatchEvent(new Event("selectionchange"));
   };
   select();
-  const bar = container.previousElementSibling!;
-  expect(bar.querySelector("div")?.textContent).toBe(text.slice(3));
+  const bar = document.querySelector<HTMLElement>(".manual-bar")!;
+  expect(bar.querySelector("button.primary")?.getAttribute("title")).toBe(
+    "Mask " + text.slice(3),
+  );
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   expect(bar.querySelector("button")).toBeNull();
   select();
-  bar.querySelector("button")!.click();
+  bar.querySelector<HTMLButtonElement>("button.primary")!.click();
   expect(send).toHaveBeenCalledWith({
     type: "manual",
     pageIndex: 0,

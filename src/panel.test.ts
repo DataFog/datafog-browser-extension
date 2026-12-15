@@ -92,7 +92,7 @@ afterEach(() => {
 test("opens automatic storage without create, lock, review, or latest-answer actions", async () => {
   await start();
   expect($("unlocked").hidden).toBe(false);
-  expect($("vault-state").textContent).toContain("ready");
+  expect($("vault-state").textContent).toContain("Ready");
   for (const id of [
     "create",
     "lock",
@@ -114,20 +114,15 @@ test("keeps views independent and renders sensitive values as text", async () =>
   }));
   expect($("originals").textContent).toContain("<b>value</b>");
   expect($("originals").querySelector("b")).toBeNull();
-  document.querySelector<HTMLElement>('[data-view="rules"]')!.click();
-  expect(
-    document.querySelector<HTMLElement>('[data-section="data"]')!.hidden,
-  ).toBe(true);
-  expect(
-    document.querySelector<HTMLElement>('[data-section="rules"]')!.hidden,
-  ).toBe(false);
+  expect($("lookup").hidden).toBe(false);
+  expect($("originals-note").hidden).toBe(true);
 });
 test("failed access offers retry without creating or deleting data", async () => {
   let failed = true;
   await start(() => (failed ? { error: "automatic_key_missing" } : READY));
   expect($("retry-access").hidden).toBe(false);
   expect($("unlocked").hidden).toBe(true);
-  expect($("vault-error").textContent).toContain("(automatic_key_missing)");
+  expect($("vault-error").textContent).toContain("automatic_key_missing");
   expect(document.querySelector('input[type="password"]')).toBeNull();
   failed = false;
   $("retry-access").click();
@@ -138,30 +133,17 @@ test("failed access offers retry without creating or deleting data", async () =>
     expect.objectContaining({ type: "vault-delete" }),
   );
 });
-test("saves rules through the encrypted settings contract", async () => {
+test("empty Vault hides lookup, links back to Mask and keeps rules in settings", async () => {
   await start();
-  fill("denylist-value", "Project Mercury");
-  await submit("denylist-add");
-  expect(settings.denylist).toEqual(["Project Mercury"]);
-  expect($("denylist").textContent).toContain("Project Mercury");
-  // Sites and holding sends live on the settings page, not here
-  expect($("block-sends")).toBeNull();
-  expect(document.querySelector('[data-view="preferences"]')).toBeNull();
+  document.querySelector<HTMLElement>('[data-view="vault"]')!.click();
+  expect($("lookup").hidden).toBe(true);
+  expect($("originals-note").hidden).toBe(false);
+  $("mask-file").click();
+  expect($("pdf-tools").hidden).toBe(false);
+  expect($("denylist")).toBeNull();
+  $("vault-settings").click();
   $("settings").click();
-  expect(chrome.runtime.openOptionsPage).toHaveBeenCalled();
-});
-test("refreshes retained exact type exceptions on a committed-policy notice", async () => {
-  let choice = false;
-  await start(() => ({
-    ...READY,
-    notSensitive: choice
-      ? [{ entityType: "EMAIL", value: "me@example.com" }]
-      : [],
-  }));
-  choice = true;
-  listener({ target: "panel", type: "vault-changed" });
-  await settle();
-  expect($("not-sensitive").textContent).toContain("me@example.com");
+  expect(chrome.runtime.openOptionsPage).toHaveBeenCalledTimes(2);
 });
 
 const ORIGINAL = {
@@ -327,13 +309,13 @@ test("long originals retain full tooltip, searchable middle and exact copy while
 
 test("sidebar header leaves branding to Chrome and retains vault and settings controls", async () => {
   await start();
-  const header = document.querySelector("header")!;
-  expect(header.querySelector("#brand")).toBeNull();
-  expect(header.querySelector("h1")).toBeNull();
-  expect(Array.from(header.children, (child) => child.id)).toEqual([
-    "vault-chip",
-    "settings",
-  ]);
+  expect(document.querySelector("header.top,#vault-chip")).toBeNull();
+  expect(
+    Array.from(
+      document.querySelectorAll(".tabs button"),
+      (b) => b.getAttribute("data-view") ?? b.id,
+    ),
+  ).toEqual(["mask", "vault", "settings"]);
   expect($("vault-state").textContent).toBeTruthy();
   expect($("settings").getAttribute("title")).toBe("Settings");
 });
@@ -343,7 +325,7 @@ test("new users can choose a PDF immediately with a single upload label", async 
   const picker = document.querySelector<HTMLInputElement>("#pdf-file")!;
   expect(picker.disabled).toBe(false);
   expect(document.querySelector("#pdf-license-accept")).toBeNull();
-  expect($("pdf-empty").textContent?.replaceAll(/\s+/g, " ").trim()).toBe(
+  expect($("pdf-drop").textContent?.replaceAll(/\s+/g, " ").trim()).toBe(
     "Choose or drop a PDF Up to 50 MB",
   );
   expect(chrome.storage.local.get).not.toHaveBeenCalledWith("pdfOcrLicense");
@@ -355,23 +337,23 @@ test("new users can choose a PDF immediately with a single upload label", async 
   expect(choose).toHaveBeenCalledOnce();
 });
 
-test("Files is the default independent sidebar view with an accessible local drop zone", async () => {
+test("Mask is the default independent sidebar view with an accessible local drop zone", async () => {
   await start();
-  const files = document.querySelector<HTMLElement>('[data-view="files"]')!;
+  const files = document.querySelector<HTMLElement>('[data-view="mask"]')!;
   expect(files.getAttribute("aria-pressed")).toBe("true");
   expect($("pdf-tools").hidden).toBe(false);
   expect($("pdf-tools").dataset.state).toBe("empty");
   expect($("pdf-drop").getAttribute("role")).toBe("button");
   expect($("pdf-drop").getAttribute("tabindex")).toBe("0");
-  document.querySelector<HTMLElement>('[data-view="data"]')!.click();
+  document.querySelector<HTMLElement>('[data-view="vault"]')!.click();
   expect($("pdf-tools").hidden).toBe(true);
   expect(
-    document.querySelector<HTMLElement>('[data-section="data"]')!.hidden,
+    document.querySelector<HTMLElement>('[data-section="vault"]')!.hidden,
   ).toBe(false);
   files.click();
   expect($("pdf-tools").hidden).toBe(false);
   expect(
-    document.querySelector<HTMLElement>('[data-section="data"]')!.hidden,
+    document.querySelector<HTMLElement>('[data-section="vault"]')!.hidden,
   ).toBe(true);
 });
 
@@ -439,9 +421,12 @@ test("while the vault can't be opened, says what still works and why", async () 
     reviewError: "vault_key_missing",
   }));
   expect($("vault-error").hidden).toBe(false);
-  expect($("vault-error").textContent).toBe(
-    "The vault is unavailable right now. Everything in it stays as it was. Masking still works in the chat box and PDF review, but Reversible mask and restoring originals are unavailable until the vault is accessible again. (vault_key_missing)",
+  expect($("vault-error").textContent?.replaceAll(/\s+/g, " ")).toContain(
+    "Reversible mask and restoring originals are paused.",
   );
+  expect($("vault-code").textContent).toBe("vault_key_missing");
+  expect($("vault-alert").hidden).toBe(false);
+  expect($("pdf-tools").hidden).toBe(false);
   expect($("retry-access").hidden).toBe(false);
   expect($("unlocked").hidden).toBe(true);
 });

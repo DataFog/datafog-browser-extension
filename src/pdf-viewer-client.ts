@@ -81,7 +81,13 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
       );
     case "undo-mask":
       return true;
-    case "remove-mask":
+    case "phrase":
+      return (
+        "phrase" in value &&
+        typeof value.phrase === "string" &&
+        !!value.phrase.trim() &&
+        value.phrase.length <= 4000
+      );
     case "select":
       return "id" in value && typeof value.id === "string";
     case "action":
@@ -94,7 +100,7 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
     case "all":
       return (
         "action" in value &&
-        ["keep", "redact", "replace", "include"].includes(String(value.action))
+        ["keep", "redact", "replace"].includes(String(value.action))
       );
     default:
       return false;
