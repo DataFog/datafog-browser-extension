@@ -36,6 +36,8 @@ thead th { color:var(--muted); font-size:13px; padding-block:14px }
 tbody tr { border-top:1px solid var(--line) }
 tbody tr:hover { background:var(--bg) }
 th:first-child { text-align:left }
+.panel { margin-top:20px }
+.panel thead th:first-child { font-size:15px; font-weight:650; color:var(--ink) }
 .panel table { table-layout:fixed }
 .panel th:first-child { width:36% }
 .panel th:nth-child(2) { width:32%; text-align:left }
@@ -45,7 +47,7 @@ th:first-child { text-align:left }
 details { margin-top:20px }
 summary { padding:16px 22px; font-weight:600; cursor:pointer }
 details div { max-height:380px; overflow:auto }
-details table { min-width:1520px }
+details table { min-width:2540px }
 details th { position:sticky; background:var(--card) }
 details th:first-child { left:0; white-space:nowrap }
 details thead th { top:0; z-index:1 }
@@ -66,5 +68,6 @@ footer { margin:26px 0 44px; max-width:84ch }
   .panel th:first-child { width:39% }
   .panel th:nth-child(2) { width:23% }
   .panel thead th { font-size:12px }
+  .panel thead th:first-child { font-size:13px }
 }
 `;

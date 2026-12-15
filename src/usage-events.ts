@@ -3,6 +3,10 @@ import type { UsageEvent } from "./usage-schema";
 export type UsageSignal =
   | Exclude<
       UsageEvent,
+      | "masking_completed"
+      | "active_day"
+      | "first_pdf_processed"
+      | "activation_within_24_hours"
       | "extension_installed"
       | "first_successful_masking"
       | "sixth_pdf_within_30_days"
