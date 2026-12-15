@@ -425,35 +425,39 @@ test("pastes several thousand words and records typing and scan timings", async 
   });
 });
 
-test("an unpacked developer build reopens the welcome page after an update", async ({
-  extension,
-}) => {
-  const url = `chrome-extension://${extension.id}/welcome.html`;
-  const welcomes = () =>
-    extension.context.pages().filter((page) => page.url() === url).length;
-  // The fixture closes the welcome page the install opened
-  expect(welcomes()).toBe(0);
-  await extension.loadNewerBuild();
-  await expect.poll(welcomes).toBe(1);
-});
+test.describe("updates", () => {
+  test.use({ ownBuild: true });
 
-test("keeps checking an open ChatGPT tab after an update, without a reload", async ({
-  chat,
-  badge,
-  extension,
-}) => {
-  await chat.locator("#prompt-textarea").fill(EMAIL);
-  await expect
-    .poll(async () => (await badge.state(".dot")).title)
-    .toContain("found");
-  const versions = await extension.loadNewerBuild();
-  expect(versions.after).not.toBe(versions.before);
-  // The update reaches the open tab: the old copy steps aside for a new one
-  await expect(chat.locator("datafog-badge")).toHaveCount(1);
-  await chat.locator("#prompt-textarea").fill("after-update@example.com");
-  await expect
-    .poll(async () => (await badge.state(".dot")).title)
-    .toBe("1 found · click to review");
+  test("an unpacked developer build reopens the welcome page after an update", async ({
+    extension,
+  }) => {
+    const url = `chrome-extension://${extension.id}/welcome.html`;
+    const welcomes = () =>
+      extension.context.pages().filter((page) => page.url() === url).length;
+    // The fixture closes the welcome page the install opened
+    expect(welcomes()).toBe(0);
+    await extension.loadNewerBuild();
+    await expect.poll(welcomes).toBe(1);
+  });
+
+  test("keeps checking an open ChatGPT tab after an update, without a reload", async ({
+    chat,
+    badge,
+    extension,
+  }) => {
+    await chat.locator("#prompt-textarea").fill(EMAIL);
+    await expect
+      .poll(async () => (await badge.state(".dot")).title)
+      .toContain("found");
+    const versions = await extension.loadNewerBuild();
+    expect(versions.after).not.toBe(versions.before);
+    // The update reaches the open tab: the old copy steps aside for a new one
+    await expect(chat.locator("datafog-badge")).toHaveCount(1);
+    await chat.locator("#prompt-textarea").fill("after-update@example.com");
+    await expect
+      .poll(async () => (await badge.state(".dot")).title)
+      .toBe("1 found · click to review");
+  });
 });
 
 test("a chat tab open before install is checked without a reload", async ({
