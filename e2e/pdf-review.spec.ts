@@ -684,3 +684,51 @@ test("typed PDF phrases cover all pages and share Keep and Undo with selections"
   await panel.locator("#pdf-vault").click();
   await expect(panel.locator("#originals")).toContainText("first@example.org");
 });
+
+test("one delivered PDF records local activation and usage milestones until opt-out", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  // Exercise the first-run consent API independently of the welcome UI.
+  expect(
+    await welcome.evaluate(() =>
+      chrome.runtime.sendMessage({
+        type: "usage-consent",
+        source: "welcome",
+        enabled: true,
+      }),
+    ),
+  ).toBe(true);
+  await welcome.close();
+  const state = () =>
+    extension.worker.evaluate(
+      async () =>
+        (await chrome.storage.local.get("usageCountsV1")).usageCountsV1,
+    );
+  const panel = await extension.panel();
+  await panel.locator("#pdf-file").setInputFiles(emailPdf());
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  const preview = {
+    extension_installed: 1,
+    pdf_processed: 1,
+    first_pdf_processed: 1,
+    active_day: 1,
+  };
+  await expect.poll(state).toMatchObject({ pending: preview });
+  await panel.locator("#pdf-insert").click();
+  await expect.poll(state).toMatchObject({
+    pending: {
+      ...preview,
+      pdf_review_completed: 1,
+      first_successful_masking: 1,
+      activation_within_24_hours: 1,
+      reversible_masking_used: 1,
+      masking_completed: 1,
+    },
+  });
+  const options = await extension.options();
+  const sharing = options.locator("#usage-consent");
+  await expect(sharing).toBeChecked();
+  await sharing.uncheck();
+  await expect.poll(state).toBeNull();
+});

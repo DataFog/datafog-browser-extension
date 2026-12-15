@@ -5,6 +5,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 ## [Unreleased]
 
 - Use Keep, Mask and Undo across detected and manually added PDF values before copying or inserting.
+- Opt in to sharing usage counts under Settings → Privacy. Turn sharing off to erase pending reports.
+- Include successful masking actions, first PDF use, active days, first-day activation and four error categories in optional usage counts.
 - Select or type a phrase to mask it in the current draft. Choose Always flag to remember it for future drafts.
 - Choose Reversible mask, Mask or Keep once for repeated chat values. The button shows the number of occurrences to mask.
 - PDFs open in Preview in both views. After insertion, see how many originals were saved and open the Vault.

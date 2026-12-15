@@ -372,3 +372,36 @@ test("loads an existing CNN selection and resets it to the Rampart default", asy
   await vi.waitFor(() => expect(stored.settings?.detector).toBe("rampart"));
   expect(select.value).toBe("rampart");
 });
+
+test("usage sharing starts off and stays separate from vault preferences", async () => {
+  await start();
+  const box = document.querySelector<HTMLInputElement>("#usage-consent")!;
+  expect(box.checked).toBe(false);
+  expect(box.disabled).toBe(false);
+  const send = vi.fn(async () => true);
+  Object.assign(chrome.runtime, { sendMessage: send });
+  box.click();
+  await vi.waitFor(() => expect(box.disabled).toBe(false));
+  expect(send).toHaveBeenCalledWith({
+    type: "usage-consent",
+    enabled: true,
+    source: "settings",
+  });
+  expect(stored.settings).toBeUndefined();
+  for (const listener of storageChanges)
+    listener({ usageConsentV1: { newValue: false } }, "local");
+  expect(box.checked).toBe(false);
+  expect($("#usage-status").textContent).toContain("Sharing is off");
+});
+
+test("a failed withdrawal never looks like a successful opt-out", async () => {
+  Object.assign(stored, { usageConsentV1: true });
+  await start();
+  const box = document.querySelector<HTMLInputElement>("#usage-consent")!;
+  expect(box.checked).toBe(true);
+  Object.assign(chrome.runtime, { sendMessage: async () => false });
+  box.click();
+  await vi.waitFor(() => expect(box.disabled).toBe(false));
+  expect(box.checked).toBe(true);
+  expect($("#usage-status").textContent).toContain("try again");
+});

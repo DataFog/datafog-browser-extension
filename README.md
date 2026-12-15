@@ -2,7 +2,7 @@
 
 **Catch personal details before they reach an AI chat.**
 
-datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek for things like email addresses, card numbers, API keys, names, and mailing addresses. When it finds one, you can mask it before you send. Everything runs on your device, so your drafts never leave your browser.
+datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek for things like email addresses, card numbers, API keys, names, and mailing addresses. When it finds one, you can mask it before you send. Detection and masking run on your device.
 
 <p align="center">
   <img src="assets/readme/mask-demo.gif" width="800" alt="Typing an email address into a chat box. datafog flags it, and Reversible mask swaps it for a placeholder before sending.">
@@ -60,7 +60,7 @@ To uninstall, choose **Remove** on datafog in `chrome://extensions`. This also d
 
 ## Privacy
 
-datafog checks text on your device and sends nothing anywhere. Detection is powered by [DataFog Core](https://github.com/DataFog/datafog-core). See the [privacy policy](https://datafog.ai/privacy-policy).
+datafog checks text locally. Your prompts, PDFs and saved originals stay out of usage reports. **Settings → Privacy** lets you opt in to sharing [feature and error counts](docs/usage-counts.md) with DataFog via Cloudflare. Sharing starts off. Turn it off anytime to clear pending counts. Detection is powered by [DataFog Core](https://github.com/DataFog/datafog-core). See the [privacy policy](https://datafog.ai/privacy-policy).
 
 ## Contributing and security
 

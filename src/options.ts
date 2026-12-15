@@ -17,6 +17,7 @@ import { setupRules } from "./rules";
 import { EXPLICIT_RULES } from "./recognition";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
+import { CONSENT_KEY, getUsageConsent, setUsageConsent } from "./usage-events";
 import { SITE_NAMES } from "./site";
 import {
   currentTheme,
@@ -223,6 +224,49 @@ document.addEventListener("change", (event) => {
   if (change) void save(change);
 });
 
+// Usage consent belongs to this profile, independent of the encrypted vault.
+const usage = document.querySelector<HTMLInputElement>("#usage-consent")!;
+const usageStatus = document.querySelector<HTMLElement>("#usage-status")!;
+void getUsageConsent().then(
+  (enabled) => {
+    usage.checked = enabled;
+    usage.disabled = false;
+  },
+  () => {
+    usageStatus.textContent =
+      "Couldn’t load your sharing preference. Reload to try again.";
+  },
+);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && CONSENT_KEY in changes) {
+    usage.checked = changes[CONSENT_KEY].newValue === true;
+    usageStatus.textContent = usage.checked
+      ? "Sharing is on."
+      : "Sharing is off. Unsent counts cleared.";
+  }
+});
+usage.addEventListener("change", () => {
+  const enabled = usage.checked;
+  usage.disabled = true;
+  usageStatus.textContent = "Saving…";
+  void setUsageConsent(enabled, "settings")
+    .then(
+      () => {
+        usageStatus.textContent = enabled
+          ? "Sharing is on."
+          : "Sharing is off. Unsent counts cleared.";
+      },
+      async () => {
+        usage.checked = await getUsageConsent().catch(() => !enabled);
+        usageStatus.textContent =
+          "Couldn’t confirm your change. Please try again.";
+      },
+    )
+    .finally(() => {
+      usage.disabled = false;
+    });
+});
+
 // A theme chosen in another window shows here too
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !(THEME_KEY in changes)) return;
@@ -356,7 +400,7 @@ void render()
       HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
       // Deleting stays available: it's how to start over from broken storage
     >(
-      "input:not(#delete-confirm):not([name='theme']), button:not([id^='delete-'])",
+      "input:not(#delete-confirm):not(#usage-consent):not([name='theme']), button:not([id^='delete-'])",
     ))
       control.disabled = true;
   });

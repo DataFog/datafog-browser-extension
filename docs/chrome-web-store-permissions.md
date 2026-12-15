@@ -23,3 +23,9 @@ Declared patterns:
 > The extension checks prompt text on your device. It does not transmit your typed text, saved originals, rules or keys to datafog or another service. Original mappings and checking preferences are stored encrypted in your local browser profile. You remain in control of sending messages through the chat site's own controls; the extension does not send chats automatically.
 
 This describes the extension's behavior, separately from the chat provider's handling of messages that the user chooses to send.
+
+## Alarms and optional reporting
+
+> Alarms let the extension periodically send opted-in feature and error counts to DataFog through Cloudflare and expire local PDF activity times. Sharing is off by default. Reports contain only an event name and a count. Cloudflare processes IP addresses in transit. DataFog stores daily totals for 90 days. Turning sharing off clears unsent counts.
+
+Before publishing, align the store privacy disclosures and public privacy policy with the [report contents, opt-in behavior and retention](usage-counts.md). The collector uses CORS and requires no new host permission.

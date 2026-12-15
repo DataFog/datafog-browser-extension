@@ -11,6 +11,8 @@ import {
 import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
 import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
 import { LABELS } from "./settings";
+import { recordUsage } from "./usage-events";
+import { recordProcessingFailure } from "./usage-errors";
 import type {
   PdfDraft,
   PdfFinding,
@@ -97,6 +99,9 @@ let finalChunks: FinalChunk[] = [];
 let preview: PdfPreviewResponse | undefined;
 let sealed = false;
 let committed = false;
+let processed = false;
+let completed = false;
+let approvalDelivered = false;
 let working = false;
 let previewPending = false;
 let finalizing = false;
@@ -144,9 +149,12 @@ function releasePreview(): void {
   approvedMarkers.clear();
   preview = undefined;
   committed = false;
+  approvalDelivered = false;
 }
 function clear(): void {
   generation++;
+  processed = false;
+  completed = false;
   sealed = false;
   masks = [];
   history = [];
@@ -488,9 +496,14 @@ async function refreshPreview(): Promise<void> {
     previewPending = false;
     status(readyStatus());
     render();
+    if (!processed) {
+      processed = true;
+      recordUsage("pdf_processed");
+    }
   } catch (error) {
     if (mine !== generation || revision !== previewRevision) return;
     previewPending = false;
+    if (!processed) recordPdfFailure(error);
     status(
       `Preview unavailable (${error instanceof Error ? error.message : "pdf_failed"}). Reopen the PDF to review again.`,
     );
@@ -763,6 +776,31 @@ function setAsideCrossChunk(entry: PageEntry): void {
     entry.setAside.push({ start, end, entityType: finding.entityType });
   }
 }
+/** Ignore deliberate cancellations, stale drafts, and unsupported inputs. */
+function recordPdfFailure(error: unknown): void {
+  if (
+    error instanceof Error &&
+    (error.name === "AbortError" ||
+      error.message.startsWith("Choose a PDF ") ||
+      [
+        "no_tab",
+        "no_window",
+        "no_chat_box",
+        "pdf_draft_changed",
+        "pdf_target_changed",
+        "pdf_review_expired",
+        "pdf_no_readable_text",
+        "protection_disabled",
+        "unverified_conversation",
+      ].includes(error.message))
+  )
+    return;
+  recordProcessingFailure(
+    "pdf",
+    error instanceof Error ? error.message : undefined,
+  );
+}
+
 async function loadFile(file: File): Promise<void> {
   if (working) return;
   clear();
@@ -834,6 +872,7 @@ async function loadFile(file: File): Promise<void> {
     await refreshPreview();
   } catch (error) {
     if (mine !== generation) return;
+    recordPdfFailure(error);
     clear();
     status(
       `PDF could not be reviewed (${error instanceof Error ? error.message : "pdf_failed"}). Nothing was inserted.`,
@@ -864,6 +903,38 @@ function approvedText(response: PdfPreviewResponse): string {
     )
     .join("\n\n");
 }
+/** Count a document once, and each approved output only on its first successful delivery. */
+function recordDelivery(output: PdfPreviewResponse): void {
+  if (approvalDelivered) return;
+  approvalDelivered = true;
+  if (!completed) {
+    completed = true;
+    recordUsage("pdf_review_completed");
+  }
+  const masked = output.chunks.some((chunk) => chunk.edits.length > 0);
+  if (masked) recordUsage("mask_applied");
+  if (masked && finalChunks.some((chunk) => chunk.manual?.length))
+    recordUsage("manual_mask_applied");
+  // A manual mask supersedes any automatic choice under it.
+  const automatic = (action: PdfFinding["action"]) =>
+    finalChunks.some(({ findings, manual }) =>
+      findings.some(
+        (finding) =>
+          finding.action === action &&
+          !manual?.some((mask) => covers(mask, finding)),
+      ),
+    );
+  if (
+    masked &&
+    (automatic("replace") ||
+      finalChunks.some((chunk) =>
+        chunk.manual?.some((m) => m.action === "replace"),
+      ))
+  )
+    recordUsage("reversible_masking_used");
+  if (automatic("keep")) recordUsage("automatic_finding_dismissed");
+}
+
 async function finish(
   action: "insert" | "copy",
   fromViewer = false,
@@ -899,6 +970,7 @@ async function finish(
       if (fromViewer) await copyPdfViewerText(text);
       else await navigator.clipboard.writeText(text);
       if (mine !== generation) return;
+      recordDelivery(preview);
       working = false;
       status("Copied to clipboard.");
       render();
@@ -909,6 +981,7 @@ async function finish(
     status("Inserting approved text…");
     insertionDispatched = true;
     await ask({ type: "pdf-insert", draft: target, text });
+    recordDelivery(preview);
     // Said after clearing, which forgets the review
     const count = new Set(
       snapshot().pages.flatMap((page) =>
@@ -936,6 +1009,8 @@ async function finish(
       render();
       return;
     }
+    recordPdfFailure(error);
+
     status(
       insertionDispatched &&
         !["pdf_draft_changed", "pdf_target_changed"].includes(code)

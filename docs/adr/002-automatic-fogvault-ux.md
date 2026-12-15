@@ -4,6 +4,8 @@
 - **Date:** 2026-11-18
 - **Baseline:** `3568adfa6c714a7d233efd5eeae54978b63c23e7` (`origin/main`)
 
+> Subsequent change — [optional usage counts](../usage-counts.md) are the only exception to the network restriction below. Vault data and documents remain local.
+
 ## Scope
 
 The datafog browser extension is the product; its interface calls the embedded encrypted store the vault. FogVault dependency names and persistent identifiers are preserved. The proposed multi-repository storage rename remains deferred.

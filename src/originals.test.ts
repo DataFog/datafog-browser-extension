@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { hideOriginals, showOriginals, watchAnswers } from "./originals";
 import { siteFor } from "./site";
 import type { RestoredWithValues } from "./messages";
+const recordUsage = vi.hoisted(() => vi.fn());
+vi.mock("./usage-events", () => ({ recordUsage }));
 const VALUES = [{ marker: "[[EMAIL_A]]", original: "<b>jane@example.com</b>" }];
 const RESULT: RestoredWithValues = {
   text: "",
@@ -12,6 +14,7 @@ const RESULT: RestoredWithValues = {
 };
 let stop: (() => void) | undefined;
 beforeEach(() => {
+  recordUsage.mockClear();
   // oxlint-disable-next-line typescript/unbound-method -- called with this below
   const attach = Element.prototype.attachShadow;
   vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (
@@ -86,6 +89,10 @@ test("answer visibility is independent and hide performs no reads", async () => 
   expect(read).toHaveBeenCalledTimes(count);
   expect(first.style.visibility).toBe("");
   expect(second.style.visibility).toBe("hidden");
+  expect(recordUsage.mock.calls).toEqual([
+    ["restoration_completed"],
+    ["restoration_completed"],
+  ]);
 });
 test("unknown-only answers have no offered reveal and partial answers explain unknown markers", async () => {
   answer("[[EMAIL_A]][[UNKNOWN_X]]");
@@ -146,6 +153,7 @@ test("redraw and removal never duplicate controls; policy recovery retries faile
     document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
   ).toBe(true);
   failed = false;
+  expect(recordUsage).not.toHaveBeenCalled();
   watcher.refresh();
   await tick();
   expect(
@@ -334,8 +342,45 @@ test.each(["streaming", "forgotten", "removed"])(
     finish({ ...RESULT, text: "jane@example.com" });
     await tick();
     expect(write).not.toHaveBeenCalled();
+    expect(recordUsage).not.toHaveBeenCalled();
   },
 );
+
+test.each([
+  ["reveal", "placeholder.invalid (marker_invalid)", "restoration_error"],
+  ["copy", "vault_locked", "vault_error"],
+] as const)(
+  "records only the failure category for an explicit %s",
+  async (action, error, category) => {
+    answer("[[EMAIL_A]]");
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(RESULT)
+      .mockResolvedValue({ error });
+    stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+    await tick();
+    (action === "copy" ? copyButton() : toggle()).click();
+    await tick();
+    expect(recordUsage.mock.calls).toEqual([[category]]);
+  },
+);
+
+test("a successful copy with no remaining originals does not count as restoration", async () => {
+  answer("[[EMAIL_A]]");
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const read = vi.fn().mockResolvedValueOnce(RESULT).mockResolvedValue({
+    text: "[[EMAIL_A]]",
+    values: [],
+    restored: 0,
+    unrestored: 1,
+  });
+  stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+  await tick();
+  copyButton().click();
+  await tick();
+  expect(write).toHaveBeenCalledWith("[[EMAIL_A]]");
+  expect(recordUsage).not.toHaveBeenCalled();
+});
 
 test("copy failure is visible and retry reads current originals again", async () => {
   answer("[[EMAIL_A]]");
@@ -356,6 +401,7 @@ test("copy failure is visible and retry reads current originals again", async ()
   copyButton().click();
   await tick();
   expect(write).toHaveBeenCalledTimes(2);
+  expect(recordUsage.mock.calls).toEqual([["restoration_completed"]]);
   expect(read).toHaveBeenCalledTimes(3);
   expect(
     document.querySelector("datafog-answer-control")!.shadowRoot!.textContent,

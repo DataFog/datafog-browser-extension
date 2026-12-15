@@ -12,6 +12,8 @@ import { icon, iconLabel, SR_ONLY, type IconName } from "./icons";
 import type { Site } from "./site";
 import { followTheme, unfollowTheme } from "./theme";
 import { HOST_TOKENS } from "./tokens";
+import { recordUsage } from "./usage-events";
+import { recordProcessingFailure } from "./usage-errors";
 
 const CONTROL_ICONS: Record<string, IconName> = {
   "Show originals": "show",
@@ -339,6 +341,7 @@ export function watchAnswers(
     control.button.disabled = false;
     if ("error" in response) {
       control.state = "failed";
+      recordProcessingFailure("restore", response.error);
       label(control.button, "Retry originals");
       notice(
         control.note,
@@ -347,6 +350,7 @@ export function watchAnswers(
       return;
     }
     const shown = showOriginals(answer, response.values);
+    if (shown) recordUsage("restoration_completed");
     control.state = shown ? "shown" : "hidden";
     label(control.button, shown ? "Show placeholders" : "Show originals");
     control.host.hidden = shown === 0;
@@ -369,6 +373,7 @@ export function watchAnswers(
       const response = await read(control.text);
       if (!valid(answer, control, version)) return;
       if ("error" in response) {
+        recordProcessingFailure("restore", response.error);
         notice(
           control.note,
           "Originals unavailable. Nothing was copied. Try again.",
@@ -377,6 +382,7 @@ export function watchAnswers(
       }
       // Validate immediately before the clipboard write, never after a stale read.
       await navigator.clipboard.writeText(response.text);
+      if (response.restored > 0) recordUsage("restoration_completed");
       if (valid(answer, control, version))
         notice(
           control.note,

@@ -44,8 +44,9 @@ To try the badge without a chat site, serve `harness/` (for example
 - `src/options.ts`, `src/rules.ts` and `src/settings.ts`: the settings page, rule lists and stored
   settings.
 
-Prompt text stays inside the extension, and the extension makes no network
-requests. Keep it that way, and keep values out of logs and error messages.
+Keep prompt text and documents local and values out of logs and errors.
+The only usage requests allowed are the [opt-in counters](docs/usage-counts.md)
+in the service worker. Never attach properties or identifiers to them.
 
 ## Tests
 

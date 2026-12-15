@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PdfPreviewResponse, PdfRequest } from "./messages";
 import { MODEL_DOWN, VAULT_DOWN, VAULT_DOWN_REASON } from "./notices";
+const recordUsage = vi.hoisted(() => vi.fn());
+vi.mock("./usage-events", () => ({ recordUsage }));
 const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
@@ -86,6 +88,7 @@ const tick = async () => {
 };
 const get = (id: string) => document.getElementById(id)!;
 beforeEach(async () => {
+  recordUsage.mockClear();
   vi.resetModules();
   document.body.innerHTML = BODY;
   extraction.mockResolvedValue({
@@ -161,6 +164,11 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
   expect(send).toHaveBeenCalledWith(
     expect.objectContaining({ type: "pdf-insert", text: "Hello [EMAIL]." }),
   );
+  expect(recordUsage.mock.calls).toEqual([
+    ["pdf_processed"],
+    ["pdf_review_completed"],
+    ["mask_applied"],
+  ]);
 });
 test("removing a file releases its exact reservation and clears raw document text", async () => {
   await load();
@@ -170,6 +178,7 @@ test("removing a file releases its exact reservation and clears raw document tex
   expect(get("pdf-tools").dataset.state).toBe("empty");
   expect(get("pdf-preview").textContent).toBe("");
   expect(send).toHaveBeenCalledWith({ type: "pdf-preview-cancel", previewId });
+  expect(recordUsage.mock.calls).toEqual([["pdf_processed"]]);
   expect(send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "pdf-apply" }),
   );
@@ -188,6 +197,7 @@ test("larger-view Copy delivers only committed approved text to the viewer and s
     expect(get("pdf-status").textContent).toContain("Could not copy"),
   );
   expect(viewerCopy).toHaveBeenCalledWith("Hello [[EMAIL_A]].");
+  expect(recordUsage.mock.calls).toEqual([["pdf_processed"]]);
   expect(sideClipboard).not.toHaveBeenCalled();
   expect(
     send.mock.calls.filter(([request]) => request.type === "pdf-apply"),
@@ -202,6 +212,16 @@ test("larger-view Copy delivers only committed approved text to the viewer and s
   expect(send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "pdf-insert" }),
   );
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(recordUsage.mock.calls).toEqual([
+    ["pdf_processed"],
+    ["pdf_review_completed"],
+    ["mask_applied"],
+    ["reversible_masking_used"],
+  ]);
 });
 
 test("larger-view Copy rejects pending clipboard data when saving fails", async () => {
@@ -215,6 +235,41 @@ test("larger-view Copy rejects pending clipboard data when saving fails", async 
   await vi.waitFor(() => expect(viewerReject).toHaveBeenCalled());
   expect(viewerCopy).not.toHaveBeenCalled();
   expect(get("pdf-status").textContent).toContain("vault_write_failed");
+  expect(recordUsage.mock.calls).toEqual([["pdf_processed"], ["vault_error"]]);
+});
+
+test("an extraction failure reports only its category", async () => {
+  extraction.mockRejectedValueOnce(new Error("Cannot open contract.pdf"));
+  choose();
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("Cannot open"),
+  );
+  expect(recordUsage.mock.calls).toEqual([["pdf_error"]]);
+});
+
+test("a rejected file size does not count as a processing failure", async () => {
+  extraction.mockRejectedValueOnce(new Error("Choose a PDF of 50 MB or less."));
+  choose();
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("50 MB"),
+  );
+  expect(recordUsage).not.toHaveBeenCalled();
+});
+
+test("a cancelled extraction cannot report a late result", async () => {
+  let fail!: (error: Error) => void;
+  extraction.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  choose();
+  await vi.waitFor(() => expect(fail).toBeDefined());
+  get("pdf-cancel").click();
+  fail(new Error("late failure"));
+  await tick();
+  expect(recordUsage).not.toHaveBeenCalled();
 });
 
 test("shows the size limit before a PDF is chosen", () => {
@@ -385,6 +440,7 @@ test("stops the review when even no text can be checked", async () => {
       "PDF could not be reviewed (vault_unavailable)",
     ),
   );
+  expect(recordUsage.mock.calls).toEqual([["vault_error"]]);
   expect(send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "pdf-preview" }),
   );
@@ -448,6 +504,33 @@ async function settled(): Promise<void> {
     ).toBe(false),
   );
 }
+test("keeping all automatic findings counts a dismissal and no masking on successful copy", async () => {
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  extraction.mockResolvedValue({
+    pages: [1, 2].map((pageNumber) => ({
+      pageNumber,
+      text: original,
+      blocks: [],
+      warnings: [],
+    })),
+    warnings: [],
+  });
+  await load();
+  allControl("keep").click();
+  await settled();
+  expect(recordUsage.mock.calls).toEqual([["pdf_processed"]]);
+  get("pdf-copy").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("Copied"),
+  );
+  expect(write).toHaveBeenCalledWith(`${original}\n\n${original}`);
+  expect(recordUsage.mock.calls).toEqual([
+    ["pdf_processed"],
+    ["pdf_review_completed"],
+    ["automatic_finding_dismissed"],
+  ]);
+});
+
 test("controls for all pages change every value at once", async () => {
   extraction.mockResolvedValue({
     pages: [
@@ -580,6 +663,7 @@ test("an unsupported reversible selection never becomes a permanent mask", async
   expect(previewCount).toBe(before);
   expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
   expect(get("pdf-status").textContent).toContain("Reversible mask");
+  expect(recordUsage.mock.calls).toEqual([["pdf_processed"]]);
 });
 
 test("a scoped selection preserves its exact approved marker through Keep, Undo and insertion", async () => {
@@ -643,6 +727,13 @@ test("a scoped selection preserves its exact approved marker through Keep, Undo 
     expect(get("pdf-tools").dataset.state).toBe("inserted"),
   );
   expect(get("pdf-saved").textContent).toBe("1 original saved to Vault");
+  expect(recordUsage.mock.calls).toEqual([
+    ["pdf_processed"],
+    ["pdf_review_completed"],
+    ["mask_applied"],
+    ["manual_mask_applied"],
+    ["reversible_masking_used"],
+  ]);
   expect(requests()).toContainEqual(
     expect.objectContaining({ type: "pdf-insert", text: "orchid " + marker }),
   );
