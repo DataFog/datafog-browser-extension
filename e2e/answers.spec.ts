@@ -256,7 +256,11 @@ test("copy with originals keeps a table and list in the clipboard", async ({
   await expect(chat.locator("#formatted datafog-answer-control")).toBeVisible();
   await control.click(".copy-originals");
   await expect
-    .poll(() => chat.evaluate(() => navigator.clipboard.readText()))
+    .poll(async () => {
+      const text = await chat.evaluate(() => navigator.clipboard.readText());
+      // Windows gives clipboard text CRLF line endings
+      return text.replaceAll("\r\n", "\n");
+    })
     .toBe(
       `### Contacts\n\n- Primary: **${EMAIL}**\n\n| Name | ${"Email".padEnd(EMAIL.length)} |\n| ---- | ${"-".repeat(EMAIL.length)} |\n| Jane | ${EMAIL} |`,
     );
