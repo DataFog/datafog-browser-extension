@@ -130,7 +130,7 @@ test("approved PDF text enters the provider only on insertion and leaves only on
   await extension.restart();
   await extension.newChat();
   const reopened = await extension.panel();
-  await reopened.locator('[data-view="data"]').click();
+  await reopened.locator('[data-view="vault"]').click();
   await expect(reopened.locator("#originals")).toContainText(emails[0]);
   await expect(reopened.locator("#originals")).not.toContainText(emails[1]);
   await expect(reopened.locator("#originals")).not.toContainText(emails[2]);

@@ -1,5 +1,5 @@
 import "./pdf-panel";
-/** Independent saved-data, policy, and preferences sidebar. */
+/** Mask and Vault sidebar. */
 import type {
   ErrorResponse,
   PanelNotice,
@@ -14,11 +14,8 @@ import { panelTab } from "./panel-access";
 import { followTheme } from "./theme";
 
 const element = (id: string) => document.getElementById(id)!;
-const status = element("vault-state");
 const error = element("vault-error");
 const saved = element("save-status");
-let activeView: "files" | "data" = "files";
-let access: "initializing" | "ready" | "unavailable" = "initializing";
 let renderVersion = 0;
 followTheme(document.documentElement);
 
@@ -32,32 +29,6 @@ for (const target of document.querySelectorAll<HTMLElement>("[data-icon]")) {
     );
 }
 
-/** Explanations live behind info buttons instead of under every heading. */
-function toggleInfo(button: HTMLElement, id: string): void {
-  const info = document.getElementById(id);
-  if (!info) return;
-  info.hidden = !info.hidden;
-  button.setAttribute("aria-expanded", String(!info.hidden));
-}
-for (const button of document.querySelectorAll<HTMLElement>("[data-info]")) {
-  button.setAttribute("aria-expanded", "false");
-  button.setAttribute("aria-controls", button.dataset.info!);
-  button.addEventListener("click", () =>
-    toggleInfo(button, button.dataset.info!),
-  );
-}
-const chip = element("vault-chip");
-chip.addEventListener("click", () => toggleInfo(chip, "vault-info"));
-
-/**
- * Say the vault can't be opened, what still works, and why, by code.
- *
- * @param code Why it can't be opened.
- */
-function failure(code: string): void {
-  error.hidden = false;
-  error.textContent = `The vault is unavailable right now. Everything in it stays as it was. Masking still works in the chat box and PDF review, but Reversible mask and restoring originals are unavailable until the vault is accessible again. (${code})`;
-}
 async function ask<T>(
   request:
     | PanelRequest
@@ -72,8 +43,7 @@ async function ask<T>(
     return { error: "extension_reloaded" };
   }
 }
-function selectView(view: typeof activeView): void {
-  activeView = view;
+function selectView(view: "mask" | "vault"): void {
   for (const section of document.querySelectorAll<HTMLElement>(
     "[data-section]",
   ))
@@ -82,13 +52,10 @@ function selectView(view: typeof activeView): void {
     button.setAttribute("aria-pressed", String(button.dataset.view === view));
 }
 for (const button of document.querySelectorAll<HTMLElement>("[data-view]"))
-  button.addEventListener(
-    "click",
-    () =>
-      (button.dataset.view === "files" || button.dataset.view === "data") &&
-      selectView(button.dataset.view),
+  button.addEventListener("click", () =>
+    selectView(button.dataset.view === "vault" ? "vault" : "mask"),
   );
-
+element("mask-file").addEventListener("click", () => selectView("mask"));
 function row(
   value: string,
   detail: { kicker: string; token: string },
@@ -322,29 +289,28 @@ async function refresh(): Promise<void> {
     autoUnlock: true,
   });
   if (version !== renderVersion) return;
-  if ("error" in response) {
-    access = "unavailable";
-    failure(response.error);
-    for (const id of ["originals", "lookup-result"])
-      element(id).replaceChildren();
-  } else {
-    access =
-      response.state === "unlocked" && response.access !== "unavailable"
-        ? "ready"
-        : "unavailable";
-    if (access === "ready") error.hidden = true;
-    else failure(response.reviewError ?? "vault_unavailable");
-    renderOriginals(response);
-    // Older tokens still restore through search, so only an empty list
-    // needs words
-    element("originals-note").textContent = response.originals?.length
-      ? ""
-      : "Nothing saved yet. Originals appear here after a reversible mask.";
+  const ready =
+    !("error" in response) &&
+    response.state === "unlocked" &&
+    response.access !== "unavailable";
+  element("unlocked").hidden = !ready;
+  element("vault-alert").hidden = ready;
+  error.hidden = ready;
+  if (!ready) {
+    element("vault-code").textContent =
+      "error" in response
+        ? response.error
+        : (response.reviewError ?? "vault_unavailable");
+    element("originals").replaceChildren();
+    return;
   }
-  status.textContent = access === "ready" ? "ready" : "unavailable";
-  element("vault-chip").dataset.access = access;
-  element("unlocked").hidden = access !== "ready";
-  element("retry-access").hidden = access !== "unavailable";
+  renderOriginals(response);
+  const empty = !response.originals?.length;
+  element("originals-note").hidden = !empty;
+  element("lookup").hidden = empty;
+  if (empty)
+    document.querySelector<HTMLInputElement>("#lookup-marker")!.value = "";
+  filterOriginals();
 }
 element("retry-access").addEventListener("click", () => void refresh());
 element("lookup").addEventListener("submit", (event) => {
@@ -364,7 +330,8 @@ element("lookup").addEventListener("submit", (event) => {
   });
 });
 // Typing filters the saved list; Enter looks up tokens that aren't listed
-element("lookup-marker").addEventListener("input", () => {
+element("lookup-marker").addEventListener("input", filterOriginals);
+function filterOriginals() {
   const query = document
     .querySelector<HTMLInputElement>("#lookup-marker")!
     .value.trim()
@@ -376,7 +343,7 @@ element("lookup-marker").addEventListener("input", () => {
       !(item.dataset.search ?? item.textContent ?? "")
         .toLowerCase()
         .includes(query);
-});
+}
 for (const id of ["settings", "vault-settings"])
   element(id).addEventListener("click", () => chrome.runtime.openOptionsPage());
 element("update-now").addEventListener("click", () => chrome.runtime.reload());

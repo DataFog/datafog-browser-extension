@@ -170,8 +170,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(
       sidePanel.locator("header.top .brand, header.top .logo"),
     ).toHaveCount(0);
-    await expect(sidePanel.locator("header.top")).not.toContainText("datafog");
-    await expect(sidePanel.locator("#vault-chip")).toBeVisible();
+    await expect(sidePanel.locator("header.top,#vault-chip")).toHaveCount(0);
+    await expect(sidePanel.locator(".tabs [data-view]")).toHaveText([
+      "Mask",
+      "Vault",
+    ]);
+    await expect(sidePanel.locator(".tabs #settings")).toBeVisible();
     await expect(sidePanel.locator("body")).toHaveCSS(
       "background-color",
       colorScheme === "dark" ? "rgb(26, 34, 38)" : "rgb(255, 255, 255)",

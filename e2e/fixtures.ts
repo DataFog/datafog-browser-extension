@@ -946,10 +946,9 @@ export class Extension {
     const [panel] = candidates;
     if (!panel) throw new Error("Native side panel target was not attached");
     await this.verifyPage(panel);
-    await expect(panel.locator("#vault-chip")).toHaveAttribute(
-      "data-access",
-      /^(ready|unavailable)$/,
-    );
+    await expect(
+      panel.locator("#unlocked:not([hidden]),#vault-error:not([hidden])"),
+    ).toHaveCount(1);
     return panel;
   }
 

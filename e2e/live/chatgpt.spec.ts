@@ -146,7 +146,7 @@ test("live: Always allow persists and rechecks an unchanged draft", async ({
   await expect(composer).toContainText("[[EMAIL_");
   await badge.click(".undo");
   const panel = await extension.panel();
-  await panel.locator('[data-view="data"]').click();
+  await panel.locator('[data-view="vault"]').click();
   const row = panel.locator("#originals li").filter({ hasText: EMAIL });
   await row.locator(".original-menu-toggle").click();
   await row.locator('[data-action="allow"]').click();

@@ -7,29 +7,30 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 8px;
+  padding-top: 0;
 }
 #pdf-drop {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 220px;
+  gap: 12px;
+  min-height: 200px;
   padding: 20px;
   box-sizing: border-box;
   border: 1.5px dashed var(--fog);
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--hover);
   text-align: center;
   cursor: pointer;
   font-size: 14px;
 }
 #pdf-size-limit {
-  margin-top: -6px;
+  margin-top: -8px;
   color: var(--muted);
   font-size: 12px;
 }
+#pdf-drop:hover,
 #pdf-drop[data-dragging="true"],
 #pdf-drop:focus-visible {
   border-color: var(--accent);
@@ -46,6 +47,7 @@ body {
   background: var(--background);
 }
 #pdf-file-card {
+  margin-top: 12px;
   display: flex;
   align-items: center;
   gap: 10px;
