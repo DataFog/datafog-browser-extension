@@ -217,3 +217,58 @@ for (const site of sites) {
     await expect(chat.locator("datafog-answer-control:visible")).toHaveCount(1);
   });
 }
+
+test("copy with originals keeps a table and list in the clipboard", async ({
+  extension,
+}) => {
+  test.skip(
+    process.env.DATAFOG_EXPECT_SCOPED === "1",
+    "Scoped builds disable answer copy",
+  );
+  const chat = await extension.newChat({ site: "chatgpt" });
+  const badge = extension.badge(chat);
+  const composer = chat.locator(composers.chatgpt);
+  await composer.fill(EMAIL);
+  await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
+  await badge.click(".dot");
+  await badge.click(".pseudonymize");
+  await expect
+    .poll(() => composer.innerText())
+    .toMatch(/\[\[EMAIL_[A-Z0-9]+\]\]/);
+  const marker = (await composer.innerText()).trim();
+  await chat.evaluate((knownMarker) => {
+    const article = document.createElement("article");
+    article.id = "formatted";
+    const content = document.createElement("div");
+    content.dataset.messageAuthorRole = "assistant";
+    content.innerHTML = `<h3>Contacts</h3><ul><li>Primary: <strong>${knownMarker}</strong></li></ul><table><thead><tr><th>Name</th><th>Email</th></tr></thead><tbody><tr><td>Jane</td><td>${knownMarker}</td></tr></tbody></table>`;
+    const actions = document.createElement("div");
+    actions.dataset.actions = "";
+    article.append(content, actions);
+    document.querySelector("#answers")!.append(article);
+  }, marker);
+  await extension.context.grantPermissions(
+    ["clipboard-read", "clipboard-write"],
+    { origin: new URL(chat.url()).origin },
+  );
+  await chat.bringToFront();
+  const control = extension.shadow(chat, "#formatted datafog-answer-control");
+  await expect(chat.locator("#formatted datafog-answer-control")).toBeVisible();
+  await control.click(".copy-originals");
+  await expect
+    .poll(async () => {
+      const text = await chat.evaluate(() => navigator.clipboard.readText());
+      // Windows gives clipboard text CRLF line endings
+      return text.replaceAll("\r\n", "\n");
+    })
+    .toBe(
+      `### Contacts\n\n- Primary: **${EMAIL}**\n\n| Name | ${"Email".padEnd(EMAIL.length)} |\n| ---- | ${"-".repeat(EMAIL.length)} |\n| Jane | ${EMAIL} |`,
+    );
+  const html = await chat.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    return (await item.getType("text/html")).text();
+  });
+  expect(html).toContain(`<td>${EMAIL}</td>`);
+  expect(html).toContain(`<strong>${EMAIL}</strong>`);
+  await expect(chat.locator("#formatted td").nth(1)).toHaveText(marker);
+});
