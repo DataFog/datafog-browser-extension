@@ -1,3 +1,4 @@
+import { prepareAround } from "./placeholders";
 import { recognitionWriter } from "./recognition";
 import { manualFinding, manualCapable } from "./pdf-reversible";
 import { SCOPED_RESTORATION } from "./scoped-restoration";
@@ -148,9 +149,10 @@ function again({ tabId, text, settings }: Review): Waiting {
  * The edits a saved change makes to the chat box, in order.
  *
  * @param preview The change's preview of the text.
+ * @param source The original text.
  * @returns The new text and each edit, in UTF-16 positions.
  */
-function editsOf(preview: WorkspacePreview): RedactResponse {
+function editsOf(preview: WorkspacePreview, source: string): RedactResponse {
   const edits: RedactEdit[] = preview.transformations
     .map((item) => ({
       start: item.sourceUtf16Range.start,
@@ -161,7 +163,11 @@ function editsOf(preview: WorkspacePreview): RedactResponse {
       ),
     }))
     .toSorted((a, b) => a.start - b.start);
-  return { text: preview.text, edits };
+  // The preview's own text may hold filler where a placeholder was hidden
+  let text = source;
+  for (const edit of edits.toReversed())
+    text = text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
+  return { text, edits };
 }
 
 /**
@@ -462,7 +468,7 @@ export class VaultHost<V extends Vault = Vault> {
       chunks.reduce((total, chunk) => total + chunk.text.length, 0) > 1_000_000
     )
       throw failure("pdf_review_expired");
-    const inputs = [];
+    const inputs: { text: string; findings: WorkspaceFinding[] }[] = [];
     validateManual(chunks);
     const redactions: RedactEdit[][] = [];
     let replaced = 0;
@@ -551,9 +557,18 @@ export class VaultHost<V extends Vault = Vault> {
       c.manual?.some((m) => m.action === "replace"),
     );
     // A reversible manual batch is already restoration-only
-    const plan = reversible
-      ? this.reserveManual(owner, inputs)
-      : recognitionWriter(owner).prepareBatch(inputs, this.deps.randomId());
+    const plan = prepareAround(
+      inputs.map((input) => input.text),
+      (texts) => {
+        const safe = inputs.map((input, index) => ({
+          ...input,
+          text: texts[index],
+        }));
+        return reversible
+          ? this.reserveManual(owner, safe)
+          : recognitionWriter(owner).prepareBatch(safe, this.deps.randomId());
+      },
+    );
     try {
       const previews = plan.previews();
       if (previews.length !== chunks.length)
@@ -563,7 +578,7 @@ export class VaultHost<V extends Vault = Vault> {
         policyVersion,
         chunks: previews.map((preview, index) => {
           const edits = [
-            ...editsOf(preview).edits,
+            ...editsOf(preview, chunks[index].text).edits,
             ...redactions[index],
           ].toSorted((a, b) => a.start - b.start);
           let text = chunks[index].text;
@@ -763,12 +778,14 @@ export class VaultHost<V extends Vault = Vault> {
       item.action === "replace" ? [index] : [],
     );
     this.drop();
-    const plan = recognitionWriter(owner).prepare(
-      text,
-      chosen.map((index) =>
-        findingAt(review.found, all.ranges[index], all.items[index]),
+    const plan = prepareAround([text], ([safe]) =>
+      recognitionWriter(owner).prepare(
+        safe,
+        chosen.map((index) =>
+          findingAt(review.found, all.ranges[index], all.items[index]),
+        ),
+        this.deps.randomId(),
       ),
-      this.deps.randomId(),
     );
     const preview = plan.preview();
     if (preview.transformations.length !== chosen.length) {
@@ -871,7 +888,7 @@ export class VaultHost<V extends Vault = Vault> {
         end: item.end!,
         replacement: item.marker,
       }));
-    const planned = editsOf(review.plan.preview()).edits;
+    const planned = editsOf(review.plan.preview(), text).edits;
     const edits = [...planned, ...redactions].toSorted(
       (a, b) => a.start - b.start,
     );
@@ -1370,7 +1387,7 @@ export class VaultHost<V extends Vault = Vault> {
     return {
       tabId: review.tabId,
       text: review.text,
-      response: editsOf(saved.previews[0]),
+      response: editsOf(saved.previews[0], review.text),
     };
   }
 
@@ -1403,16 +1420,18 @@ export class VaultHost<V extends Vault = Vault> {
     // depends on its place among the values saved, so saved on its own it
     // may differ from the one the review showed
     this.drop();
-    const plan = recognitionWriter(owner).prepare(
-      review.text,
-      [findingAt(review.found, range, item)],
-      this.deps.randomId(),
+    const plan = prepareAround([review.text], ([safe]) =>
+      recognitionWriter(owner).prepare(
+        safe,
+        [findingAt(review.found, range, item)],
+        this.deps.randomId(),
+      ),
     );
     const saved = await this.save(owner, plan);
     return {
       tabId: review.tabId,
       text: review.text,
-      response: editsOf(saved.previews[0]),
+      response: editsOf(saved.previews[0], review.text),
       remaining: review.items.length - 1,
     };
   }
@@ -1451,9 +1470,11 @@ export class VaultHost<V extends Vault = Vault> {
     found: WorkspaceFinding[],
   ): Promise<{ plan: WorkspaceVaultPlan; unresolved: UnresolvedSpan[] }> {
     const prepare = (items: WorkspaceFinding[]) =>
-      recognitionWriter(owner).prepareReview(
-        [{ text, scannerFindings: items, userSelections: [] }],
-        this.deps.randomId(),
+      prepareAround([text], ([safe]) =>
+        recognitionWriter(owner).prepareReview(
+          [{ text: safe, scannerFindings: items, userSelections: [] }],
+          this.deps.randomId(),
+        ),
       );
     try {
       return { plan: prepare(found), unresolved: [] };
