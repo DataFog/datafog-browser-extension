@@ -153,6 +153,7 @@ test("redraw and removal never duplicate controls; policy recovery retries faile
     document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
   ).toBe(true);
   failed = false;
+  expect(recordUsage).not.toHaveBeenCalled();
   watcher.refresh();
   await tick();
   expect(
@@ -342,6 +343,25 @@ test.each(["streaming", "forgotten", "removed"])(
     await tick();
     expect(write).not.toHaveBeenCalled();
     expect(recordUsage).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  ["reveal", "placeholder.invalid (marker_invalid)", "restoration_error"],
+  ["copy", "vault_locked", "vault_error"],
+] as const)(
+  "records only the failure category for an explicit %s",
+  async (action, error, category) => {
+    answer("[[EMAIL_A]]");
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(RESULT)
+      .mockResolvedValue({ error });
+    stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+    await tick();
+    (action === "copy" ? copyButton() : toggle()).click();
+    await tick();
+    expect(recordUsage.mock.calls).toEqual([[category]]);
   },
 );
 

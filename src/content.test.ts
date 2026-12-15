@@ -193,6 +193,7 @@ test("shows a failure, not checking, when the scan errors", async () => {
   expect(badge().dot.className).toBe("dot failed");
   expect(badge().dot.textContent).toBe("!");
   expect(badge().title).toBe("datafog couldn't check this text");
+  expect(recordUsage).not.toHaveBeenCalled();
 });
 
 test("asks for a page reload when the extension was updated", async () => {
@@ -1380,7 +1381,29 @@ test("an unconfirmed encrypted save leaves the draft unchanged", async () => {
       .querySelector("datafog-badge")!
       .shadowRoot!.querySelector(".progress")!.textContent,
   ).toContain("could not be confirmed");
+  expect(recordUsage.mock.calls).toEqual([["masking_error"]]);
 });
+
+test.each([
+  [{ error: "vault.storage_failed (storage_failed)" }, [["vault_error"]]],
+  [
+    { error: "review.overlapping_findings (review_conflict)" },
+    [["masking_error"]],
+  ],
+  [{ error: "vault.cancelled (cancelled)" }, []],
+  [{ applied: true, replaced: 1, saved: false }, [["vault_error"]]],
+] as const)(
+  "classifies a failed mask without sending its details %#",
+  async (response, expected) => {
+    const box = await start(async (request) =>
+      request.type === "apply" ? response : coreForTwoEmails(request),
+    );
+    await type(box, TWO_EMAILS);
+    await press("pseudonymize");
+    expect(box.value).toBe(TWO_EMAILS);
+    expect(recordUsage.mock.calls).toEqual(expected);
+  },
+);
 
 test("policy notices reject a completed scan carrying the previous policy token", async () => {
   let version = "old";
@@ -1424,7 +1447,7 @@ test("reports a saved mapping separately when the editor rejects application", a
       .querySelector("datafog-badge")!
       .shadowRoot!.querySelector(".progress")!.textContent,
   ).toContain("Originals saved, but the editor did not accept");
-  expect(recordUsage.mock.calls).toEqual([["processing_error"]]);
+  expect(recordUsage.mock.calls).toEqual([["masking_error"]]);
   expect(panelButton("undo").disabled).toBe(true);
 });
 
@@ -2109,6 +2132,7 @@ test("failed automatic paste save keeps original draft and offers no Undo toast"
   expect(root.querySelector(".progress")!.textContent).toContain(
     "draft is unchanged",
   );
+  expect(recordUsage.mock.calls).toEqual([["vault_error"]]);
 });
 
 test("mixed row choices apply one saved batch and one Undo restores both occurrences", async () => {

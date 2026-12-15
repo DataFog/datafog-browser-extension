@@ -13,6 +13,7 @@ import type { Site } from "./site";
 import { followTheme, unfollowTheme } from "./theme";
 import { HOST_TOKENS } from "./tokens";
 import { recordUsage } from "./usage-events";
+import { recordProcessingFailure } from "./usage-errors";
 
 const CONTROL_ICONS: Record<string, IconName> = {
   "Show originals": "show",
@@ -340,7 +341,7 @@ export function watchAnswers(
     control.button.disabled = false;
     if ("error" in response) {
       control.state = "failed";
-      recordUsage("processing_error");
+      recordProcessingFailure("restore", response.error);
       label(control.button, "Retry originals");
       notice(
         control.note,
@@ -372,7 +373,7 @@ export function watchAnswers(
       const response = await read(control.text);
       if (!valid(answer, control, version)) return;
       if ("error" in response) {
-        recordUsage("processing_error");
+        recordProcessingFailure("restore", response.error);
         notice(
           control.note,
           "Originals unavailable. Nothing was copied. Try again.",
