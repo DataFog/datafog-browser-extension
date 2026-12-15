@@ -916,8 +916,25 @@ export class Extension {
         ).some((context) => context.documentUrl === url),
       panelUrl,
     );
-    // Exercise Chrome's actual toolbar action; no popup-only sidebar shortcut.
-    if (!alreadyOpen) await this.clickToolbar(chat);
+    if (!alreadyOpen) {
+      // Until the extension has checked a new tab's site, the toolbar icon
+      // shows a popup saying the panel doesn't open there
+      await expect
+        .poll(
+          () =>
+            this.worker.evaluate(async (id) => {
+              const [tab] = await chrome.tabs.query({
+                active: true,
+                windowId: id,
+              });
+              return chrome.action.getPopup({ tabId: tab?.id });
+            }, targetWindow),
+          { message: "The toolbar icon should open the side panel" },
+        )
+        .toBe("");
+      // Exercise Chrome's actual toolbar action; no popup-only sidebar shortcut
+      await this.clickToolbar(chat);
+    }
     // Chrome's side panel is a native extension view, not an extension tab.
     // Playwright does not auto-attach it when created. A second public CDP
     // connection attaches existing page targets without weakening sender checks.
