@@ -74,7 +74,7 @@ Clone it next to this repo, or set `DATAFOG_FIXTURES` to its path; without
 it, those tests skip.
 
 Pull requests run them in Chrome on Linux. The merge queue adds Windows,
-macOS runs after each merge to `main`, and Edge runs nightly.
+macOS, and Edge, and a nightly run repeats them all on `main`.
 Documentation-only changes skip them. `npm run test:e2e:report` opens the
 last local report.
 

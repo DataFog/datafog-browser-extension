@@ -1,7 +1,7 @@
 /**
- * Check that the macOS browser tests passed on a commit, so a release waits
- * for them. macOS runs after each merge to main and nightly, not in the merge
- * queue, so a commit can reach main before its macOS tests finish.
+ * Check that the macOS browser tests passed on a commit before releasing it.
+ * The merge queue runs them, but skips them when only documentation changed,
+ * so a commit can reach main without them.
  *
  * Usage: node scripts/check-macos-ci.mjs
  *
@@ -23,8 +23,8 @@ export const REQUIRED_CHECKS = [1, 2].map(
  * How to rerun the macOS tests on a release tag.
  */
 const RERUN_HINT =
-  "Wait for CI on main, or run CI on this tag with target macos-chrome, " +
-  "then rerun this workflow.";
+  "Wait for any run in progress, or run CI on this tag with target " +
+  "macos-chrome, then rerun this workflow.";
 
 /**
  * Check that every required macOS job's latest run on the commit succeeded.

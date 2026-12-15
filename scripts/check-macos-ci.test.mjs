@@ -44,7 +44,7 @@ describe("checkMacosRuns", () => {
   test("names a shard that hasn't run", () => {
     assert.throws(
       () => checkMacosRuns([run(REQUIRED_CHECKS[0], 1)], SHA),
-      /2\/2\) has not run on abc123\. Wait for CI on main/,
+      /2\/2\) has not run on abc123\. Wait for any run in progress/,
     );
   });
 
