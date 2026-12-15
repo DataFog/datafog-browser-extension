@@ -4,19 +4,13 @@ Sharing starts off, including for existing installations. Enable or disable it i
 
 ## What a report contains
 
-A report contains one fixed event name and one integer, such as `pdf_processed:3`. Reliability counters can also include the public extension version, such as `pdf_processed:3:1.3.0`. The extension sends no prompt, document, filename, page address, site, finding type, matched value, vault entry, error detail, user or installation ID, or timestamp in that payload. Chrome supplies the extension origin and normal HTTP headers. Cloudflare processes network metadata including the IP address in transit. The collector does not save it to the counts database.
+A report contains one fixed event name and one integer, such as `pdf_processed:3`. The extension sends no prompt, document, filename, page address, site, finding type, matched value, vault entry, error detail, user or installation ID, or timestamp in that payload. Chrome supplies the extension origin and normal HTTP headers. Cloudflare processes network metadata including the IP address in transit. The collector does not save it to the counts database.
 
 Only opted-in activity contributes to counters. Incognito tabs are excluded. When Chrome reports a new install, the first-run marker in session storage holds a 24-hour deadline. It expires with the browser session or clears when a sharing choice is recorded. Before consent the extension keeps no usage history and sends no reports.
 
 After first-run opt-in, the unexpired deadline stays in local storage until the first mask or the first scheduled flush after it expires. The worker also keeps the current active UTC day until the next day’s activity or flush, milestone flags, pending counts and up to five recent PDF processing times. Each PDF check and scheduled flush discards times outside the rolling 30-day window. Reaching six clears the times. No dates, deadlines or times appear in the payload.
 
 The first flush is scheduled after five to seven hours and then every six hours while Chrome runs. Empty batches make no requests. The worker drains pending counts before sending over HTTPS, omits credentials and referrers and refuses redirects. Counts are capped at 100 per event per batch. Offline or interrupted uploads are dropped. A browser restart can delay reporting.
-
-## Release health
-
-Only masking actions, PDF previews and deliveries, restorations, processing errors and the four error categories can carry a version. The extension records a release from a [short approved list](../src/usage-schema.ts) alongside the pending counts. At upload it checks that [Chrome reports a normal installation](https://developer.chrome.com/docs/extensions/reference/api/management#method-getSelf) with the same version. This check runs locally and needs no new permissions. An unrecognized release, unpacked build, mixed queue or missing installation information leaves these counts unversioned. The version field is cleared along with the batch. The extension sends no extra requests.
-
-The dashboard compares daily subtotals and period totals within each metric. Each row uses a shared vertical scale. An error count alone cannot indicate how frequently operations fail. Different releases may have different levels of use, and successful actions and failures do not map one-to-one. The optional Version adoption table shows separate Store aggregates with read-only access. Without that connection, use the [Chrome Web Store version distribution chart](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle). Small totals can expose activity in a release group, so keep the dashboard private.
 
 ## How to interpret the dashboard
 

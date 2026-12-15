@@ -11,7 +11,6 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Refresh all four onboarding demos and their still images. Follow a reversible mask from draft to restored answer and compare Preview with Original for a local PDF.
 - Use Keep, Mask and Undo across detected and manually added PDF values before copying or inserting.
 - Opt in to sharing usage counts under Settings → Privacy. Turn sharing off to erase pending reports.
-- Include the public extension version in optional reliability counts so DataFog can spot problems after updates.
 - Include successful masking actions, first PDF use, active days, first-day activation and four error categories in optional usage counts.
 - Select or type a phrase to mask it in the current draft. Choose Always flag to remember it for future drafts.
 - Choose Reversible mask, Mask or Keep once for repeated chat values. The button shows the number of occurrences to mask.

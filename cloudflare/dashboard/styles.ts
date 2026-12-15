@@ -45,20 +45,6 @@ thead th { color:var(--muted); font-size:13px; padding-block:12px }
 th:first-child { text-align:left }
 tbody tr { border-top:1px solid var(--line) }
 tbody tr:hover { background:var(--hover) }
-h2 { margin:28px 0 0; font-size:20px; font-weight:500; line-height:28px; letter-spacing:-.02em }
-.adoption { border-bottom:1px solid var(--line) }
-.adoption th:first-child { padding-left:0; width:22% }
-.adoption td:nth-child(2) { width:50% }
-.adoption td:nth-child(3) { white-space:nowrap }
-.adoption svg { display:block; width:100%; height:16px }
-.adoption .bar { fill:var(--accent-text) }
-.adoption th:last-child,.adoption td:last-child { padding-right:0; white-space:nowrap }
-.releases { overflow:auto; border-bottom:1px solid var(--line); margin-top:8px }
-.releases th:first-child { position:sticky; left:0; background:var(--surface); min-width:180px; padding-left:0 }
-.releases td div { display:grid; grid-template-columns:minmax(0,1fr) minmax(9ch,max-content); align-items:center; min-width:180px; white-space:nowrap; gap:8px }
-.releases svg { width:100%; height:24px }
-.releases td:last-child { color:var(--muted) }
-.releases td:not(:last-child) .bar { fill:var(--accent-text) }
 .panel { margin-top:20px; border-bottom:1px solid var(--line) }
 .panel table { table-layout:fixed }
 .panel th:first-child { width:36%; padding-left:0 }
@@ -94,11 +80,6 @@ footer p + p { margin-top:4px }
   .timeline { font-size:11px; column-gap:8px }
   .timeline svg { height:120px }
   th,td { padding:8px 4px; font-size:13px }
-  .adoption td:nth-child(2) { width:30% }
-  .releases th:first-child { min-width:112px }
-  .releases td div { grid-template-columns:1fr; min-width:90px; gap:2px }
-  .releases td div > * { grid-row:2 }
-  .releases svg { height:16px }
   .panel th:first-child { width:39% }
   .panel th:nth-child(2) { width:23% }
   .panel thead th { font-size:12px }

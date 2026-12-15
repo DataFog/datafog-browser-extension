@@ -1,11 +1,6 @@
 import { panelAllowed, panelTab, PANEL_PAGE } from "./panel-access";
 import { CONSENT_KEY, getUsageConsent, type UsageSignal } from "./usage-events";
-import {
-  isHealthEvent,
-  isReleaseVersion,
-  USAGE_EVENTS,
-  type UsageEvent,
-} from "./usage-schema";
+import { USAGE_EVENTS, type UsageEvent } from "./usage-schema";
 
 export type UsageRequest =
   | { type: "usage-record"; event: UsageSignal }
@@ -21,7 +16,6 @@ const WINDOW = 30 * DAY;
 
 interface Counts {
   pending: Partial<Record<UsageEvent, number>>;
-  release?: string;
   activated?: boolean;
   activationDeadline?: number;
   activeDay?: number;
@@ -93,17 +87,6 @@ async function consent(enabled: boolean, welcome: boolean): Promise<void> {
 }
 
 function increment(state: Counts, event: UsageEvent): void {
-  if (isHealthEvent(event)) {
-    // Record the version when the action happens. Never attribute a mixed
-    // queue or an inherited, unversioned queue to the newly installed build.
-    const version = chrome.runtime.getManifest().version;
-    if (
-      !Object.keys(state.pending).some(isHealthEvent) &&
-      isReleaseVersion(version)
-    )
-      state.release = version;
-    else if (state.release !== version) delete state.release;
-  }
   state.pending[event] = Math.min(100, (state.pending[event] ?? 0) + 1);
 }
 
@@ -230,20 +213,6 @@ export function handleUsage(
   });
 }
 
-async function confirmedRelease(release?: string): Promise<string | undefined> {
-  if (!isReleaseVersion(release)) return undefined;
-  try {
-    // getSelf requires no new permission. Exclude unpacked and managed builds,
-    // including local test packages with the same manifest version.
-    const self = await chrome.management.getSelf();
-    if (self.installType === "normal" && self.version === release)
-      return release;
-  } catch {
-    // Missing installation metadata leaves the existing counters unversioned.
-  }
-  return undefined;
-}
-
 export async function flushUsage(): Promise<void> {
   const batch = await serialize(async () => {
     if (sending || !(await getUsageConsent())) return undefined;
@@ -258,21 +227,18 @@ export async function flushUsage(): Promise<void> {
     const prune = Boolean(state.recent?.length);
     if (prune) state.recent = recent(state, now);
     const pending = state.pending;
-    const release = state.release;
-    delete state.release;
     // Drain first. A timeout, offline browser or restart may lose a count,
     // but cannot cause retries or send it after a later opt-out.
     if (expired || inactive || prune || Object.keys(pending).length)
       await chrome.storage.local.set({ [STATE]: { ...state, pending: {} } });
     if (!Object.keys(pending).length) return undefined;
     sending = new AbortController();
-    return { pending, release, controller: sending };
+    return { pending, controller: sending };
   });
   if (!batch) return;
   const { pending, controller } = batch;
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const release = await confirmedRelease(batch.release);
     await Promise.allSettled(
       USAGE_EVENTS.map(async (event) => {
         const count = pending[event];
@@ -286,11 +252,7 @@ export async function flushUsage(): Promise<void> {
           return;
         await fetch(ENDPOINT, {
           method: "POST",
-          body:
-            event +
-            ":" +
-            count +
-            (release && isHealthEvent(event) ? ":" + release : ""),
+          body: event + ":" + count,
           credentials: "omit",
           cache: "no-store",
           redirect: "error",

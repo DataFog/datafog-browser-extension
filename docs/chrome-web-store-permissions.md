@@ -26,6 +26,6 @@ This describes the extension's behavior, separately from the chat provider's han
 
 ## Alarms and optional reporting
 
-> Alarms let the extension periodically send opted-in feature and error counts to DataFog through Cloudflare and expire local PDF activity times. Sharing is off by default. Reports contain an event name and a count. Reliability counts can also include the public extension version. Cloudflare processes IP addresses in transit. DataFog stores daily totals for 90 days. Turning sharing off clears unsent counts.
+> Alarms let the extension periodically send opted-in feature and error counts to DataFog through Cloudflare and expire local PDF activity times. Sharing is off by default. Reports contain only an event name and a count. Cloudflare processes IP addresses in transit. DataFog stores daily totals for 90 days. Turning sharing off clears unsent counts.
 
 Before publishing, align the store privacy disclosures and public privacy policy with the [report contents, opt-in behavior and retention](usage-counts.md). The collector uses CORS and requires no new host permission.

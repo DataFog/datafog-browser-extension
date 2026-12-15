@@ -1,8 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { render, type DailyTotal } from "./report";
-import { storeAdoption, type StoreConfig } from "./adoption";
 
-interface Env extends StoreConfig {
+interface Env {
   DASHBOARD_PASSWORD?: string;
   DASHBOARD_PATH?: string;
   FAILURES: { limit(input: { key: string }): Promise<{ success: boolean }> };
@@ -22,33 +21,7 @@ function digest(value: string) {
 export default function createDashboard(
   theme: string,
   files: Readonly<Record<string, ArrayBuffer | string>>,
-  readStore = storeAdoption,
 ) {
-  // Cache only public release labels and aggregate counts in this isolate.
-  // No credentials, tokens or authenticated HTML go into shared caches.
-  let cached:
-    | {
-        key: string;
-        until: number;
-        snapshot: Awaited<ReturnType<typeof readStore>>;
-      }
-    | undefined;
-  async function adoption(env: Env) {
-    if (
-      !env.STORE_ITEM_ID ||
-      !env.STORE_PUBLISHER_ID ||
-      !env.STORE_CLIENT_ID ||
-      !env.STORE_REFRESH_TOKEN ||
-      !env.STORE_CLIENT_SECRET
-    )
-      return undefined;
-    const key = env.STORE_PUBLISHER_ID + "/" + env.STORE_ITEM_ID;
-    const now = Date.now();
-    if (cached?.key === key && cached.until > now) return cached.snapshot;
-    const snapshot = await readStore(env).catch(() => undefined);
-    cached = { key, until: now + (snapshot ? 3600000 : 60000), snapshot };
-    return snapshot;
-  }
   return {
     async fetch(request: Request, env: Env): Promise<Response> {
       const nonce = crypto.randomUUID();
@@ -116,14 +89,12 @@ export default function createDashboard(
             .slice(0, 10),
         );
         const { results } = await env.DB.prepare(
-          `SELECT day, event, total, NULL AS version FROM daily_counts WHERE day BETWEEN ?1 AND ?2
-           UNION ALL
-           SELECT day, event, total, version FROM release_counts WHERE day BETWEEN ?1 AND ?2`,
+          "SELECT day, event, total FROM daily_counts WHERE day BETWEEN ? AND ?",
         )
           .bind(dates[0], dates[days - 1])
           .all();
 
-        const html = render(dates, results, nonce, theme, await adoption(env));
+        const html = render(dates, results, nonce, theme);
         headers.set("Content-Type", "text/html; charset=utf-8");
         return new Response(html, { headers });
       } catch {

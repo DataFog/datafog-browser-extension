@@ -1,15 +1,9 @@
 import { LOGO } from "../../src/logo";
-import {
-  HEALTH_EVENTS,
-  RELEASE_VERSIONS,
-  type UsageEvent,
-} from "../../src/usage-schema";
-import type { Adoption } from "./adoption";
+import type { UsageEvent } from "../../src/usage-schema";
 import { styles } from "./styles";
 
 export interface DailyTotal {
   day: string;
-  version: string | null;
   event: string;
   total: number;
 }
@@ -50,16 +44,12 @@ const shortDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-function trend(
-  values: number[],
-  peak = Math.max(...values),
-  dates?: string[],
-): string {
+function trend(values: number[]): string {
+  const peak = Math.max(...values);
   if (!peak) return '<span aria-hidden="true">—</span>';
   const bars = values.map((n, i) => {
     const height = n ? Math.max(2, Math.round((38 * n) / peak)) : 1;
-    const title = dates ? `<title>${dates[i]} · ${format(n)}</title>` : "";
-    return `<rect x="${10 * i}" y="${40 - height}" width="8" height="${height}" rx="1" class="${n ? "bar" : "base"}">${title}</rect>`;
+    return `<rect x="${10 * i}" y="${40 - height}" width="8" height="${height}" rx="1" class="${n ? "bar" : "base"}"/>`;
   });
   return `<svg aria-hidden="true" viewBox="0 0 ${values.length * 10 - 2} 40" preserveAspectRatio="none">${bars.join("")}</svg>`;
 }
@@ -97,103 +87,18 @@ function timeline(dates: string[], values: number[]): string {
     </div>`;
 }
 
-// Each column is a subset of the all-version totals. Show the residual
-// separately so old builds never read as reports from the newest release.
-function releaseHealth(
-  dates: string[],
-  totals: DailyTotal[],
-  overall: Map<string, number>,
-): string {
-  const columns = RELEASE_VERSIONS.map((version) => {
-    const data = new Map<string, number>();
-    for (const row of totals) {
-      if (row.version === version)
-        data.set(row.day + "/" + row.event, row.total);
-    }
-    return { version, data };
-  }).filter(({ data }) => data.size);
-  if (!columns.length)
-    return '<p class="guide">No reports with a release version in this period.</p>';
-
-  const rows = HEALTH_EVENTS.map((event) => {
-    const keys = dates.map((day) => day + "/" + event);
-    const series = columns.map(({ data }) =>
-      keys.map((key) => data.get(key) ?? 0),
-    );
-    const residual = keys.map(
-      (key, i) =>
-        (overall.get(key) ?? 0) -
-        series.reduce((sum, values) => sum + values[i], 0),
-    );
-    if (residual.some((value) => value < 0))
-      throw new Error("Invalid subtotal");
-    series.push(residual);
-    const peak = Math.max(...series.flat());
-    const cells = series
-      .map((values) => {
-        const sum = values.reduce((a, b) => a + b, 0);
-        return `<td><div>${trend(values, peak, dates)}${format(sum)}</div></td>`;
-      })
-      .join("");
-    return `<tr><th scope="row">${labels[event]}</th>${cells}</tr>`;
-  }).join("");
-  return `
-    <p class="guide">Bars show daily counts on a shared scale within each row. Numbers show period totals. Unversioned includes older builds and batches spanning an upgrade.</p>
-    <div class="releases" tabindex="0" role="region" aria-label="Release comparison">
-      <table aria-label="Reliability by extension version"><thead><tr>
-        <th scope="col">Activity</th>${columns.map(({ version }) => `<th scope="col">${version}</th>`).join("")}<th scope="col">Unversioned</th>
-      </tr></thead><tbody>${rows}</tbody></table>
-    </div>
-    <p class="guide">Higher usage can lead to more errors. These counts cannot establish failure rates.</p>`;
-}
-
-function adoptionTable(snapshot?: Adoption): string {
-  const fallback =
-    '<p class="guide">For version adoption, use the Chrome Web Store developer dashboard under Analytics → Users → Daily users by item.</p>';
-  if (!snapshot || !/^\d{4}-\d{2}-\d{2}$/.test(snapshot.day)) return fallback;
-  const date = new Date(snapshot.day);
-  if (!Number.isFinite(date.getTime())) return fallback;
-  const { versions } = snapshot;
-  if (
-    versions.some(
-      ({ version, users }) =>
-        !/^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(version) ||
-        !Number.isSafeInteger(users) ||
-        users < 0,
-    )
-  )
-    return fallback;
-  const total = versions.reduce((sum, v) => sum + v.users, 0);
-  if (!total || !Number.isSafeInteger(total)) return fallback;
-  const rows = versions
-    .toSorted((a, b) => b.users - a.users)
-    .map(({ version, users }) => {
-      const percent = (users / total) * 100;
-      const share =
-        percent > 0 && percent < 0.1 ? "&lt;0.1" : percent.toFixed(1);
-      return `<tr><th scope="row">${version}</th><td><svg aria-hidden="true" viewBox="0 0 100 8" preserveAspectRatio="none"><rect y="2" height="4" width="100" class="base"/><rect y="2" height="4" width="${percent}" class="bar"/></svg></td><td>${share}%</td><td>${format(users)}</td></tr>`;
-    })
-    .join("");
-  return `<section aria-labelledby="adoption">
-    <h2 id="adoption">Version adoption</h2>
-    <p class="guide">Chrome Web Store · ${calendar.format(date)} · Share of daily users reported by version. These figures are separate from opt-in counts.</p>
-    <table class="adoption"><thead><tr><th scope="col">Version</th><th scope="col" colspan="2">Share</th><th scope="col">Daily users</th></tr></thead><tbody>${rows}</tbody></table>
-  </section>`;
-}
-
 export function render(
   dates: string[],
   totals: DailyTotal[],
   nonce: string,
   theme = "",
-  adoption?: Adoption,
 ): string {
   // Only known labels, server dates and validated numbers reach the page.
   const data = new Map<string, number>();
-  for (const { day, event, total, version } of totals) {
+  for (const { day, event, total } of totals) {
     if (!Number.isSafeInteger(total) || total < 0)
       throw new Error("Invalid total");
-    if (version === null) data.set(day + "/" + event, total);
+    data.set(day + "/" + event, total);
   }
   function metric(event: UsageEvent) {
     const values = dates.map((day) => data.get(day + "/" + event) ?? 0);
@@ -331,14 +236,9 @@ export function render(
   <div class="overview" role="radiogroup" aria-label="Daily activity chart">${overview}</div>
   <p class="guide">${
     hasReports
-      ? "Opt-in reports by day received. Trends run from oldest to newest."
+      ? "Opt-in reports by day received. Each trend runs from oldest to newest on its own scale."
       : "No counts received for this period. The extension schedules its first report five to seven hours after opt-in."
   }</p>
-  <section aria-labelledby="health">
-    <h2 id="health">Release health</h2>
-    ${releaseHealth(dates, totals, data)}
-  </section>
-  ${adoptionTable(adoption)}
   ${activity}
   <p class="guide">The error total includes every category.${hasLegacyReports ? " Older versions report errors without a category." : ""}</p>
   <details>

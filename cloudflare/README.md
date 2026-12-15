@@ -1,20 +1,14 @@
 # Opt-in usage counts
 
 The Worker accepts one `text/plain` POST to `/v1/count` per counter, e.g.
-`pdf_processed:3`. The collector validates the [shared event list](../src/usage-schema.ts)
+`pdf_processed:3`. It validates the [shared event list](../src/usage-schema.ts)
 and an integer from 1 to 100, adds it to the UTC **receipt** day's total
-and returns an empty 204. The collector has no read endpoint.
-
-Nine reliability counters can include an approved extension version as a
-third field, e.g. `pdf_processed:3:1.3.0`. D1 commits the matching
-`release_counts` subtotal and `daily_counts` total in [one transaction](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch).
-Never sum these two tables. Existing unversioned reports still update only
-`daily_counts`. No other properties are accepted.
+with a single SQL upsert and returns an empty 204. The collector has no read endpoint.
 
 ## Privacy and interpretation
 
-- The application stores `day`, `event`, `total` and, for release subtotals,
-  an approved public `version` alongside the fixed event catalogue. No client ID, IP address, document or prompt content,
+- The application stores only `day`, `event` and `total` alongside the fixed
+  event catalogue. No client ID, IP address, document or prompt content,
   site, device details or individual event rows are stored by the Worker.
   Small totals can still reveal activity. Restrict D1 access.
 - Cloudflare handles [network metadata](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
@@ -63,22 +57,8 @@ migration first, then deploying the collector and dashboard, then shipping
 the extension. Older builds can continue to report the original events.
 Previous activity is never backfilled.
 
-Apply migration 0003 before either new Worker. It creates an empty
-`release_counts` table without modifying existing rows. Both tables share
-the same 90-day cleanup. For each release, prepend its approved version
-to `RELEASE_VERSIONS` in the shared schema and deploy both Workers before
-the client. Tests limit the catalogue to 16 public versions. Keep active
-versions and the entire 90-day reporting window covered. Retiring a version
-makes the collector reject reports carrying that value, so review the
-retention window and client adoption before rotating entries. Existing
-clients without a version continue to work.
-
-If a rollback is needed, leave the additive table and collector in place.
-The previous dashboard can still read all daily totals. Restoring an old
-collector too would reject versioned reports and suspend release cleanup.
-
 Each classified error request increments the category and `processing_error`
-together in each applicable table. Generic reports from older clients increment
+with one atomic SQL statement. Generic reports from older clients increment
 only `processing_error`. The dashboard shows any difference as uncategorized.
 Never add the parent total to its categories. See [metric definitions](../docs/usage-counts.md).
 
@@ -119,39 +99,6 @@ or 90 UTC days. Select Active profile days, Masking actions or PDFs processed
 to switch the daily chart with the mouse or arrow keys. Expand **Daily totals
 for all events** to read exact values. Missing days show zero. An unavailable
 database returns 503.
-
-**Release health** compares the same nine reliability counters across
-versions. Within each row all versions use the same daily scale. The
-unversioned column is the difference between the daily totals and all
-displayed release subtotals. It includes legacy clients. Counts depend on
-report volume and cannot establish failure rates or installation share.
-
-**Version adoption** is optional. The authenticated dashboard Worker can
-read aggregate daily users by version with the [Store metrics API](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/queryMetrics).
-It requests only `users` grouped by `app-version` and displays the most recent
-available day from the previous seven days, regardless of the report range.
-Percentages use the sum of reported version counts. No Store records are
-joined to extension reports or stored in D1. The Worker caches only this
-aggregate snapshot in memory for up to an hour.
-
-Use a separate OAuth client and refresh token with **only** the
-`https://www.googleapis.com/auth/chromewebstore.readonly` scope. Never reuse
-the release workflow's publishing credentials. Follow the [Store OAuth guide](https://developer.chrome.com/docs/webstore/using-api)
-with the read-only scope. From `cloudflare/dashboard/`, set the following
-Worker secrets using the interactive prompts.
-
-```sh
-npx wrangler@4 secret put STORE_PUBLISHER_ID
-npx wrangler@4 secret put STORE_ITEM_ID
-npx wrangler@4 secret put STORE_CLIENT_ID
-npx wrangler@4 secret put STORE_CLIENT_SECRET
-npx wrangler@4 secret put STORE_REFRESH_TOKEN
-```
-
-If access is unconfigured or data is unavailable, the dashboard still shows
-the D1 totals and directions to [Store analytics](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle).
-Only the authenticated dashboard Worker contacts Google. No reader or
-extension credentials are sent to the Store.
 
 Wrangler bundles the shared extension theme, Geist fonts and their license
 through `dashboard/index.ts`. The same credentials protect the page and its

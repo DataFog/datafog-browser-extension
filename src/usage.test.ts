@@ -40,10 +40,7 @@ beforeEach(() => {
     post.mockReset().mockResolvedValue(new Response(null, { status: 204 })),
   );
   vi.stubGlobal("chrome", {
-    runtime: { id, getURL, getManifest: () => ({ version: "1.3.0" }) },
-    management: {
-      getSelf: async () => ({ installType: "development", version: "1.3.0" }),
-    },
+    runtime: { id, getURL },
     tabs: { get: async () => ({ incognito: false }) },
     storage: { local: storage(local), session: storage(session) },
     alarms: {
@@ -139,7 +136,7 @@ test("rejects forged consent, derived events, private contexts and wrong surface
   await flushUsage();
   expect(post).not.toHaveBeenCalled();
 });
-test("unpacked installations cap each batch and send unversioned counts without retries", async () => {
+test("serializes edits, caps each batch, sends no dimensions and does not retry", async () => {
   await consent();
   await Promise.all([
     record("mask_applied"),
@@ -347,96 +344,4 @@ test("upgrading an existing profile never replays known PDF activity or first ma
   }
   expect(bodies()).not.toContain("first_pdf_processed:1");
   expect(bodies()).not.toContain("first_successful_masking:1");
-});
-
-function normalInstall(version = "1.3.0") {
-  Object.assign(chrome.runtime, { getManifest: () => ({ version }) });
-  Object.assign(chrome.management, {
-    getSelf: async () => ({ installType: "normal", version }),
-  });
-}
-
-test("a normal release only labels opted-in reliability counts, never milestones or choices", async () => {
-  normalInstall();
-  await record("mask_applied");
-  await flushUsage();
-  expect(post).not.toHaveBeenCalled();
-  await consent();
-  await record("mask_applied");
-  await record("manual_mask_applied");
-  await record("restoration_completed");
-  await record("pdf_processed", panel);
-  await record("pdf_error", panel);
-  await record("pdf_error", panel);
-  await flushUsage();
-  expect(bodies()).toEqual([
-    "first_successful_masking:1",
-    "pdf_processed:1:1.3.0",
-    "manual_mask_applied:1",
-    "restoration_completed:1:1.3.0",
-    "masking_completed:1:1.3.0",
-    "first_pdf_processed:1",
-    "active_day:1",
-    "pdf_error:2:1.3.0",
-  ]);
-  expect(local.usageCountsV1).not.toHaveProperty("release");
-  await consent(false);
-  await record("vault_error");
-  await flushUsage();
-  expect(post).toHaveBeenCalledTimes(8);
-});
-
-test("an upgrade cannot relabel a previous release's queue or a mixed batch", async () => {
-  await consent();
-  normalInstall();
-  await record("vault_error");
-  normalInstall("2.5.15");
-  await flushUsage();
-  normalInstall();
-  local.usageCountsV1 = { pending: { vault_error: 1 } };
-  await record("vault_error");
-  await record("vault_error");
-  await flushUsage();
-  await record("vault_error");
-  await flushUsage();
-  expect(bodies()).toEqual([
-    "vault_error:1",
-    "vault_error:3",
-    "vault_error:1:1.3.0",
-  ]);
-});
-
-test("unknown releases, missing metadata and tampered queues never add arbitrary fields", async () => {
-  await consent();
-  normalInstall("1.3.0:private");
-  await record("vault_error");
-  await flushUsage();
-  local.usageCountsV1 = {
-    pending: { vault_error: 2 },
-    release: "1.3.0:private",
-  };
-  await flushUsage();
-  normalInstall();
-  await record("vault_error");
-  Object.assign(chrome.management, {
-    getSelf: async () => {
-      throw new Error("unavailable");
-    },
-  });
-  await flushUsage();
-  expect(bodies()).toEqual(["vault_error:1", "vault_error:2", "vault_error:1"]);
-});
-
-test("revocation during the local release check cancels the batch", async () => {
-  normalInstall();
-  await consent();
-  await record("vault_error");
-  const getSelf = vi.fn(async () => {
-    await consent(false);
-    return { installType: "normal", version: "1.3.0" };
-  });
-  Object.assign(chrome.management, { getSelf });
-  await flushUsage();
-  expect(getSelf).toHaveBeenCalledOnce();
-  expect(post).not.toHaveBeenCalled();
 });

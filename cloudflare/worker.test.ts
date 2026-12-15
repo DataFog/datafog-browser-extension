@@ -2,11 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vitest";
 
-import {
-  HEALTH_EVENTS,
-  RELEASE_VERSIONS,
-  USAGE_EVENTS,
-} from "../src/usage-schema";
+import { USAGE_EVENTS } from "../src/usage-schema";
 import worker from "./worker";
 
 function fixture() {
@@ -18,16 +14,6 @@ function fixture() {
   }
   const env = {
     DB: {
-      async batch(statements: { run(): Promise<unknown> }[]) {
-        db.exec("BEGIN");
-        try {
-          for (const stmt of statements) await stmt.run();
-          db.exec("COMMIT");
-        } catch (error) {
-          db.exec("ROLLBACK");
-          throw error;
-        }
-      },
       prepare(sql: string) {
         const statement = db.prepare(sql);
         let args: (string | number)[] = [];
@@ -119,12 +105,6 @@ test("rejects extra fields, malformed counts and oversized streams before storag
     "",
     "unknown:1",
     "pdf_processed:1:123",
-    "pdf_processed:1:123.0.0",
-    "pdf_processed:1:1.3.0-id",
-    "pdf_processed:1:1.3.0:2",
-    "pdf_processed:1:",
-    "extension_installed:1:1.3.0",
-    "active_day:1:1.3.0",
     "pdf_processed:1\n",
     "pdf_processed:1\npdf_processed:1",
     "\ufeffpdf_processed:1",
@@ -155,13 +135,7 @@ test("cleanup retains today and the previous 89 UTC days", async () => {
     (date('now', '-90 days'), 'pdf_processed', 1),
     (date('now', '-89 days'), 'pdf_processed', 2),
     (date('now'), 'pdf_processed', 3)`);
-  db.exec(
-    `INSERT INTO release_counts SELECT day, '1.3.0', event, total FROM daily_counts`,
-  );
   await worker.scheduled(null, env);
-  expect(
-    db.prepare("SELECT total FROM release_counts ORDER BY day").all(),
-  ).toEqual([{ total: 2 }, { total: 3 }]);
   expect(
     db.prepare("SELECT total FROM daily_counts ORDER BY day").all(),
   ).toEqual([{ total: 2 }, { total: 3 }]);
@@ -196,62 +170,5 @@ test("a rejected total cannot leave a partial category write", async () => {
   const { db, env } = fixture();
   db.exec("DELETE FROM events WHERE event='processing_error'");
   expect((await worker.fetch(post("vault_error:1"), env)).status).toBe(503);
-  expect(db.prepare("SELECT * FROM daily_counts").all()).toEqual([]);
-});
-
-test("only fixed reliability counters and reviewed public versions can form subtotals", async () => {
-  const { env } = fixture();
-  expect(RELEASE_VERSIONS.length).toBeLessThanOrEqual(16);
-  expect(new Set(RELEASE_VERSIONS).size).toBe(RELEASE_VERSIONS.length);
-  for (const version of RELEASE_VERSIONS) {
-    expect(version).toMatch(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/);
-    for (const event of USAGE_EVENTS) {
-      const allowed = HEALTH_EVENTS.some((name) => name === event);
-      const response = await worker.fetch(post(event + ":1:" + version), env);
-      expect(response.status).toBe(allowed ? 204 : 400);
-    }
-  }
-});
-
-test("versioned reports contribute once to totals and their own error breakdown", async () => {
-  const { env, db } = fixture();
-  for (const body of [
-    "pdf_error:2",
-    "pdf_error:4:1.3.0",
-    "pdf_error:3:1.3.0",
-    "masking_completed:1:1.3.0",
-    "restoration_completed:2:1.3.0",
-  ])
-    expect((await worker.fetch(post(body), env)).status).toBe(204);
-  expect(
-    db.prepare("SELECT event,total FROM daily_counts ORDER BY event").all(),
-  ).toEqual([
-    { event: "masking_completed", total: 1 },
-    { event: "pdf_error", total: 9 },
-    { event: "processing_error", total: 9 },
-    { event: "restoration_completed", total: 2 },
-  ]);
-  expect(
-    db
-      .prepare(
-        "SELECT event,total FROM release_counts WHERE version='1.3.0' ORDER BY event",
-      )
-      .all(),
-  ).toEqual([
-    { event: "masking_completed", total: 1 },
-    { event: "pdf_error", total: 7 },
-    { event: "processing_error", total: 7 },
-    { event: "restoration_completed", total: 2 },
-  ]);
-});
-
-test("a failed release breakdown leaves no partial global totals", async () => {
-  const { env, db } = fixture();
-  db.exec(
-    "CREATE TRIGGER reject_subtotal BEFORE INSERT ON release_counts BEGIN SELECT RAISE(ABORT, 'test'); END;",
-  );
-  expect((await worker.fetch(post("vault_error:2:1.3.0"), env)).status).toBe(
-    503,
-  );
   expect(db.prepare("SELECT * FROM daily_counts").all()).toEqual([]);
 });

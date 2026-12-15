@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vitest";
 
-import * as schema from "../../src/usage-schema";
+import { USAGE_EVENTS } from "../../src/usage-schema";
 import createDashboard from "./worker";
 
 const dashboard = createDashboard(
@@ -43,7 +43,6 @@ function fixture() {
                 .all(...args)
                 .map((row) => ({
                   day: String(row.day),
-                  version: row.version === null ? null : String(row.version),
                   event: String(row.event),
                   total: Number(row.total),
                 })),
@@ -205,7 +204,7 @@ test.each([7, 30, 90])(
       "INSERT INTO daily_counts VALUES (date('now'), ?, ?)",
     );
     // Unique values distinguish the underlying events, including new counters.
-    const counts = schema.USAGE_EVENTS.map((event, i) => {
+    const counts = USAGE_EVENTS.map((event, i) => {
       const count = event === "processing_error" ? 200 : i + 1;
       put.run(event, count);
       return count;
@@ -220,14 +219,14 @@ test.each([7, 30, 90])(
       expect(daily).toContain("<td>" + value + "</td>");
     }
     expect(html.match(/preserveAspectRatio=/g)).toHaveLength(
-      schema.USAGE_EVENTS.length + 1,
+      USAGE_EVENTS.length + 1,
     );
     expect(html.match(/<polyline /g)).toHaveLength(3);
     expect(html.match(/<title>[^<]+ · [0-9,]+<\/title>/g)).toHaveLength(
       3 * days,
     );
     expect(html.match(/class="(?:base|bar)"/g)).toHaveLength(
-      (schema.USAGE_EVENTS.length + 1 - 3) * days,
+      (USAGE_EVENTS.length + 1 - 3) * days,
     );
     expect(html).toContain("<td>200</td><td>200</td>");
     expect(html).toContain("Uncategorized errors");
@@ -235,8 +234,7 @@ test.each([7, 30, 90])(
       200 -
       ["pdf_error", "masking_error", "vault_error", "restoration_error"].reduce(
         (sum, category) =>
-          sum +
-          counts[schema.USAGE_EVENTS.findIndex((event) => event === category)],
+          sum + counts[USAGE_EVENTS.findIndex((event) => event === category)],
         0,
       );
     expect(html).toContain(`<td>${legacy}</td><td>${legacy}</td>`);
@@ -265,143 +263,4 @@ test("one empty overview metric keeps the other daily charts available", async (
   expect(html.match(/<polyline /g)).toHaveLength(2);
   expect(html).toContain("Masking actions<strong>5</strong>");
   expect(html).toContain("PDFs processed<strong>3</strong>");
-});
-
-test("release comparisons use a shared daily scale without inflating the overall counters", async () => {
-  const { env, db } = fixture();
-  db.exec(`INSERT INTO daily_counts VALUES
-    (date('now'), 'masking_completed', 9),
-    (date('now','-1 day'), 'masking_completed', 6),
-    (date('now'), 'processing_error', 2),
-    (date('now'), 'restoration_error', 2),
-    (date('now'), 'restoration_completed', 12);
-    INSERT INTO release_counts VALUES
-    (date('now'), '1.3.0','masking_completed', 6),
-    (date('now'), '1.3.0','processing_error', 1),
-    (date('now'), '1.3.0','restoration_error', 1),
-    (date('now'), '1.3.0','restoration_completed', 12),
-    (date('now', '-7 days'), '1.3.0','pdf_processed', 500),
-    (date('now'), '<b>tag</b>', 'masking_completed', 1);
-    PRAGMA query_only = ON;`);
-  const response = await dashboard.fetch(get("?days=7"), env);
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("Masking actions<strong>15</strong>");
-  expect(html).not.toContain("<b>tag</b>");
-  const health = html
-    .split('<section aria-labelledby="health">')[1]
-    .split("</section>")[0];
-  expect(health).toContain("Release health");
-  expect(health).toContain("1.3.0");
-  expect(health).toContain("Unversioned");
-  expect(health).not.toContain("500");
-  expect(health).not.toContain("Active profile days");
-  const mask = health.split("Masking actions")[1].split("</tr>")[0];
-  expect(mask).toContain("</svg>6</div>");
-  expect(mask).toContain("</svg>9</div>");
-  expect(mask).toContain('height="19"');
-  const restore = health.split("Restorations completed")[1].split("</tr>")[0];
-  expect(restore).toContain("</svg>12</div>");
-  expect(restore).toContain("0</div>");
-  expect(
-    health
-      .split("All processing errors")[1]
-      .split("</tr>")[0]
-      .match(/<\/svg>1<\/div>/g),
-  ).toHaveLength(2);
-  expect(env.DB.prepare).toHaveBeenCalledOnce();
-});
-
-test("a dashboard without approved version subtotals directs readers to Chrome for adoption", async () => {
-  const { env, db } = fixture();
-  db.exec("INSERT INTO daily_counts VALUES (date('now'), 'pdf_processed', 4)");
-  const html = await (await dashboard.fetch(get(), env)).text();
-  expect(html).toContain("No reports with a release version");
-  expect(html).toContain("Daily users by item");
-  expect(html).not.toContain("Unversioned");
-});
-
-test("inconsistent release subtotals fail closed rather than displaying negative counts", async () => {
-  const { env, db } = fixture();
-  db.exec(
-    "INSERT INTO release_counts VALUES (date('now'), '1.3.0', 'processing_error', 5)",
-  );
-  expect((await dashboard.fetch(get(), env)).status).toBe(503);
-});
-
-test("each rollout has a separate column in release order", async () => {
-  // Simulate the next allowed release without accepting it on the wire.
-  const catalogue: { RELEASE_VERSIONS: readonly string[] } = schema;
-  const releases = vi.spyOn(catalogue, "RELEASE_VERSIONS", "get");
-  onTestFinished(() => releases.mockRestore());
-  releases.mockReturnValue(["1.4.0", "1.3.0"]);
-  const { env, db } = fixture();
-  db.exec(`INSERT INTO daily_counts VALUES (date('now'), 'pdf_processed', 23);
-    INSERT INTO release_counts VALUES
-      (date('now'), '1.3.0', 'pdf_processed', 8),
-      (date('now'), '1.4.0', 'pdf_processed', 13);`);
-  const html = await (await dashboard.fetch(get(), env)).text();
-  const health = html
-    .split('<section aria-labelledby="health">')[1]
-    .split("</section>")[0];
-  expect(health).toMatch(/1\.4\.0.*1\.3\.0.*Unversioned/);
-  const pdf = health.split("PDFs processed")[1].split("</tr>")[0];
-  expect(pdf).toMatch(/<\/svg>13<.*<\/svg>8<.*<\/svg>2</);
-});
-
-const storeConfig = {
-  STORE_PUBLISHER_ID: "publisher",
-  STORE_ITEM_ID: "b".repeat(32),
-  STORE_CLIENT_ID: "local-test-client",
-  STORE_CLIENT_SECRET: "dummy-test-client-secret",
-  STORE_REFRESH_TOKEN: "dummy-refresh-token",
-};
-
-test("version adoption uses a separate, authenticated and cached Store snapshot", async () => {
-  const read = vi.fn(async () => ({
-    day: "2026-12-09",
-    versions: [
-      { version: "1.3.0", users: 250 },
-      { version: "1.4.0", users: 750 },
-    ],
-  }));
-  const app = createDashboard("", {}, read);
-  const { env, db } = fixture();
-  const configured = { ...env, ...storeConfig };
-  await app.fetch(new Request(url), configured);
-  await app.fetch(get(), env);
-  expect(read).not.toHaveBeenCalled();
-  db.exec("PRAGMA query_only = ON");
-  for (const days of [7, 30]) {
-    const html = await (
-      await app.fetch(get("?days=" + days), configured)
-    ).text();
-    expect(html).toContain("Version adoption");
-    expect(html).toContain("Dec 9, 2026");
-    expect(html).toContain("75.0%</td><td>750");
-    expect(html).toContain("25.0%</td><td>250");
-    expect(html).toContain("No counts received");
-    expect(html).not.toMatch(/dummy-|<script|https?:/);
-  }
-  expect(read).toHaveBeenCalledOnce();
-});
-
-test("Store outages or unexpected version labels cannot disrupt the private dashboard", async () => {
-  const { env } = fixture();
-  for (const read of [
-    async () => {
-      throw new Error("temporary outage");
-    },
-    async () => ({
-      day: "2026-12-09",
-      versions: [{ version: "<script>", users: 10 }],
-    }),
-  ]) {
-    const app = createDashboard("", {}, read);
-    const response = await app.fetch(get(), { ...env, ...storeConfig });
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).toContain("Daily users by item");
-    expect(html).not.toMatch(/<script>|temporary outage/);
-  }
 });
