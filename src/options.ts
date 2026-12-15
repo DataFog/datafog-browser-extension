@@ -424,9 +424,9 @@ void render()
     );
     for (const control of document.querySelectorAll<
       HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
-      // Deleting stays available: it's how to start over from broken storage
+      // Keep recovery controls available even when preferences cannot load.
     >(
-      "input:not(#delete-confirm):not(#usage-consent):not([name='theme']), button:not([id^='delete-'])",
+      "input:not(#delete-confirm):not(#usage-consent):not([name='theme']), button:not([id^='delete-']):not(#check-update):not(#update-now)",
     ))
       control.disabled = true;
   });

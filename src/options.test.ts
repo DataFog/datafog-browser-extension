@@ -79,7 +79,9 @@ beforeEach(() => {
       }) => {
         sent.push(request.type);
         if (request.type === "settings-get")
-          return { ...DEFAULT_SETTINGS, ...stored.settings };
+          return vaultUnavailable
+            ? { error: "vault_key_missing" }
+            : { ...DEFAULT_SETTINGS, ...stored.settings };
         if (request.type === "vault-delete") return deleteReply();
         if (request.type === "vault-status")
           return vaultUnavailable
@@ -422,4 +424,15 @@ test("defers a restart during saves, rule edits and delete confirmation", async 
   expect(viewsIdle([window])).toBe(false);
   click("#delete-cancel");
   expect(viewsIdle([window])).toBe(true);
+});
+
+test("an inaccessible vault leaves update checks and restart available", async () => {
+  vaultUnavailable = true;
+  await import("./options");
+  await vi.waitFor(() =>
+    expect($("#status").textContent).toContain("Settings unavailable"),
+  );
+  expect($("#restore").matches(":disabled")).toBe(true);
+  for (const id of ["check-update", "update-now", "delete-open"])
+    expect($("#" + id).matches(":disabled")).toBe(false);
 });
