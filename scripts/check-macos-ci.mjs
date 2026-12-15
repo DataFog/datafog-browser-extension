@@ -15,8 +15,8 @@ import { pathToFileURL } from "node:url";
  * The macOS jobs a release needs, named as ci.yml names them. Keep in step
  * with the extension-integration job's name and shards.
  */
-export const REQUIRED_CHECKS = [1, 2].map(
-  (shard) => `Extension integration tests (macos-latest, chrome, ${shard}/2)`,
+export const REQUIRED_CHECKS = [1, 2, 3, 4].map(
+  (shard) => `Extension integration tests (macos-latest, chrome, ${shard}/4)`,
 );
 
 /**

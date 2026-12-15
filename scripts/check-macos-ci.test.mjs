@@ -29,31 +29,33 @@ function run(name, id, conclusion = "success") {
   };
 }
 
+/**
+ * Finished check runs that passed, one for each required job.
+ *
+ * @returns The check runs, with ids counting up from 1.
+ */
+function passing() {
+  return REQUIRED_CHECKS.map((name, index) => run(name, index + 1));
+}
+
 describe("checkMacosRuns", () => {
   test("passes when every macOS shard succeeded", () => {
-    checkMacosRuns(
-      [
-        run(REQUIRED_CHECKS[0], 1),
-        run(REQUIRED_CHECKS[1], 2),
-        run("CI passed", 3, "failure"),
-      ],
-      SHA,
-    );
+    checkMacosRuns([...passing(), run("CI passed", 9, "failure")], SHA);
   });
 
   test("names a shard that hasn't run", () => {
     assert.throws(
-      () => checkMacosRuns([run(REQUIRED_CHECKS[0], 1)], SHA),
-      /2\/2\) has not run on abc123\. Wait for any run in progress/,
+      () => checkMacosRuns(passing().slice(0, -1), SHA),
+      /4\/4\) has not run on abc123\. Wait for any run in progress/,
     );
   });
 
   test("refuses a shard that is still running", () => {
-    const pending = { ...run(REQUIRED_CHECKS[1], 2), status: "in_progress" };
-    pending.conclusion = null;
+    const runs = passing();
+    Object.assign(runs[1], { status: "in_progress", conclusion: null });
     assert.throws(
-      () => checkMacosRuns([run(REQUIRED_CHECKS[0], 1), pending], SHA),
-      /2\/2\) is in_progress on abc123/,
+      () => checkMacosRuns(runs, SHA),
+      /2\/4\) is in_progress on abc123/,
     );
   });
 
@@ -62,36 +64,29 @@ describe("checkMacosRuns", () => {
       assert.throws(
         () =>
           checkMacosRuns(
-            [
-              run(REQUIRED_CHECKS[0], 1, conclusion),
-              run(REQUIRED_CHECKS[1], 2),
-            ],
+            [run(REQUIRED_CHECKS[0], 1, conclusion), ...passing().slice(1)],
             SHA,
           ),
-        new RegExp(`1/2\\) finished with ${conclusion} on abc123`),
+        new RegExp(`1/4\\) finished with ${conclusion} on abc123`),
       );
   });
 
   test("counts only the newest run of each shard", () => {
     checkMacosRuns(
       [
-        run(REQUIRED_CHECKS[0], 5),
+        run(REQUIRED_CHECKS[0], 9),
         run(REQUIRED_CHECKS[0], 1, "failure"),
-        run(REQUIRED_CHECKS[1], 2),
+        ...passing().slice(1),
       ],
       SHA,
     );
     assert.throws(
       () =>
         checkMacosRuns(
-          [
-            run(REQUIRED_CHECKS[0], 1),
-            run(REQUIRED_CHECKS[0], 5, "failure"),
-            run(REQUIRED_CHECKS[1], 2),
-          ],
+          [...passing(), run(REQUIRED_CHECKS[0], 9, "failure")],
           SHA,
         ),
-      /1\/2\) finished with failure/,
+      /1\/4\) finished with failure/,
     );
   });
 });

@@ -111,17 +111,17 @@ jobs:
   extension-integration:
     name: >-
       Extension integration tests (${{ matrix.target.os }},
-      ${{ matrix.target.browser }}, ${{ matrix.shard }}/2)
+      ${{ matrix.target.browser }}, ${{ matrix.shard }}/4)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     # Pull requests get quick feedback from Linux. The merge queue and nightly
     # runs cover every OS and browser, and so do manual runs unless one target
     # is chosen. Edge comes installed on Windows runners. Each target splits
-    # its tests across two runners.
+    # its tests across four runners.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
         target: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"ubuntu-latest","browser":"chrome"}]'
@@ -138,7 +138,8 @@ jobs:
           {"os":"windows-latest","browser":"chrome"},
           {"os":"windows-latest","browser":"msedge"}]') }}
     runs-on: ${{ matrix.target.os }}
-    # About twice the slowest shard, so a hung browser can't hold the queue
+    # Well above the slowest shard, but a hung browser still can't hold the
+    # queue
     timeout-minutes: 20
     env:
       E2E_BROWSER: ${{ matrix.target.browser }}
@@ -176,7 +177,7 @@ jobs:
         run: npx playwright install --with-deps chrome
 
       - name: Run extension integration tests
-        run: npm run test:integration -- --shard=${{ matrix.shard }}/2
+        run: npm run test:integration -- --shard=${{ matrix.shard }}/4
 
       - name: Upload browser report and failure traces
         if: ${{ failure() && !cancelled() }}
