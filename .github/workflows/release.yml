@@ -4,6 +4,8 @@ name: Release
 # changelog, and publishes a GitHub release with the zip for the Chrome Web
 # Store
 on:
+  # A tag pushed with GITHUB_TOKEN does not itself trigger another workflow.
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -14,6 +16,7 @@ permissions:
 
 jobs:
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     name: Package and publish
     runs-on: ubuntu-latest
     timeout-minutes: 20

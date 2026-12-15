@@ -32,7 +32,8 @@ permissions:
 # progress, so a nightly run never cancels a run after a merge, and a manual
 # run only cancels one for the same target
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target }}
+  # Every main commit needs its own macOS result, including a release merge.
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target }}-${{ github.event_name == 'push' && github.sha || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -230,3 +231,45 @@ jobs:
               exit 1
             fi
           done
+
+  release-plan:
+    name: Prepare the next release
+    needs: ci-passed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install the pinned release planner
+        run: npm ci --prefix .github/release-tools --ignore-scripts
+      - name: Plan from the latest tag or identify a release merge
+        id: plan
+        env:
+          MAIN_BEFORE: ${{ github.event.before }}
+        run: node .github/release-tools/prepare.mjs --write
+      - name: Open or refresh the draft release PR
+        if: steps.plan.outputs.action == 'propose'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: bash .github/release-tools/propose.sh "$VERSION"
+      - name: Tag the tested merge and dispatch the release workflow
+        if: steps.plan.outputs.action == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          node scripts/check-release.mjs --tag "$tag"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          gh workflow run release.yml --ref "$tag"
