@@ -1,3 +1,4 @@
+import { CONSENT_KEY } from "../src/usage-events";
 import { redactAll } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -602,11 +603,14 @@ test("the welcome page walks a new install through pinning to done", async ({
   await expect(
     welcome.getByRole("checkbox", { name: "Phone number", exact: true }),
   ).toBeChecked();
-  expect(
-    await welcome.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
+  for (const width of [320, 390]) {
+    await welcome.setViewportSize({ width, height: 844 });
+    expect(
+      await welcome.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
   await welcome.screenshot({
     path: testInfo.outputPath("welcome-entities-mobile.png"),
     fullPage: true,
@@ -663,6 +667,119 @@ test("the welcome page walks a new install through pinning to done", async ({
       ),
     )
     .toBe(true);
+  expect(
+    await extension.worker.evaluate(
+      (key) => chrome.storage.local.get([key, "usageCountsV1"]),
+      CONSENT_KEY,
+    ),
+  ).toEqual({});
+});
+
+test("welcome asks separately for usage counts, saves on Continue and finishes once", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  const usageState = () =>
+    extension.worker.evaluate(async (key) => {
+      const state = await chrome.storage.local.get<{
+        [key: string]: unknown;
+        usageCountsV1?: { pending: { onboarding_completed?: number } };
+      }>([key, "usageCountsV1"]);
+      return {
+        enabled: state[key],
+        completed: state.usageCountsV1?.pending?.onboarding_completed,
+      };
+    }, CONSENT_KEY);
+  await welcome.evaluate(() => {
+    // Exercise destination clicks without opening an external provider.
+    document
+      .getElementById("done-destinations")!
+      .addEventListener("click", (event) => event.preventDefault());
+  });
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  const usage = welcome.getByRole("checkbox", {
+    name: "Share usage counts (optional)",
+  });
+  await expect(usage).toBeEnabled();
+  await expect(usage).not.toBeChecked();
+  await expect(usage).toHaveAccessibleDescription(/Cloudflare.*Settings/);
+  await welcome.locator("#entities-all").click();
+  await expect(usage).not.toBeChecked();
+  await usage.focus();
+  await welcome.keyboard.press("Space");
+  await welcome.locator("#entities-none").click();
+  await welcome.locator("#entities-back").click();
+  await welcome.locator("#walkthrough-next").click();
+  await expect(usage).toBeChecked();
+  expect(await usageState()).toEqual({
+    enabled: undefined,
+    completed: undefined,
+  });
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
+  expect(await usageState()).toEqual({ enabled: true, completed: undefined });
+  await welcome.getByRole("link", { name: "ChatGPT" }).click();
+  await welcome.getByRole("link", { name: "Claude" }).click();
+  await expect.poll(usageState).toEqual({ enabled: true, completed: 1 });
+});
+
+test("welcome honors existing usage consent without restoring a revoked preference", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  await welcome.evaluate(
+    (key) => chrome.storage.local.set({ [key]: true }),
+    CONSENT_KEY,
+  );
+  await welcome.reload();
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  await expect(welcome.locator("#usage-consent")).toBeChecked();
+  // Settings turned off sharing while this tab was open.
+  await welcome.evaluate(
+    (key) => chrome.storage.local.set({ [key]: false }),
+    CONSENT_KEY,
+  );
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator('[data-step="done"]')).toBeVisible();
+  await expect(welcome.locator("#done-usage-status")).toBeEmpty();
+  expect(
+    await welcome.evaluate(
+      async (key) => (await chrome.storage.local.get(key))[key],
+      CONSENT_KEY,
+    ),
+  ).toBe(false);
+});
+
+test("welcome reports a failed consent save without blocking detection choices", async ({
+  extension,
+}) => {
+  const welcome = await extension.welcome();
+  await welcome.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    Object.defineProperty(chrome.runtime, "sendMessage", {
+      value: async (message: { type: string }) => {
+        if (message.type === "usage-consent") return false;
+        return send(message);
+      },
+    });
+  });
+  await welcome.locator("#pin-next").click();
+  await welcome.locator("#walkthrough-next").click();
+  await welcome.locator("#entities-none").click();
+  await welcome.locator("#usage-consent").check();
+  await welcome.locator("#entities-save").click();
+  await expect(welcome.locator("#done-usage-status")).toContainText("Settings");
+  await expect(welcome.locator("#done-selection")).toContainText(
+    "No built-in types",
+  );
+  expect(
+    await welcome.evaluate(
+      async (key) => (await chrome.storage.local.get(key))[key],
+      CONSENT_KEY,
+    ),
+  ).not.toBe(true);
 });
 
 test("welcome entity choices support presets, keep drafts, and persist without changing other preferences", async ({

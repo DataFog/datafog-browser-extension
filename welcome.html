@@ -338,7 +338,7 @@
         border-color: var(--accent);
       }
       .entity-types {
-        max-height: min(40vh, 340px);
+        max-height: min(36vh, 320px);
         overflow-y: auto;
         padding: 4px;
       }
@@ -350,13 +350,27 @@
       .entity-types legend {
         font-weight: 500;
       }
-      .entity-types label {
+      .entity-types label,
+      .usage-choice label {
         display: flex;
         align-items: center;
         gap: 8px;
         min-height: 32px;
       }
-      #entities-status:empty {
+      .usage-choice {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      .usage-choice label {
+        font-weight: 500;
+        cursor: pointer;
+      }
+      #usage-description {
+        margin-left: 21px;
+        font-size: 12px;
+      }
+      #entities-status:empty,
+      #done-usage-status:empty {
         display: none;
       }
       .sr {
@@ -656,6 +670,24 @@
             No built-in types will be identified. Custom flagged phrases can
             still match.
           </p>
+          <div class="usage-choice">
+            <label>
+              <input
+                type="checkbox"
+                id="usage-consent"
+                autocomplete="off"
+                aria-describedby="usage-description"
+                disabled
+              />
+              Share usage counts (optional)
+            </label>
+            <p id="usage-description">
+              Share counts of installs, setup completions, masks, Keep actions,
+              restores, PDF use and errors with datafog. Counts exclude text,
+              sites, filenames and identifiers. Cloudflare processes your IP in
+              transit. Turn this off anytime in Settings.
+            </p>
+          </div>
           <p id="entities-status" role="status" aria-live="polite">
             Loading your settings…
           </p>
@@ -673,9 +705,11 @@
         <section data-step="done" hidden>
           <h1><span data-icon="allow"></span>You’re ready</h1>
           <p>
-            Your choices are saved. Open your AI chat to start using datafog.
+            Your detection choices are saved. Open your AI chat to start using
+            datafog.
           </p>
           <p id="done-selection"></p>
+          <p id="done-usage-status" role="alert"></p>
           <p class="sr" id="vault-line"></p>
           <p id="done-destinations-title">Try it on your favorite AI chat</p>
           <div
