@@ -458,3 +458,34 @@ test("only explicitly revealed value spans fade; theme refresh does not replay m
   toggle().click();
   expect(document.querySelector("datafog-original")).toBeNull();
 });
+
+function control(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("datafog-answer-control");
+}
+test("without a known action row, the control goes below the answer once it settles, then into the row", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("[[EMAIL_A]] str");
+    const actions = document.querySelector("[data-actions]")!;
+    actions.remove();
+    stop = watchAnswers(siteFor("chatgpt.com"), async () => RESULT).dispose;
+    await vi.advanceTimersByTimeAsync(1500);
+    content.textContent = "[[EMAIL_A]] streamed";
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(control()).toBeNull();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(control()!.previousSibling).toBe(content);
+    expect(control()!.hidden).toBe(false);
+    content.textContent = "[[EMAIL_A]] streamed more";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control()).toBeNull();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(control()!.previousSibling).toBe(content);
+    content.parentElement!.append(actions);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control()!.parentElement).toBe(actions);
+    expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

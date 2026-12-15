@@ -248,6 +248,9 @@ interface AnswerControl {
 
 const textOf = (answer: HTMLElement) => answer.textContent ?? "";
 
+/** How long an answer stays unchanged before its missing row is given up on. */
+const ROW_WAIT_MS = 2000;
+
 /** One control in each answer's action row, invalidated by streaming and redraws. */
 export function watchAnswers(
   site: Site,
@@ -288,6 +291,49 @@ export function watchAnswers(
         break;
     }
     return null;
+  }
+
+  const settling = new WeakMap<
+    HTMLElement,
+    { text: string; ready: boolean; timer: ReturnType<typeof setTimeout> }
+  >();
+
+  /**
+   * Put a control in its answer's action row. A site that changed its markup
+   * may have no row DataFog knows, so once the answer stops changing the
+   * control goes right below it instead.
+   *
+   * @param answer The answer.
+   * @param text The answer's text now.
+   * @returns Places a host, or null while the row may still be on its way.
+   */
+  function placeFor(
+    answer: HTMLElement,
+    text: string,
+  ): ((host: HTMLElement) => void) | null {
+    const row = actionRow(answer);
+    if (row)
+      return (host) => {
+        if (host.parentElement !== row) row.append(host);
+      };
+    const seen = settling.get(answer);
+    if (seen?.text !== text) {
+      clearTimeout(seen?.timer);
+      const entry = {
+        text,
+        ready: false,
+        timer: setTimeout(() => {
+          entry.ready = true;
+          update();
+        }, ROW_WAIT_MS),
+      };
+      settling.set(answer, entry);
+      return null;
+    }
+    if (!seen.ready) return null;
+    return (host) => {
+      if (host.previousSibling !== answer) answer.after(host);
+    };
   }
 
   async function probe(
@@ -429,8 +475,17 @@ export function watchAnswers(
         }
         continue;
       }
-      const row = actionRow(answer);
-      if (!row) continue;
+      const place = placeFor(answer, text);
+      if (!place) {
+        // Its text moved on, so a control below it would act on old text
+        if (control && control.text !== text) {
+          hideOriginals(answer);
+          control.host.remove();
+          unfollowTheme(control.host);
+          controls.delete(answer);
+        }
+        continue;
+      }
       if (!control) {
         const host = document.createElement("datafog-answer-control");
         host.hidden = true;
@@ -481,10 +536,10 @@ export function watchAnswers(
           "click",
           () => void copyOriginals(answer, current),
         );
-        row.append(host);
+        place(host);
         void probe(answer, control);
       } else {
-        if (control.host.parentElement !== row) row.append(control.host);
+        place(control.host);
         if (control.text === text) {
           refreshAppearance(answer);
           continue;
