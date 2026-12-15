@@ -5,6 +5,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as schema from "../../src/usage-schema";
 import createDashboard from "./worker";
 
+const release = schema.RELEASE_VERSIONS[0];
 const dashboard = createDashboard(
   readFileSync(new URL("../../theme.css", import.meta.url), "utf8"),
   {
@@ -276,11 +277,11 @@ test("release comparisons use a shared daily scale without inflating the overall
     (date('now'), 'restoration_error', 2),
     (date('now'), 'restoration_completed', 12);
     INSERT INTO release_counts VALUES
-    (date('now'), '1.3.0','masking_completed', 6),
-    (date('now'), '1.3.0','processing_error', 1),
-    (date('now'), '1.3.0','restoration_error', 1),
-    (date('now'), '1.3.0','restoration_completed', 12),
-    (date('now', '-7 days'), '1.3.0','pdf_processed', 500),
+    (date('now'), '${release}','masking_completed', 6),
+    (date('now'), '${release}','processing_error', 1),
+    (date('now'), '${release}','restoration_error', 1),
+    (date('now'), '${release}','restoration_completed', 12),
+    (date('now', '-7 days'), '${release}','pdf_processed', 500),
     (date('now'), '<b>tag</b>', 'masking_completed', 1);
     PRAGMA query_only = ON;`);
   const response = await dashboard.fetch(get("?days=7"), env);
@@ -292,7 +293,7 @@ test("release comparisons use a shared daily scale without inflating the overall
     .split('<section aria-labelledby="health">')[1]
     .split("</section>")[0];
   expect(health).toContain("Release health");
-  expect(health).toContain("1.3.0");
+  expect(health).toContain(release);
   expect(health).toContain("Unversioned");
   expect(health).not.toContain("500");
   expect(health).not.toContain("Active profile days");
@@ -324,7 +325,7 @@ test("a dashboard without approved version subtotals directs readers to Chrome f
 test("inconsistent release subtotals fail closed rather than displaying negative counts", async () => {
   const { env, db } = fixture();
   db.exec(
-    "INSERT INTO release_counts VALUES (date('now'), '1.3.0', 'processing_error', 5)",
+    `INSERT INTO release_counts VALUES (date('now'), '${release}', 'processing_error', 5)`,
   );
   expect((await dashboard.fetch(get(), env)).status).toBe(503);
 });
