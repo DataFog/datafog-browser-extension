@@ -1,6 +1,7 @@
 import type { PdfPreviewChunk } from "./messages";
 import type { PdfRange } from "./pdf-review";
 export interface Manual extends PdfRange {
+  action?: "redact" | "replace";
   id: string;
   original: string;
 }
@@ -56,7 +57,13 @@ export function validateManual(chunks: PdfPreviewChunk[]) {
         ids.has(m.id) ||
         ids.size >= 200 ||
         m.start < last ||
-        Object.keys(m).toSorted().join() !== "end,id,original,start" ||
+        (m.action !== undefined &&
+          m.action !== "replace" &&
+          m.action !== "redact") ||
+        Object.keys(m).toSorted().join() !==
+          (m.action === undefined
+            ? "end,id,original,start"
+            : "action,end,id,original,start") ||
         m.original !== chunk.text.slice(m.start, m.end)
       )
         throw new Error("Invalid manual mask");

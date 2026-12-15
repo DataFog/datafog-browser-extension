@@ -161,3 +161,28 @@ test("a PDF review's preview is only for its draft, and can be cancelled", () =>
     expect.objectContaining({ code: "pdf_review_expired" }),
   );
 });
+
+test("fallback rejects a reversible manual selection instead of redacting it", () => {
+  const chunk = part("keep", "keep");
+  expect(() =>
+    new MaskOnlyPdf().preview(
+      [
+        {
+          ...chunk,
+          manual: [
+            {
+              id: "c1/a",
+              action: "replace",
+              start: 0,
+              end: 6,
+              original: text.slice(0, 6),
+            },
+          ],
+        },
+      ],
+      [found],
+      draft,
+      "v",
+    ),
+  ).toThrow(expect.objectContaining({ code: "pdf_review_expired" }));
+});

@@ -1,4 +1,5 @@
 import { recognitionWriter } from "./recognition";
+import { manualFinding, manualCapable } from "./pdf-reversible";
 import { SCOPED_RESTORATION } from "./scoped-restoration";
 import { covers, validateManual } from "./pdf-manual";
 import { customEdit } from "./pdf-custom";
@@ -376,6 +377,9 @@ export class VaultHost<V extends Vault = Vault> {
    * @param settings The current settings.
    * @returns The reviewed findings, and where each finding set aside is.
    */
+  manualAvailable() {
+    return manualCapable(this.owner);
+  }
   async pdfReview(
     text: string,
     settings: Settings,
@@ -427,6 +431,13 @@ export class VaultHost<V extends Vault = Vault> {
       }));
   }
 
+  private reserveManual(
+    owner: Owner,
+    inputs: Parameters<Owner["prepareBatch"]>[0],
+  ) {
+    if (!manualCapable(owner)) throw failure("pdf_review_expired");
+    return owner.prepareRestoreOnlyBatch(inputs, this.deps.randomId());
+  }
   /** Reserve a whole file in one Core batch; this does not commit any mapping. */
   async pdfPreview(
     chunks: PdfPreviewChunk[],
@@ -493,10 +504,19 @@ export class VaultHost<V extends Vault = Vault> {
           },
           detectorName: "workspace-review",
         }));
-      replaced += findings.length;
-      inputs.push({ text: chunk.text, findings });
+      const selected = manual.filter((m) => m.action === "replace");
+      if (selected.length && !manualCapable(owner))
+        throw failure("pdf_review_expired");
+      replaced += findings.length + selected.length;
+      inputs.push({
+        text: chunk.text,
+        findings: [
+          ...findings,
+          ...selected.map((m) => manualFinding(chunk.text, m)),
+        ].toSorted((a, b) => a.range.start - b.range.start),
+      });
       redactions.push([
-        ...manual.map(customEdit),
+        ...manual.filter((m) => m.action !== "replace").map(customEdit),
         ...active
           .filter((item) => item.action === "redact")
           .map((item) => ({
@@ -527,10 +547,13 @@ export class VaultHost<V extends Vault = Vault> {
     if (owner !== this.owner || owner.closed)
       throw failure("vault_unavailable");
     this.drop();
-    const plan = recognitionWriter(owner).prepareBatch(
-      inputs,
-      this.deps.randomId(),
+    const reversible = chunks.some((c) =>
+      c.manual?.some((m) => m.action === "replace"),
     );
+    // A reversible manual batch is already restoration-only
+    const plan = reversible
+      ? this.reserveManual(owner, inputs)
+      : recognitionWriter(owner).prepareBatch(inputs, this.deps.randomId());
     try {
       const previews = plan.previews();
       if (previews.length !== chunks.length)

@@ -473,8 +473,22 @@ for (const fallback of [false, true])
     await panel.mouse.move(rect.left + 1, rect.y + 5, { steps: 12 });
     await panel.mouse.up();
     await panel.screenshot({ path: "output/selection-" + fallback + ".png" });
+    const gated = process.env.DATAFOG_EXPECT_SCOPED === "1";
+    if (gated) {
+      await expect(panel.locator(".manual-bar")).toContainText(
+        fallback
+          ? "requires an unlocked vault"
+          : "delivery to this conversation cannot be verified",
+      );
+      await expect(
+        panel
+          .locator(".manual-bar")
+          .getByRole("button", { name: "Reversible mask" }),
+      ).toHaveCount(0);
+    }
     await panel
-      .getByText("Mask selected text", { exact: true })
+      .locator(".manual-bar")
+      .getByText(gated ? "Mask" : "Mask selected text", { exact: true })
       .click({ timeout: 3000 });
     await panel.locator("#pdf-as-sent").click();
     await expect(view).toHaveText("orchid delta and [CUSTOM]");
