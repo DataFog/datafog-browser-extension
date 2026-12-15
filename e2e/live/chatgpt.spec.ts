@@ -191,13 +191,13 @@ for (const method of ["button", "Enter"] as const) {
       /\[\[EMAIL_[A-Z0-9]+\]\]/,
     )![0];
     if (method === "button") {
-      await badge.click(".choose");
+      await badge.click('.preview [data-mode="keep"]');
       await expect
         .poll(async () => (await badge.state(".pseudonymize")).text)
         .toBe("Send as is");
       await badge.click(".pseudonymize");
     } else {
-      expect((await badge.state(".pseudonymize")).text).toBe("Apply & send");
+      expect((await badge.state(".pseudonymize")).text).toBe("Mask 1 and send");
       await badge.click(".pseudonymize");
     }
     await expect(userMessages).toHaveCount(before + 1, {
@@ -345,10 +345,10 @@ test("live: choosing findings preserves the skipped value and commits the displa
   await composer.fill(`Contact ${EMAIL} / ${card}`);
   await found(badge, 2);
   await openBadge(badge);
-  await badge.click(`.choose[aria-label="Include ${card}"]`);
+  await badge.click(`[aria-label="Action for ${card}"] [data-mode="keep"]`);
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Apply");
+    .toBe("Mask 1");
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);
@@ -388,7 +388,7 @@ test("live: opt-in paste replaces locally with quick Undo and never sends", asyn
 
   await expect
     .poll(async () => (await badge.state(".paste-toast")).text)
-    .toContain("Masked 2 items");
+    .toContain("Masked 2");
   await expect(userMessagesIn(chat)).toHaveCount(before);
   await badge.click(".toast-undo");
   await expect(composer).toHaveText(SAMPLE);

@@ -212,7 +212,7 @@ test("missing automatic key preserves existing storage and still masks for good"
     path: testInfo.outputPath("vault-down.png"),
   });
   const reversible = await restartedBadge.state(
-    '.preview .mode[data-mode="replace"]',
+    '.preview button[data-mode="replace"]',
   );
   expect(reversible.disabled).toBe(true);
   expect(reversible.title).toBe(
@@ -278,7 +278,7 @@ test("another tab expiring a preview preserves the first draft until its refresh
   await expect(other.locator("#sent-count")).toHaveText("0");
 });
 
-test("finding choices independently control repeated values for Replace and Redact", async ({
+test("one choice controls repeated values for Replace and Redact", async ({
   chat,
   badge,
 }) => {
@@ -287,35 +287,21 @@ test("finding choices independently control repeated values for Replace and Reda
   await editor.fill(source);
   await expect.poll(async () => (await badge.state(".dot")).text).toBe("2");
   await badge.click(".dot");
-  await badge.click(".preview li:first-child .choose");
-  await expect
-    .poll(
-      async () =>
-        (await badge.state(".preview li:nth-child(2) .choose")).disabled,
-    )
-    .toBe(false);
-  await badge.click(".preview li:nth-child(2) .choose");
-  await expect
-    .poll(async () => (await badge.state(".pseudonymize")).disabled)
-    .toBe(true);
-  await expect
-    .poll(
-      async () =>
-        (await badge.state(".preview li:nth-child(2) .choose")).disabled,
-    )
-    .toBe(false);
-  await badge.click(".preview li:nth-child(2) .choose");
+  expect((await badge.state(".preview li")).matches).toBe(1);
+  expect((await badge.state(".repeat")).text).toBe("×2");
+  await badge.click('.preview [data-mode="keep"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Apply");
+    .toBe("Nothing to mask");
+  await badge.click('.preview [data-mode="replace"]');
   await expect
-    .poll(async () => (await badge.state(".pseudonymize")).disabled)
-    .toBe(false);
+    .poll(async () => (await badge.state(".pseudonymize")).text)
+    .toBe("Mask 2");
   const marker = (await badge.state(".preview")).text.match(
     /\[\[EMAIL_[A-Z0-9]+\]\]/,
   )![0];
   await badge.click(".pseudonymize");
-  await expect(editor).toHaveText(`${EMAIL} / ${marker}`);
+  await expect(editor).toHaveText(`${marker} / ${marker}`);
   await badge.click(".undo");
   await expect(editor).toHaveText(source);
   await editor.fill(`Edited ${source}`);
@@ -323,17 +309,13 @@ test("finding choices independently control repeated values for Replace and Reda
   if (!(await badge.state(".panel")).visible) await badge.click(".dot");
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Apply");
+    .toBe("Mask 2");
   // Rechecks intentionally retain the old count; wait for actionable fresh results.
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);
-  await badge.click(".preview li:first-child .choose");
-  await expect
-    .poll(async () => (await badge.state(".pseudonymize")).disabled)
-    .toBe(false);
   await redactAll(badge);
-  await expect(editor).toHaveText(`Edited ${EMAIL} / [EMAIL]`);
+  await expect(editor).toHaveText(`Edited [EMAIL] / [EMAIL]`);
   await expect(chat.locator("#sent-count")).toHaveText("0");
 });
 
@@ -425,11 +407,13 @@ test("one mixed Apply replaces, redacts and skips independently with one Undo an
   await composer.fill(source);
   await expect.poll(async () => (await badge.state(".dot")).text).toBe("3");
   await badge.click(".dot");
-  await badge.click('.preview li:nth-child(2) .mode[data-mode="redact"]');
+  await badge.click('.preview li:nth-child(2) button[data-mode="redact"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);
-  await badge.click('.choose[aria-label="Include 4111 1111 1111 1111"]');
+  await badge.click(
+    '[aria-label="Action for 4111 1111 1111 1111"] [data-mode="keep"]',
+  );
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);

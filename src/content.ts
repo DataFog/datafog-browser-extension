@@ -26,6 +26,7 @@ import {
   watchAnswers,
 } from "./originals";
 import { clickSend, watchPage } from "./page";
+import { type MaskAction } from "./mask-controls";
 import { loadSettings } from "./settings";
 import { claimPage, isRetired, onRetire } from "./single";
 import { siteFor } from "./site";
@@ -67,7 +68,7 @@ let lastContent = "";
 type ScanState =
   | { kind: "idle" | "dirty" | "disabled" }
   | { kind: "checking"; text: string; seq: number }
-  | { kind: "checked"; text: string; found: boolean }
+  | { kind: "checked"; text: string; found: boolean; unresolvedOnly: boolean }
   | { kind: "unavailable"; text: string; code: string };
 let scanState: ScanState = { kind: "idle" };
 let redaction: Redaction | null = null;
@@ -144,10 +145,8 @@ const badge = new Badge({
   undo: undoRedaction,
   redo: redoRedaction,
   send: sendAnyway,
-  choose: (index) => void chooseFinding(index),
-  mode: (index, mode) => void chooseFinding(index, mode),
-  chooseAll: (include) => void chooseAll(include),
-  modeAll: (mode) => void modeAll(mode),
+  mode: (original, mode) => void chooseFinding(original, mode),
+  modeAll: (mode) => void chooseFinding(null, mode),
   retry: () => void refreshPolicy(),
 });
 
@@ -268,6 +267,7 @@ async function scanNow(force = false): Promise<void> {
     kept = [];
     redacted = [];
     choicesText = text;
+    badge.resetDraft();
   }
   // Anything typed since means the redaction no longer lines up with the text
   badge.offer({
@@ -326,8 +326,16 @@ async function scanNow(force = false): Promise<void> {
   // Values that couldn't be checked stay as typed, so they count as found:
   // a held send waits for the user to deal with them
   const setAside = response.unresolved ?? [];
-  const found = Object.keys(response.counts).length > 0 || setAside.length > 0;
-  scanState = { kind: "checked", text, found };
+  const found =
+    findings.length > 0 ||
+    Object.keys(response.counts).length > 0 ||
+    setAside.length > 0;
+  scanState = {
+    kind: "checked",
+    text,
+    found,
+    unresolvedOnly: !findings.length && setAside.length > 0,
+  };
   // What isn't working is said up front, whatever was found
   const notices = [
     ...(response.maskOnly ? [VAULT_DOWN] : []),
@@ -520,6 +528,7 @@ function schedule(delay: number): void {
       : undefined;
   operationId++;
   redaction = null;
+  badge.resetDraft();
   findings = [];
   previewId = undefined;
   badge.preview([]);
@@ -732,58 +741,19 @@ function updateAction(state: ActionState): void {
   );
 }
 
-/**
- * Include or leave out one value, or set its action.
- *
- * @param index The value's row in the preview.
- * @param mode The action to set, or none to flip whether it's included.
- */
-async function chooseFinding(
-  index: number,
-  mode?: "replace" | "redact",
-): Promise<void> {
-  const finding = findings[index];
-  if (finding?.start === undefined || finding.end === undefined) return;
-  const place = { start: finding.start, end: finding.end };
-  const same = (other: KeepPlace): boolean =>
-    other.start === place.start && other.end === place.end;
-  const next = mode
-    ? kept
-    : kept.some(same)
-      ? kept.filter((other) => !same(other))
-      : [...kept, place];
-  const nextRedacted = mode
-    ? [
-        ...redacted.filter((other) => !same(other)),
-        ...(mode === "redact" ? [place] : []),
-      ]
-    : redacted;
-  await select(next, nextRedacted);
-}
-
-/** Where each value in the preview sits in the draft. */
-function previewPlaces(): KeepPlace[] {
-  return findings.flatMap(({ start, end }) =>
-    start === undefined || end === undefined ? [] : [{ start, end }],
+async function chooseFinding(original: string | null, mode: MaskAction) {
+  const places: KeepPlace[] = [];
+  for (const item of findings) {
+    if (original !== null && item.original !== original) continue;
+    if (item.start !== undefined && item.end !== undefined)
+      places.push({ start: item.start, end: item.end });
+  }
+  const other = (p: KeepPlace) =>
+    !places.some((place) => place.start === p.start && place.end === p.end);
+  await select(
+    [...kept.filter(other), ...(mode === "keep" ? places : [])],
+    [...redacted.filter(other), ...(mode === "redact" ? places : [])],
   );
-}
-
-/**
- * Include every value, or leave them all out.
- *
- * @param include Whether to include them.
- */
-async function chooseAll(include: boolean): Promise<void> {
-  await select(include ? [] : previewPlaces(), redacted);
-}
-
-/**
- * Set the same action for every value.
- *
- * @param mode The action.
- */
-async function modeAll(mode: "replace" | "redact"): Promise<void> {
-  await select(kept, mode === "redact" ? previewPlaces() : []);
 }
 
 /**
@@ -979,14 +949,12 @@ async function transform(
         ? "Originals saved, but the editor did not accept the change. Nothing was sent."
         : "The editor didn't take the full change. Check your draft before sending.",
   });
-  if (applied && !sendAfter)
-    badge.replaced(
-      response.edits.length,
-      mixed && (response.redacted ?? 0) > 0 ? "Applied" : "Masked",
-    );
-  if (applied && sendAfter) {
-    badge.close();
-    sendAnyway();
+  if (applied) {
+    badge.replaced(response.edits.length, sendAfter);
+    if (sendAfter) {
+      badge.close();
+      sendAnyway();
+    }
   }
 }
 
@@ -997,7 +965,11 @@ async function applyComposer(): Promise<void> {
     scanState.kind !== "checked"
   )
     return;
-  if (findings.length > 0 && findings.every((item) => item.kept)) {
+  if (
+    scanState.unresolvedOnly ||
+    (findings.length > 0 &&
+      findings.every((item) => item.kept || item.action === "keep"))
+  ) {
     if (sendState.kind === "warned" && sendState.text === readText(composer)) {
       badge.close();
       sendAnyway();
@@ -1278,6 +1250,7 @@ function redoRedaction(): void {
  */
 function bind(element: HTMLElement): void {
   composer = element;
+  badge.resetDraft();
   revision++;
   lastScanned = "";
   redaction = null;
