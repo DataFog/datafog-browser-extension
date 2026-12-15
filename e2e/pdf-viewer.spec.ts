@@ -6,10 +6,16 @@ test("larger document view keeps originals local and synchronizes approved decis
   const panel = await extension.panel();
   await panel.locator("#pdf-file").setInputFiles("e2e/pdf-fixtures/mixed.pdf");
   await expect(panel.locator("#pdf-insert")).toBeEnabled({ timeout: 30000 });
-  await panel.screenshot({ path: testInfo.outputPath("sidebar-original.png") });
+  await panel.screenshot({ path: testInfo.outputPath("sidebar-preview.png") });
   const popupReady = panel.context().waitForEvent("page");
   await panel.locator("#pdf-larger").click();
   const popup = await popupReady;
+  await expect(popup.locator("#as-sent")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(popup.locator("#document-text")).toContainText("[[EMAIL_");
+  await popup.locator("#original").click();
   await expect(popup.locator("#document-text")).toContainText(
     "jane@example.com",
   );
@@ -21,6 +27,12 @@ test("larger document view keeps originals local and synchronizes approved decis
     [panel, "pdf-"],
     [popup, ""],
   ] as const) {
+    const modes = surface.locator(`#${prefix}as-sent, #${prefix}original`);
+    await expect(modes).toHaveText(["Preview", "Original"]);
+    const [preview, original] = await modes.evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().left),
+    );
+    expect(preview).toBeLessThan(original);
     for (const [id, label] of [
       ["as-sent", "Preview"],
       ["copy", "Copy preview"],

@@ -227,6 +227,7 @@ for (const detector of ["cnn", "rampart"])
       .locator("#pdf-file")
       .setInputFiles("e2e/pdf-fixtures/mixed.pdf");
     await expect(panel.locator("#pdf-insert")).toBeEnabled({ timeout: 30000 });
+    await panel.locator("#pdf-original").click();
     const extracted = (await panel.locator("#pdf-preview").textContent()) ?? "";
     for (const value of ["jane@example.com", "123 Main Street", "Unit 4"]) {
       expect(extracted.toLowerCase().split(value.toLowerCase())).toHaveLength(
@@ -237,9 +238,7 @@ for (const detector of ["cnn", "rampart"])
       .locator("#pdf-preview .pdf-inline-value")
       .allTextContents();
     await panel.locator("#pdf-insert").click();
-    await expect(panel.locator("#pdf-status")).toContainText(
-      "Inserted into your draft",
-    );
+    await expect(panel.locator("#pdf-inserted")).toBeVisible();
     const approved = await chat.locator("#prompt-textarea").innerText();
     expect(approved).not.toContain("jane@example.com");
     await expect(chat.locator("#sent-count")).toHaveText("0");
@@ -430,9 +429,8 @@ test("without the vault, PDF review warns up front and inserts only masked value
   );
   await panel.screenshot({ path: testInfo.outputPath("pdf-vault-down.png") });
   await panel.locator("#pdf-insert").click();
-  await expect(panel.locator("#pdf-status")).toHaveText(
-    "Inserted with every included value masked.",
-  );
+  await expect(panel.locator("#pdf-inserted")).toBeVisible();
+  await expect(panel.locator("#pdf-vault")).toBeHidden();
   const composer = restarted.locator("#prompt-textarea");
   await expect(composer).toContainText("[EMAIL]");
   await expect(composer).not.toContainText("@example.org");
@@ -458,6 +456,7 @@ for (const fallback of [false, true])
         pagedPdf([[phrase + " and " + phrase], [phrase]], "repeat.pdf"),
       );
     await expect(panel.locator("#pdf-insert")).toBeEnabled();
+    await panel.locator("#pdf-original").click();
     const view = panel.locator("#pdf-preview");
     await expect(view.locator(".pdf-inline-value")).toHaveCount(0);
     const rect = await view.evaluate((el, value) => {
@@ -525,6 +524,8 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   const popup = await ready;
   const view = popup.locator("#document-text");
   await expect(view.locator(".pdf-inline-value")).toHaveCount(2);
+  await popup.locator("#original").click();
+  await expect(view).toContainText("first@example.org");
   const coords = await view.evaluate((el) => {
     const r = document.createRange();
     r.setStart(el.firstChild!, 0);

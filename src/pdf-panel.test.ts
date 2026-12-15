@@ -130,6 +130,8 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
   await load();
   expect(get("pdf-tools").dataset.state).toBe("review");
   expect(get("pdf-file-name").textContent).toBe("contract.pdf");
+  expect(get("pdf-as-sent").getAttribute("aria-pressed")).toBe("true");
+  get("pdf-original").click();
   expect(get("pdf-preview").textContent).toBe(`Hello ${original}.`);
   get("pdf-as-sent").click();
   expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
@@ -536,9 +538,8 @@ test("without the vault, a PDF review warns up front and only masks", async () =
   await vi.waitFor(() =>
     expect(get("pdf-tools").dataset.state).toBe("inserted"),
   );
-  expect(get("pdf-status").textContent).toBe(
-    "Inserted with every included value masked.",
-  );
+  expect(get("pdf-inserted").textContent).toContain("Inserted into chat");
+  expect(get("pdf-vault").hidden).toBe(true);
   const inserted = JSON.stringify(
     requests().find((request) => request.type === "pdf-insert"),
   );

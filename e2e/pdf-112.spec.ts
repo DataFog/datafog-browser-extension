@@ -158,6 +158,7 @@ for (const detector of ["rampart", "cnn"])
         const extractedDoc = captured.find((e) => e.extraction)!.extraction!;
         const source = extractedDoc.pages.map((p) => p.text).join("\n\n");
         // Read actual DOM highlights and independently verify all source coordinates.
+        await panel.locator("#pdf-original").click();
         const highlights = [];
         for (let index = 0; index < extractedDoc.pages.length; index++) {
           await panel.locator("#pdf-page").selectOption(String(index));
@@ -188,7 +189,7 @@ for (const detector of ["rampart", "cnn"])
             path: testInfo.outputPath(`${detector}-${action}.png`),
           });
         await panel.locator("#pdf-insert").click();
-        await expect(panel.locator("#pdf-status")).toContainText("Inserted");
+        await expect(panel.locator("#pdf-inserted")).toBeVisible();
         const inserted = await chat.locator("#prompt-textarea").innerText();
         const evidence = await panel.evaluate(() => window.pdfEvidence);
         let restored: string | undefined;

@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- PDFs open in Preview in both views. After insertion, see how many originals were saved and open the Vault.
 - Open the sidebar on Mask and use Vault to find saved originals or retry access.
 - Manage Always allow and Always flag in Settings. Lists with more than ten entries filter as you type.
 - Upgrade Core to 2.1. A remembered number no longer masks part of an amount, such as `16` in `$16.22`.

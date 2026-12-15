@@ -120,6 +120,37 @@
         font: 400 11px var(--mono);
       }
 
+      .done {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 16px;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      .done p {
+        margin: 0;
+        color: var(--muted);
+      }
+      .done .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text);
+        font-weight: 500;
+      }
+      .done .title svg {
+        color: var(--ok);
+      }
+      .done .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        margin-top: 12px;
+      }
+
       .empty {
         display: flex;
         flex-direction: column;
@@ -515,10 +546,11 @@
       <div id="pdf-review" hidden>
         <div class="pdf-toolbar">
           <div class="pdf-modes" aria-label="Preview mode">
-            <button id="pdf-original" type="button" aria-pressed="true">
-              Original</button
-            ><button id="pdf-as-sent" type="button" aria-pressed="false">
+            <button id="pdf-as-sent" type="button" aria-pressed="true">
               Preview
+            </button>
+            <button id="pdf-original" type="button" aria-pressed="false">
+              Original
             </button>
           </div>
           <button
@@ -562,8 +594,15 @@
           </button>
         </div>
       </div>
-      <div id="pdf-inserted" hidden>
-        <button id="pdf-another" type="button">Choose another PDF</button>
+      <div id="pdf-inserted" class="done" role="status" hidden>
+        <p class="title" data-icon="check">Inserted into chat</p>
+        <p id="pdf-saved" hidden></p>
+        <div class="buttons">
+          <button id="pdf-another" type="button">Choose another PDF</button>
+          <button id="pdf-vault" class="quiet" hidden>
+            View in Vault<span data-icon="arrow"></span>
+          </button>
+        </div>
       </div>
     </section>
     <section data-section="vault" aria-label="Vault" hidden>

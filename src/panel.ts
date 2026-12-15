@@ -56,6 +56,10 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-view]"))
     selectView(button.dataset.view === "vault" ? "vault" : "mask"),
   );
 element("mask-file").addEventListener("click", () => selectView("mask"));
+element("pdf-vault").addEventListener("click", () => {
+  selectView("vault");
+  void refresh();
+});
 function row(
   value: string,
   detail: { kicker: string; token: string },

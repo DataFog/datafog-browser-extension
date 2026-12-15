@@ -85,7 +85,7 @@ let committed = false;
 let working = false;
 let previewPending = false;
 let finalizing = false;
-let mode: PdfViewMode = "original";
+let mode: PdfViewMode = "as-sent";
 let selectedId: string | undefined;
 let phase: "empty" | "reading" | "review" | "inserted" = "empty";
 /** Whether to hold Insert and Copy while text couldn't be checked. */
@@ -156,7 +156,7 @@ function clear(): void {
   working = false;
   previewPending = false;
   finalizing = false;
-  mode = "original";
+  mode = "as-sent";
   selectedId = undefined;
   holdUnchecked = false;
   insertAnyway = false;
@@ -861,14 +861,20 @@ async function finish(
     insertionDispatched = true;
     await ask({ type: "pdf-insert", draft: target, text });
     // Said after clearing, which forgets the review
-    const masked = maskOnly;
+    const count = new Set(
+      snapshot().pages.flatMap((page) =>
+        page.findings
+          .filter((f) => f.action === "replace" && f.replacement)
+          .map((f) => f.replacement),
+      ),
+    ).size;
     clear();
     setPhase("inserted");
-    status(
-      masked
-        ? "Inserted with every included value masked."
-        : "Inserted into your draft.",
-    );
+    status("");
+    el("pdf-saved").hidden = el("pdf-vault").hidden = !count;
+    el("pdf-saved").textContent = count
+      ? `${count} ${count === 1 ? "original" : "originals"} saved to Vault`
+      : "";
   } catch (error) {
     if (mine !== generation) return;
     const code = error instanceof Error ? error.message : "pdf_failed";
