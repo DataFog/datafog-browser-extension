@@ -1,6 +1,6 @@
 # Manual reversible selection experiment
 
-Draft for discussion. Do not merge.
+Experimental and off by default. Normal builds keep existing behavior.
 
 Depends on scoped restoration and Core restoration-only batches. No provider is authorized. A normal build keeps the one-time selection controls. With the development flag the panel explains unavailability and offers Mask. There is no fallback from an explicit reversible request to permanent redaction.
 
