@@ -851,7 +851,7 @@ async function finish(
       else await navigator.clipboard.writeText(text);
       if (mine !== generation) return;
       working = false;
-      status("Copied as sent.");
+      status("Copied to clipboard.");
       render();
       return;
     }
