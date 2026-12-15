@@ -107,6 +107,10 @@ async function run(zip, phase, version) {
       const source = `${phase}-fixture@example.org`;
       const masked = await send({ type: "pseudonymize", text: source });
       assert.ok(masked.saved, "Original was not committed");
+      assert.ok(
+        !originals.has(masked.text),
+        "A new original reused an old marker",
+      );
       originals.set(masked.text, source);
       assert.match(masked.text, /^\[\[EMAIL_[A-Z0-9]+\]\]$/);
     }
@@ -115,6 +119,8 @@ async function run(zip, phase, version) {
       assert.equal(restored.restored, 1);
       assert.equal(restored.text, source);
     }
+    // The next phase must observe its own install handler, not this one.
+    await page.evaluate(() => chrome.storage.local.remove("unreachedTabs"));
     console.log(`${phase} ${manifest.version} verified`);
     return manifest.version;
   } finally {
