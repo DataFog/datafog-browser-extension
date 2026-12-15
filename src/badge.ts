@@ -398,6 +398,7 @@ export class Badge {
       mode?: (original: string, mode: MaskAction) => void;
       modeAll?: (mode: MaskAction) => void;
       count?: (phrase: string) => number;
+      listed?: (phrase: string) => boolean;
       add?: (phrase: string) => void;
     },
     site: Site = siteFor(location.hostname),
@@ -488,8 +489,10 @@ export class Badge {
     root
       .querySelector(".retry")!
       .addEventListener("click", () => actions.retry?.());
-    this.field = addField(actions.count ?? (() => 0), (phrase) =>
-      actions.add?.(phrase),
+    this.field = addField(
+      actions.count ?? (() => 0),
+      (phrase) => actions.add?.(phrase),
+      actions.listed,
     );
     this.previewList.after(this.field.form);
     // Chat sites move stray keystrokes into their composer. Keep keys typed

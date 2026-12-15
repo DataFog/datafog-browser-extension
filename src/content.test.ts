@@ -1629,16 +1629,41 @@ test("a phrase that overlaps existing findings restores the prior preview", asyn
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   const input = root.querySelector<HTMLInputElement>(".maskadd input")!;
-  input.value = "example.com";
+  input.value = "com john";
   input.dispatchEvent(new Event("input"));
-  expect(root.querySelector(".maskadd span")!.textContent).toBe("2 matches");
+  expect(root.querySelector(".maskadd span")!.textContent).toBe("1 match");
   root
     .querySelector(".maskadd")!
     .dispatchEvent(new Event("submit", { cancelable: true }));
   await vi.advanceTimersByTimeAsync(0);
-  expect(scans.slice(-3)).toEqual([[], ["example.com"], []]);
+  expect(scans.slice(-3)).toEqual([[], ["com john"], []]);
   expect(choices()).toHaveLength(2);
   expect(box.value).toBe("jane@example.com john@example.com");
+});
+
+test("text inside a listed value says so and can't be added", async () => {
+  const scans: string[][] = [];
+  const box = await start(async (request) => {
+    if (request.type === "scan") scans.push(request.phrases ?? []);
+    return selectionReply(request);
+  });
+  await type(box, "jane@example.com john@example.com");
+  const before = scans.length;
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const input = root.querySelector<HTMLInputElement>(".maskadd input")!;
+  input.value = "example.com";
+  input.dispatchEvent(new Event("input"));
+  expect(root.querySelector(".maskadd span")!.textContent).toBe(
+    "Already listed",
+  );
+  expect(
+    root.querySelector<HTMLButtonElement>(".maskadd button")!.disabled,
+  ).toBe(true);
+  root
+    .querySelector(".maskadd")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(scans).toHaveLength(before);
 });
 
 test("an added phrase stays flagged after edits while it's still in the draft", async () => {

@@ -150,8 +150,9 @@ const badge = new Badge({
   send: sendAnyway,
   mode: (original, mode) => void chooseFinding(original, mode),
   modeAll: (mode) => void chooseFinding(null, mode),
-  count: (phrase) =>
-    composer ? phraseMatches(readText(composer), phrase).length : 0,
+  count: (phrase) => unlistedMatches(phrase).length,
+  listed: (phrase) =>
+    !!composer && phraseMatches(readText(composer), phrase).length > 0,
   add: (phrase) => void addPhrase(phrase),
   retry: () => void refreshPolicy(),
 });
@@ -768,6 +769,27 @@ function addedPhrase(item: ReviewItem) {
   );
 }
 
+/**
+ * Find a phrase's matches that aren't already inside a listed value, since
+ * adding one of those changes nothing.
+ *
+ * @param phrase The typed phrase.
+ * @returns Each match the phrase would add.
+ */
+function unlistedMatches(phrase: string) {
+  if (!composer) return [];
+  return phraseMatches(readText(composer), phrase).filter(
+    (match) =>
+      !findings.some(
+        (item) =>
+          item.start !== undefined &&
+          item.end !== undefined &&
+          item.start <= match.start &&
+          item.end >= match.end,
+      ),
+  );
+}
+
 async function addPhrase(phrase: string) {
   if (
     !composer ||
@@ -812,9 +834,7 @@ function updateSelection() {
   )
     phrase = selection.toString();
   phrase = phrase.trim();
-  badge.showSelection(
-    phrase && phraseMatches(readText(composer), phrase).length ? phrase : "",
-  );
+  badge.showSelection(phrase && unlistedMatches(phrase).length ? phrase : "");
 }
 document.addEventListener("selectionchange", updateSelection);
 document.addEventListener("select", updateSelection);
