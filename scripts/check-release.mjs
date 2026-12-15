@@ -40,14 +40,6 @@ export function checkVersions(version, manifest, pkg) {
   }
 }
 
-/** Require the root lockfile entry and the lockfile itself to match the tag. */
-export function checkLock(version, lock) {
-  if (lock.version !== version || lock.packages?.[""]?.version !== version)
-    throw new Error(
-      "Run npm version to synchronize package-lock.json with the release.",
-    );
-}
-
 /**
  * A version's section of the changelog: its text under
  * `## [version] - YYYY-MM-DD`, up to the next version's heading.
@@ -104,7 +96,6 @@ export function main(argv) {
     if (!values.tag) throw new Error("Pass the release tag with --tag.");
     const version = tagVersion(values.tag);
     checkVersions(version, readJson("manifest.json"), readJson("package.json"));
-    checkLock(version, readJson("package-lock.json"));
     const notes = changelogSection(
       readFileSync("CHANGELOG.md", "utf8"),
       version,

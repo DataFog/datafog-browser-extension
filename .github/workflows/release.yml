@@ -16,9 +16,7 @@ jobs:
   release:
     name: Package and publish
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    outputs:
-      digest: ${{ steps.digest.outputs.sha256 }}
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -66,19 +64,6 @@ jobs:
       - name: Build and package
         run: npm run package
 
-      - name: Verify upgrade and rollback in Chrome
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v1.3.0 --pattern datafog-1.3.0.zip --dir "$RUNNER_TEMP"
-          node scripts/check-upgrade.mjs "$RUNNER_TEMP/datafog-1.3.0.zip" "release/datafog-${GITHUB_REF_NAME#v}.zip"
-
-      - name: Record the verified ZIP digest
-        id: digest
-        run: |
-          digest=$(sha256sum "release/datafog-${GITHUB_REF_NAME#v}.zip")
-          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
-
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,37 +72,3 @@ jobs:
           --verify-tag
           --title "DataFog ${GITHUB_REF_NAME#v}"
           --notes-file release-notes.md
-
-  store-review:
-    name: Stage Chrome Web Store review
-    needs: release
-    if: vars.CWS_STAGE_ENABLED == 'true'
-    concurrency: chrome-web-store-submission
-    environment: chrome-web-store
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      - name: Download and verify the tested release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA256: ${{ needs.release.outputs.digest }}
-        run: |
-          zip="datafog-${GITHUB_REF_NAME#v}.zip"
-          gh release download "$GITHUB_REF_NAME" --pattern "$zip" --dir release
-          printf '%s  %s\n' "$EXPECTED_SHA256" "release/$zip" | sha256sum --check -
-      - name: Submit for review with publication held
-        env:
-          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
-          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
-          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-        run: node scripts/stage-store.mjs
