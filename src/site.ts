@@ -102,9 +102,9 @@ const GEMINI: Site = {
 
 const GROK: Site = {
   name: "Grok",
-  answerContainer: "[data-testid='assistant-message']",
-  answerActions:
-    "[data-actions], [role='toolbar'], .flex:has(> button[aria-label='Copy'])",
+  // The buttons sit beside the message, inside the response around both
+  answerContainer: "[id^='response-']",
+  answerActions: "[data-testid='response-footer-actions'] [role='toolbar']",
   composers: [
     "form[data-composer] .ProseMirror",
     "form [contenteditable='true']",
@@ -113,17 +113,21 @@ const GROK: Site = {
   box: "form[data-composer], form",
   sendButtons: '[data-testid="chat-submit"], button[type="submit"]',
   // The answer's text, without the hidden "Grok" heading
-  answers: ['[data-testid="assistant-message"] .response-content-markdown'],
+  answers: [
+    '[data-testid="assistant-message"] [data-response-markdown]',
+    '[data-testid="assistant-message"] .response-content-markdown',
+  ],
   // Round, like its pill-shaped chat box
   badge: { size: 58, radius: "50%" },
 };
 
 const DEEPSEEK: Site = {
   name: "DeepSeek",
-  answerContainer:
-    "[data-assistant-message], .ds-message, .ds-markdown.ds-assistant-message-main-content + div",
+  // The buttons sit beside the message, inside the list item around both
+  answerContainer: "[data-virtual-list-item-key]",
+  // Not a code block's own buttons, inside the answer
   answerActions:
-    "[data-actions], [role='toolbar'], .ds-flex:has(.ds-icon-button)",
+    "[data-virtual-list-item-key] > .ds-flex .ds-flex:has(> .ds-button--icon)",
   composers: ['textarea[name="search"]', "textarea"],
   // Its class names are hashed, so the box is found by its shape: the
   // rounded card two levels above the chat box
