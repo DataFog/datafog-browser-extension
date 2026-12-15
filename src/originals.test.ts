@@ -507,7 +507,7 @@ test("copy keeps a formatted answer's table as Markdown and HTML", async () => {
   copyButton().click();
   await tick();
   expect(await written(write)).toEqual([
-    "**Contacts**\n\n| Name | Email |\n| --- | --- |\n| Jane | jane@example.com |",
+    "**Contacts**\n\n| Name | Email            |\n| ---- | ---------------- |\n| Jane | jane@example.com |",
   ]);
   const [items] = write.mock.calls[0];
   const html = await (await items[0].getType("text/html")).text();

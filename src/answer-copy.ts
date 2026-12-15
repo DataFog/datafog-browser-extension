@@ -174,7 +174,8 @@ function list(element: Element): string {
 }
 
 /**
- * Serialize a table as a GitHub-flavored Markdown pipe table.
+ * Serialize a table as a GitHub-flavored Markdown pipe table, padded so its
+ * columns line up in a plain text editor.
  *
  * @param element The table element.
  * @returns The Markdown table, or nothing for an empty table.
@@ -193,13 +194,17 @@ function table(element: Element): string {
     )
     .filter((row) => row.length);
   if (!rows.length) return "";
-  const width = Math.max(...rows.map((row) => row.length));
+  const columns = Math.max(...rows.map((row) => row.length));
+  // A separator needs at least three dashes
+  const widths = Array.from({ length: columns }, (_, index) =>
+    Math.max(3, ...rows.map((row) => (row[index] ?? "").length)),
+  );
   const line = (row: string[]) =>
-    `| ${Array.from({ length: width }, (_, index) => row[index] ?? "").join(" | ")} |`;
+    `| ${widths.map((width, index) => (row[index] ?? "").padEnd(width)).join(" | ")} |`;
   const [head, ...body] = rows;
   return `\n\n${[
     line(head),
-    line(Array.from({ length: width }, () => "---")),
+    line(widths.map((width) => "-".repeat(width))),
     ...body.map(line),
   ].join("\n")}\n\n`;
 }

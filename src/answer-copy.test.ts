@@ -56,7 +56,12 @@ test("keeps tables as pipe tables and escapes pipes in cells", () => {
     VALUES,
   )!;
   expect(copy.text).toBe(
-    "| Name | Note |\n| --- | --- |\n| Jane Doe | a \\| b |\n| Sam |  |",
+    [
+      "| Name     | Note   |",
+      "| -------- | ------ |",
+      "| Jane Doe | a \\| b |",
+      "| Sam      |        |",
+    ].join("\n"),
   );
   expect(copy.html).toContain("<td>Jane Doe</td>");
 });

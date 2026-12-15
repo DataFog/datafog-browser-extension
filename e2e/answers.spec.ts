@@ -258,7 +258,7 @@ test("copy with originals keeps a table and list in the clipboard", async ({
   await expect
     .poll(() => chat.evaluate(() => navigator.clipboard.readText()))
     .toBe(
-      `### Contacts\n\n- Primary: **${EMAIL}**\n\n| Name | Email |\n| --- | --- |\n| Jane | ${EMAIL} |`,
+      `### Contacts\n\n- Primary: **${EMAIL}**\n\n| Name | ${"Email".padEnd(EMAIL.length)} |\n| ---- | ${"-".repeat(EMAIL.length)} |\n| Jane | ${EMAIL} |`,
     );
   const html = await chat.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
