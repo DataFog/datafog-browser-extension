@@ -1,14 +1,20 @@
 # Opt-in usage counts
 
 The Worker accepts one `text/plain` POST to `/v1/count` per counter, e.g.
-`pdf_processed:3`. It validates the [shared event list](../src/usage-schema.ts)
+`pdf_processed:3`. The collector validates the [shared event list](../src/usage-schema.ts)
 and an integer from 1 to 100, adds it to the UTC **receipt** day's total
-with a single SQL upsert and returns an empty 204. The collector has no read endpoint.
+and returns an empty 204. The collector has no read endpoint.
+
+Nine reliability counters can include an approved extension version as a
+third field, e.g. `pdf_processed:3:1.3.0`. D1 commits the matching
+`release_counts` subtotal and `daily_counts` total in [one transaction](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch).
+Never sum these two tables. Existing unversioned reports still update only
+`daily_counts`. No other properties are accepted.
 
 ## Privacy and interpretation
 
-- The application stores only `day`, `event` and `total` alongside the fixed
-  event catalogue. No client ID, IP address, document or prompt content,
+- The application stores `day`, `event`, `total` and, for release subtotals,
+  an approved public `version` alongside the fixed event catalogue. No client ID, IP address, document or prompt content,
   site, device details or individual event rows are stored by the Worker.
   Small totals can still reveal activity. Restrict D1 access.
 - Cloudflare handles [network metadata](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
@@ -57,8 +63,22 @@ migration first, then deploying the collector and dashboard, then shipping
 the extension. Older builds can continue to report the original events.
 Previous activity is never backfilled.
 
+Apply migration 0003 before either new Worker. It creates an empty
+`release_counts` table without modifying existing rows. Both tables share
+the same 90-day cleanup. For each release, prepend its approved version
+to `RELEASE_VERSIONS` in the shared schema and deploy both Workers before
+the client. Tests limit the catalogue to 16 public versions. Keep active
+versions and the entire 90-day reporting window covered. Retiring a version
+makes the collector reject reports carrying that value, so review the
+retention window and client adoption before rotating entries. Existing
+clients without a version continue to work.
+
+If a rollback is needed, leave the additive table and collector in place.
+The previous dashboard can still read all daily totals. Restoring an old
+collector too would reject versioned reports and suspend release cleanup.
+
 Each classified error request increments the category and `processing_error`
-with one atomic SQL statement. Generic reports from older clients increment
+together in each applicable table. Generic reports from older clients increment
 only `processing_error`. The dashboard shows any difference as uncategorized.
 Never add the parent total to its categories. See [metric definitions](../docs/usage-counts.md).
 

@@ -22,3 +22,31 @@ export const USAGE_EVENTS = [
 ] as const;
 
 export type UsageEvent = (typeof USAGE_EVENTS)[number];
+
+// Only these counters can carry a public extension version. Never accept
+// arbitrary version strings, build IDs or labels supplied by a client.
+export const HEALTH_EVENTS = [
+  "masking_completed",
+  "pdf_processed",
+  "pdf_review_completed",
+  "restoration_completed",
+  "processing_error",
+  "pdf_error",
+  "masking_error",
+  "vault_error",
+  "restoration_error",
+] as const satisfies readonly UsageEvent[];
+
+export function isHealthEvent(event: string): boolean {
+  return HEALTH_EVENTS.some((name) => name === event);
+}
+
+// Newest public releases first. Coordinate rotations with the collector.
+// The cap and format are checked in cloudflare/worker.test.ts.
+export const RELEASE_VERSIONS = ["1.3.0"] as const;
+
+export function isReleaseVersion(
+  version: unknown,
+): version is (typeof RELEASE_VERSIONS)[number] {
+  return RELEASE_VERSIONS.some((name) => name === version);
+}
