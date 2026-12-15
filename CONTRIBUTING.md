@@ -73,9 +73,10 @@ The PDF 112 tests use fixtures from
 Clone it next to this repo, or set `DATAFOG_FIXTURES` to its path; without
 it, those tests skip.
 
-Pull requests run them in Chrome on Linux. The merge queue adds Windows
-and Edge, and macOS runs after each merge to `main`. Documentation-only
-changes skip them. `npm run test:e2e:report` opens the last local report.
+Pull requests run them in Chrome on Linux. The merge queue adds Windows,
+macOS runs after each merge to `main`, and Edge runs nightly.
+Documentation-only changes skip them. `npm run test:e2e:report` opens the
+last local report.
 
 ## Changelog
 

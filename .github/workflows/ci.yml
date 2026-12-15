@@ -21,7 +21,7 @@ on:
           - macos-chrome
           - windows-chrome
           - windows-msedge
-  # macOS runs after merges and nightly, not in the merge queue
+  # macOS and Edge run nightly, not in the merge queue
   schedule:
     - cron: "17 6 * * *"
 
@@ -118,10 +118,10 @@ jobs:
     # Pull requests get quick feedback from Linux. The merge queue adds
     # Windows. macOS runners can wait a long time for capacity, so macOS runs
     # after each merge to main and nightly, where a failure shows on main
-    # without holding the queue. Manual runs cover every OS, or the one
-    # target chosen. Edge comes
-    # installed on Windows runners. It doesn't block merges until it has
-    # passed reliably. Each target splits its tests across two runners.
+    # without holding the queue. Edge shares Chrome's engine, so it only runs
+    # nightly. It comes installed on Windows runners. Manual runs cover every
+    # OS and browser, or the one target chosen. Each target splits its tests
+    # across two runners.
     strategy:
       fail-fast: false
       matrix:
@@ -131,10 +131,11 @@ jobs:
           && '[{"os":"ubuntu-latest","browser":"chrome"}]'
           || github.event_name == 'merge_group'
           && '[{"os":"ubuntu-latest","browser":"chrome"},
-          {"os":"windows-latest","browser":"chrome"},
+          {"os":"windows-latest","browser":"chrome"}]'
+          || github.event_name == 'schedule'
+          && '[{"os":"macos-latest","browser":"chrome"},
           {"os":"windows-latest","browser":"msedge"}]'
-          || (github.event_name == 'push' || github.event_name == 'schedule'
-          || inputs.target == 'macos-chrome')
+          || (github.event_name == 'push' || inputs.target == 'macos-chrome')
           && '[{"os":"macos-latest","browser":"chrome"}]'
           || inputs.target == 'ubuntu-chrome'
           && '[{"os":"ubuntu-latest","browser":"chrome"}]'
@@ -149,7 +150,6 @@ jobs:
     runs-on: ${{ matrix.target.os }}
     # About twice the slowest shard, so a hung browser can't hold the queue
     timeout-minutes: 20
-    continue-on-error: ${{ matrix.target.browser == 'msedge' }}
     env:
       E2E_BROWSER: ${{ matrix.target.browser }}
       DATAFOG_FIXTURES: ${{ github.workspace }}/test-fixtures
