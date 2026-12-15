@@ -703,6 +703,7 @@ export class Badge {
               ? `Nothing found · ${state.notices.map((notice) => notice.title).join(" · ")}`
               : "Checked · nothing found";
       this.title.textContent = state.kind === "clean" ? "Nothing found" : "";
+      this.showReady();
 
       this.total = 0;
       if (state.kind === "hidden" || state.kind === "off") this.close();
@@ -777,6 +778,15 @@ export class Badge {
   }
 
   /**
+   * Head an empty draft's popup "Ready", so clicking the circle never opens a
+   * blank one. A file warning speaks for itself.
+   */
+  private showReady(): void {
+    if (this.kind === "idle")
+      this.title.textContent = this.files.hidden ? "Ready" : "";
+  }
+
+  /**
    * Warn that attached files aren't protected, opening the panel to say so,
    * or take the warning down.
    *
@@ -785,6 +795,7 @@ export class Badge {
   warnFiles(attached: boolean): void {
     const warned = !this.files.hidden;
     this.files.hidden = !attached;
+    this.showReady();
     if (attached && this.kind !== "hidden" && this.kind !== "off")
       this.openPopup();
     else if (warned || attached) this.close();

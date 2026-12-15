@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Clicking the circle beside an empty chat box says Ready. It used to open a blank popup.
 - Copy with originals shows a check when it works. It used to show an alert icon.
 - Show originals and Copy with originals appear again on Grok and DeepSeek. When a site's button row can't be found, they go right below the answer.
 - Forgetting a saved original also removes it from Always flag, so it stops being flagged.

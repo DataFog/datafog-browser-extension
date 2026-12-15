@@ -304,6 +304,21 @@ test("hover and keyboard focus explain status without opening actions; Escape re
   expect(dot.getRootNode()).toHaveProperty("activeElement", dot);
 });
 
+test("an empty draft's popup says Ready, except beside a file warning", () => {
+  const { badge, wrap } = mount();
+  const heading = wrap.querySelector("h2")!;
+  badge.show({ kind: "idle" });
+  wrap.querySelector<HTMLButtonElement>(".dot")!.click();
+  expect(wrap.querySelector<HTMLElement>(".panel")!.hidden).toBe(false);
+  expect(heading.textContent).toBe("Ready");
+  badge.warnFiles(true);
+  expect(heading.textContent).toBe("");
+  badge.warnFiles(false);
+  expect(heading.textContent).toBe("Ready");
+  badge.show({ kind: "clean" });
+  expect(heading.textContent).toBe("Nothing found");
+});
+
 test("a re-check keeps the last result in view, and clean differs from idle", () => {
   const { badge, wrap } = mount();
   const dot = wrap.querySelector<HTMLButtonElement>(".dot")!;
