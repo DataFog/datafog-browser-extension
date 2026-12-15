@@ -31,12 +31,24 @@ function label(button: HTMLButtonElement, text: keyof typeof CONTROL_ICONS) {
   button.setAttribute("aria-pressed", String(text === "Show placeholders"));
 }
 
-/** A partial or failed result: an alert icon, its words for screen readers. */
-function notice(note: HTMLElement, text: string) {
+/**
+ * Show a result as an icon, with its words for screen readers.
+ *
+ * @param note The element to fill.
+ * @param text The words, or nothing to clear it.
+ * @param name The icon. An alert, for a partial or failed result, by default.
+ */
+function notice(
+  note: HTMLElement,
+  text: string,
+  name: "alert" | "check" | "loading" = "alert",
+): void {
+  note.dataset.icon = name;
   note.title = text.trim();
   note.innerHTML = text
-    ? `${icon("alert", 14)}<span class="sr">${text.replace(/[&<>]/g, "")}</span>`
+    ? `${icon(name, 14)}<span class="sr">${text.replace(/[&<>]/g, "")}</span>`
     : "";
+  if (name === "loading") note.firstElementChild?.classList.add("spin");
 }
 
 export const MARKER = /\[\[[A-Z0-9_]+\]\]/;
@@ -414,7 +426,7 @@ export function watchAnswers(
     control.copying = true;
     control.copy.disabled = true;
     const version = control.version;
-    notice(control.note, "Reading originals for copy…");
+    notice(control.note, "Reading originals for copy…", "loading");
     try {
       const response = await read(control.text);
       if (!valid(answer, control, version)) return;
@@ -435,6 +447,7 @@ export function watchAnswers(
           response.unrestored
             ? "Copied with originals. Placeholders without a saved original stay as they are."
             : "Copied with originals.",
+          response.unrestored ? "alert" : "check",
         );
     } catch {
       if (valid(answer, control, version))
@@ -504,6 +517,7 @@ export function watchAnswers(
           button:disabled { cursor:default; }
           .copy-originals { display:inline-flex; gap:5px; width:auto; padding:0 6px; font:12px var(--df-sans); }
           span[role="status"] { display:inline-grid; place-items:center; color:var(--df-accent-text); }
+          span[data-icon="check"], span[data-icon="loading"] { color:inherit; }
           .spin { animation: spin 1s linear infinite; }
           @keyframes spin { to { transform: rotate(360deg); } }
           @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }`;

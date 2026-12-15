@@ -382,6 +382,30 @@ test("a successful copy with no remaining originals does not count as restoratio
   expect(recordUsage).not.toHaveBeenCalled();
 });
 
+test("a copy shows progress, then a check, and an alert only when something is missing", async () => {
+  answer("[[EMAIL_A]]");
+  vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  let unrestored = 0;
+  stop = watchAnswers(siteFor("chatgpt.com"), async () => ({
+    ...RESULT,
+    unrestored,
+  })).dispose;
+  await tick();
+  const note = document
+    .querySelector("datafog-answer-control")!
+    .shadowRoot!.querySelector<HTMLElement>("[role='status']")!;
+  copyButton().click();
+  expect(note.dataset.icon).toBe("loading");
+  await tick();
+  expect(note.dataset.icon).toBe("check");
+  expect(note.textContent).toBe("Copied with originals.");
+  unrestored = 1;
+  copyButton().click();
+  await tick();
+  expect(note.dataset.icon).toBe("alert");
+  expect(note.textContent).toContain("without a saved original");
+});
+
 test("copy failure is visible and retry reads current originals again", async () => {
   answer("[[EMAIL_A]]");
   const write = vi
