@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { newerVersion } from "../src/update.ts";
 import { tagVersion } from "./check-release.mjs";
 
 async function json(fetcher, url, options) {
@@ -59,6 +60,8 @@ export async function stageStore(
   const path = `/v2/publishers/${publisher}/items/${item}`;
   const status = () => json(fetcher, `${base}${path}:fetchStatus`, { headers });
   function checkAvailable(current) {
+    if (current.lastAsyncUploadState === "IN_PROGRESS")
+      throw new Error("An upload is already in progress.");
     const existing = current.submittedItemRevisionStatus;
     if (existing && !["CANCELLED", "REJECTED"].includes(existing.state))
       throw new Error(
@@ -67,17 +70,11 @@ export async function stageStore(
     const channels =
       current.publishedItemRevisionStatus?.distributionChannels ?? [];
     for (const channel of channels) {
-      if (
-        !channel.crxVersion ||
-        version.localeCompare(channel.crxVersion, "en", { numeric: true }) <= 0
-      )
+      if (!newerVersion(version, channel.crxVersion))
         throw new Error("Release must be newer than every published version.");
     }
   }
-  const current = await status();
-  checkAvailable(current);
-  if (current.lastAsyncUploadState === "IN_PROGRESS")
-    throw new Error("An upload is already in progress.");
+  checkAvailable(await status());
   const upload = await json(
     fetcher,
     `${base}/upload${path}:upload?uploadType=media`,
@@ -94,6 +91,7 @@ export async function stageStore(
   }
   if (
     state !== "SUCCEEDED" ||
+    (upload.uploadState === "SUCCEEDED" && !upload.crxVersion) ||
     (upload.crxVersion !== undefined && upload.crxVersion !== version)
   )
     throw new Error(

@@ -86,6 +86,15 @@ test("never submits a stale, failed, conflicting or mismatched upload", async ()
         },
       },
     ],
+    [
+      {
+        publishedItemRevisionStatus: {
+          distributionChannels: [{ crxVersion: "1.10" }],
+        },
+      },
+    ],
+    [{}, uploaded, { lastAsyncUploadState: "IN_PROGRESS" }],
+    [{}, { uploadState: "SUCCEEDED" }],
     [{}, { uploadState: "FAILED" }],
     [{}, { ...uploaded, crxVersion: "1.0.0" }],
     [{}, uploaded, staged],
