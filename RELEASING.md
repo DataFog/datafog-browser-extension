@@ -1,57 +1,110 @@
 # Releasing
 
-Releases are made by the maintainers.
+## The release PR
 
-1. In a PR, set the new version in `manifest.json` and `package.json`
-   (`npm version <version> --no-git-tag-version` updates `package.json` and
-   its lock file). Rename `## [Unreleased]` in `CHANGELOG.md` to
-   `## [<version>] - YYYY-MM-DD`, and add an empty `## [Unreleased]` above it.
-   Label the PR `no-changelog`, with `Changelog exemption: Release <version>.`
+After a push to `main` passes CI, including both macOS shards, the final
+job uses [Release Please](https://github.com/googleapis/release-please)
+to read non-merge commits since the latest numeric tag. The largest change
+determines one version for the entire batch.
 
-   For a feature announcement, update the exact version, short summary and
-   optional bundled demo in [release-note.ts](src/release-note.ts). Omit
-   entries for routine fixes. Fresh installs use the welcome tour.
+| Commit                                                 | Example change from 1.3.0 |
+| ------------------------------------------------------ | ------------------------- |
+| `fix:`, `perf:`, `deps:`                               | 1.3.1                     |
+| `feat:`                                                | 1.4.0                     |
+| `feat!:` or a `BREAKING CHANGE:` footer                | 2.0.0                     |
+| Only housekeeping, tests, documentation or refactoring | No release                |
 
-   For opt-in release comparisons, prepend the approved public version in
-   [usage-schema.ts](src/usage-schema.ts) and verify the privacy disclosures.
-   Follow the [migration and deployment order](cloudflare/README.md#test-and-deploy)
-   before shipping. An unlisted build reports unversioned counts.
+The first redesign release targets 1.4.0. For an explicit version, add a
+`Release-As: 1.4.0` footer after a blank line in a conventional commit,
+substituting the desired higher version. The newest footer takes precedence
+until the next tag. Preserve it and the appropriate commit type when squashing.
+Keep user-facing release notes under `## [Unreleased]` in `CHANGELOG.md`.
 
-2. Check it locally:
+1. The workflow opens or refreshes a single draft from `release-please--main`.
+   It updates the extension manifest, package, lockfile, approved release
+   list and dated changelog using the reviewed entries. An empty changelog
+   or a full 16-version list stops generation. Check retention and adoption
+   before retiring any entry. Put corrections on `main` so they survive
+   regeneration. The job refuses to replace a human commit on the bot branch.
+2. Review the proposed version and notes. GitHub may prompt a maintainer to
+   [approve CI runs on automated PRs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+   For opt-in comparisons, deploy the approved schema from the candidate
+   using the [Worker rollout order](cloudflare/README.md#test-and-deploy)
+   and verify privacy disclosures. Keep the draft open until ready.
+3. Mark the PR ready and merge through the queue. The release job never
+   approves or merges it. The merge must retain the generated
+   `chore: release X.Y.Z` commit. After main CI passes the workflow tags
+   that exact commit on main and explicitly dispatches Release on the tag.
+4. Release checks versions, changelog, ancestry, macOS CI and dependencies,
+   builds the clean ZIP, rehearses vault compatibility and publishes the
+   GitHub release. If staged submission is disabled, upload the release ZIP
+   to the existing Store listing and select deferred publication. In either
+   case a maintainer publishes the reviewed version in the Store dashboard.
 
-   ```sh
-   node scripts/check-release.mjs --tag v<version>
-   npm run package
-   ```
+GitHub Actions must be allowed to create pull requests at both organization
+and repository level. The default token stays read-only. The main-only
+release job requests write access to repository contents, pull requests
+and workflow dispatch. Its planner dependencies are isolated from the
+extension in `.github/release-tools`.
 
-   `npm run package` writes `release/datafog-<version>.zip`, and needs the
-   `zip` command, as on macOS and Linux.
+## Feature announcements
 
-3. After the PR merges, wait for CI on the merge commit to pass on macOS,
-   which runs only after merges to `main`. Then tag the merge commit and push
-   the tag:
+The PDF demo is already scoped to 1.4.0. To queue a different announcement,
+edit `next-feature.json` in a feature PR. Only the next minor or major release
+consumes this file. Supply a short summary and optionally a local clip
+(`upload`, `replace`, `originals` or `copy`) and its label.
 
-   ```sh
-   git switch main && git pull --ff-only
-   git tag v<version>
-   git push origin v<version>
-   ```
+```json
+{
+  "summary": "Switch from Preview to Original to mark text in a PDF.",
+  "clip": "upload",
+  "label": "See how to mask a PDF"
+}
+```
 
-4. The Release workflow checks the tag against the versions and changelog,
-   checks that macOS CI passed on the tagged commit, runs the checks, and
-   publishes a GitHub release with the zip and that version's changelog
-   section. If staged submission is disabled, upload the release ZIP in the
-   Store dashboard and select deferred publishing. Otherwise check the
-   staged submission job below. Always review the listing before publishing.
+Use `{}` to leave the queue empty. Without a matching note, updates are
+silent. The first visible sidebar claims the note once after an upgrade.
 
-   If macOS CI hadn't passed, the workflow stops before publishing. Once it
-   passes, rerun the Release workflow. If the macOS run was cancelled, such as
-   by a newer merge to `main`, run it on the tag, then rerun the Release
-   workflow:
+## Preview locally
 
-   ```sh
-   gh workflow run ci.yml --ref v<version> -f target=macos-chrome
-   ```
+In a full checkout with tags and Node 24, run the planner without writing files.
+
+```sh
+npm ci --prefix .github/release-tools --ignore-scripts
+npm test --prefix .github/release-tools
+node .github/release-tools/prepare.mjs
+```
+
+In a disposable clean checkout, append `--write` to generate a proposed diff.
+On the release PR, after `npm ci`, check and package the candidate.
+
+```sh
+node scripts/check-release.mjs --tag "v$(node -p 'require("./manifest.json").version')"
+DATAFOG_RELEASE=1 npm run package
+```
+
+This creates `release/datafog-<version>.zip` with no development label. It
+needs the `zip` and `unzip` commands. For internal testing, ordinary
+`npm run package` instead gives the ZIP and Settings a label such as
+`1.3.0-dev.acae245`. A source snapshot without Git uses `dev.local`.
+Chrome uses the numeric version for updates. The label identifies the
+checkout commit, so uncommitted changes do not get a unique label.
+
+## Recover a stopped release
+
+When a main run fails, fix the cause and rerun it on the original commit.
+If the tag already exists, confirm it points at the approved merge and check
+for an existing release before retrying. The planner never moves a published
+tag. If dispatch failed after tagging, run the Release workflow on that tag.
+
+```sh
+gh workflow run release.yml --ref v<version>
+```
+
+If the macOS checks on the tagged commit are missing, run
+`gh workflow run ci.yml --ref v<version> -f target=macos-chrome` first.
+If a GitHub release already exists and only Store submission failed, follow
+the staged submission instructions below.
 
 ## Rehearse an upgrade
 
