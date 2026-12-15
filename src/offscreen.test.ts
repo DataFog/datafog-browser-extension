@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from "./settings";
 
 const state = vi.hoisted(() => ({
   route: { recordId: "record", namespace: "namespace" },
+  routeVersion: undefined as number | undefined,
   preferences: null as unknown,
   read: vi.fn<() => Promise<unknown>>(),
   write: vi.fn<(value: unknown) => Promise<void>>(),
@@ -69,7 +70,7 @@ vi.mock("./device", () => ({
   DeviceKeys: class {
     async load() {}
     async readRouting() {
-      return state.route;
+      return { ...state.route, preferences: state.routeVersion };
     }
     async writeRouting() {}
     async readPreferences() {
@@ -128,6 +129,7 @@ function forward(
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
+  state.routeVersion = undefined;
   state.preferences = null;
   state.access.mockResolvedValue();
   state.read.mockImplementation(async () => state.preferences);
@@ -714,3 +716,57 @@ test("says when a PDF part was checked without the model", async () => {
     await forward({ type: "pdf-scan", text: "Ann on Elm St", draft }),
   ).toMatchObject({ result: { modelUnavailable: false } });
 });
+
+test("reopens an interrupted v1 migration and keeps the original index readable after rollback", async () => {
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    blockSends: true,
+    allowlist: ["sample"],
+    off: ["claude.ai"],
+  };
+  const previous = {
+    version: 1,
+    policyVersion: "before-upgrade",
+    settings,
+    markers: ["[[EMAIL_A]]"],
+  };
+  // The verified record exists but the route still has no version and the
+  // legacy preferences passed by forward() are stale.
+  state.preferences = structuredClone(previous);
+  expect(await forward({ type: "settings-get" })).toMatchObject({
+    result: { blockSends: true, allowlist: ["sample"], off: ["claude.ai"] },
+    storage: { routing: { preferences: 1 } },
+  });
+  expect(state.write).not.toHaveBeenCalled();
+  await forward({
+    type: "settings-save",
+    settings: { ...settings, blockSends: false },
+  });
+  expect(state.preferences).toMatchObject({
+    ...previous,
+    policyVersion: expect.any(String),
+    settings: { ...settings, blockSends: false },
+  });
+});
+
+test("a rollback cannot overwrite an unknown preference route with defaults", async () => {
+  state.routeVersion = 2;
+  expect(
+    await forward({ type: "settings-save", settings: DEFAULT_SETTINGS }),
+  ).toEqual({
+    error: "preferences_version_unsupported",
+  });
+  expect(state.access).not.toHaveBeenCalled();
+  expect(state.write).not.toHaveBeenCalled();
+});
+
+test.each([false, 0, "", { version: 2 }])(
+  "does not migrate malformed or future preferences %j",
+  async (saved) => {
+    state.preferences = saved;
+    expect(await forward({ type: "settings-get" })).toEqual({
+      error: "preferences_invalid",
+    });
+    expect(state.write).not.toHaveBeenCalled();
+  },
+);
