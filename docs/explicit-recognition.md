@@ -1,6 +1,6 @@
 # Future matching experiment
 
-Draft for discussion. Do not merge.
+Experimental and off by default. Normal builds keep existing behavior.
 
 Use `node build.mjs --scoped-restoration --explicit-rules --output-root output/experiment` in an isolated test profile. Ordinary builds retain the existing methods. The opt-in requires verified context and all three candidate adapter methods. No provider currently meets that condition. An unavailable review must never fall back to a recall-eligible save. Chat review, paste and subsequent choices use the review and single preparation methods. PDF review keeps detector and recall checks, then uses the batch method. No policy, exception or forget operation is rewritten.
 
