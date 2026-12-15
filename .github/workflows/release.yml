@@ -64,6 +64,8 @@ jobs:
         run: npm test
 
       - name: Build and package
+        env:
+          DATAFOG_RELEASE: "1"
         run: npm run package
 
       - name: Verify upgrade and rollback in Chrome
@@ -83,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create "$GITHUB_REF_NAME" release/datafog-*.zip
+          gh release create "$GITHUB_REF_NAME" "release/datafog-${GITHUB_REF_NAME#v}.zip"
           --verify-tag
           --title "DataFog ${GITHUB_REF_NAME#v}"
           --notes-file release-notes.md
