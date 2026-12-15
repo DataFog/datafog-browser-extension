@@ -292,12 +292,16 @@ function markdown(node: Node): string {
 }
 
 /**
- * Replace restored markers in text nodes.
+ * Replace restored markers in text nodes, and unwrap any formatted as code.
  *
  * @param root The detached answer copy.
  * @param values Each restored marker's original.
  */
 function restore(root: Element, values: ReadonlyMap<string, string>): void {
+  // An AI often formats a lone placeholder as code. Its original isn't code.
+  for (const code of root.querySelectorAll("code"))
+    if (!code.closest("pre") && values.has((code.textContent ?? "").trim()))
+      code.replaceWith(...code.childNodes);
   const swap = (text: string) =>
     text.replace(MARKERS, (marker) => values.get(marker) ?? marker);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

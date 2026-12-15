@@ -79,6 +79,19 @@ test("keeps code blocks without the provider's label or buttons", () => {
   );
 });
 
+test("drops code formatting around a lone placeholder only", () => {
+  const copy = answerCopy(
+    rendered(
+      "<p><code>[[NAME_B]]</code> runs <code>mail [[EMAIL_A]]</code>, not <code>[[EMAIL_X]]</code></p><pre><code>[[EMAIL_A]]</code></pre>",
+    ),
+    VALUES,
+  )!;
+  expect(copy.text).toBe(
+    "Jane Doe runs `mail jane@example.com`, not `[[EMAIL_X]]`\n\n```\njane@example.com\n```",
+  );
+  expect(copy.html).toContain("<p>Jane Doe runs <code>mail");
+});
+
 test("strips provider attributes, unsafe links and extension nodes from HTML", () => {
   const copy = answerCopy(
     rendered(
