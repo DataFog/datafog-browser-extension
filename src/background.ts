@@ -31,6 +31,15 @@ import { blockingSends, DEFAULT_SETTINGS, type Settings } from "./settings";
 import { PENDING_UPDATE, updateWaiting } from "./update";
 import { UNREACHED_TABS } from "./welcome-state";
 
+import {
+  handleUsage,
+  newWelcome,
+  registerUsage,
+  type UsageRequest,
+} from "./usage";
+
+registerUsage();
+
 let opening: Promise<void> | undefined;
 
 /** Each open side panel's connection, by the tab it belongs to. */
@@ -561,7 +570,8 @@ async function handle(
 // Registered synchronously, as Manifest V3 requires
 chrome.runtime.onMessage.addListener(
   (
-    request: Request | PanelRequest | OffscreenRequest | PanelNotice,
+    request:
+      Request | PanelRequest | OffscreenRequest | PanelNotice | UsageRequest,
     sender,
     respond,
   ) => {
@@ -569,6 +579,10 @@ chrome.runtime.onMessage.addListener(
 
     // Messages for the offscreen document or the side panel aren't for us
     if ("target" in request) return false;
+    if (request.type === "usage-record" || request.type === "usage-consent") {
+      void handleUsage(request, sender).then(respond, () => respond(false));
+      return true;
+    }
     let pending: Promise<unknown>;
     if (!isPanelRequest(request))
       pending = handle(request, sender.tab, hostOf(sender.url));
@@ -722,6 +736,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
     const unreached = await protectOpenTabs().catch(() => []);
     await chrome.storage.local.set({ [UNREACHED_TABS]: unreached });
     await syncTabs().catch(() => {});
+    if (reason === "install") await newWelcome().catch(() => {});
     // Welcome a new install. A developer build also shows it on every reload
     // and update, so onboarding can be tested; a release never does.
     if (reason === "install" || (reason === "update" && (await isDevBuild())))
