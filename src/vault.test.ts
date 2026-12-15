@@ -1630,3 +1630,20 @@ test("unsupported scopes reject a manual reversible preview before preparing any
   expect(batch).not.toHaveBeenCalled();
   expect(workspace.recall(text).findings).toEqual([]);
 });
+
+test("saved markers restore when reopening both legacy and updated routing", async () => {
+  const { routing } = await host.create("local", null, true);
+  const saved = await host.replace(TEXT, 7, DEFAULT_SETTINGS);
+  expect(saved.saved).toBe(true);
+  for (const route of [{ ...routing, preferences: 1 as const }, routing]) {
+    await host.lock(route);
+    await host.automaticAccess(structuredClone(route));
+    expect(host.restore(saved.text)).toMatchObject({
+      text: TEXT,
+      restored: 2,
+      unrestored: 0,
+    });
+  }
+  expect(vault.create).toHaveBeenCalledOnce();
+  expect(deleteStore).not.toHaveBeenCalled();
+});
