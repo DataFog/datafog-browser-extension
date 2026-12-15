@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vitest";
 
+import { USAGE_EVENTS } from "../../src/usage-schema";
 import dashboard from "./worker";
 
 const path = crypto.randomUUID();
@@ -16,11 +17,10 @@ const get = (query = "") =>
 function fixture() {
   const db = new DatabaseSync(":memory:");
   onTestFinished(() => db.close());
-  const migration = new URL(
-    "../migrations/0001_daily_counts.sql",
-    import.meta.url,
-  );
-  db.exec(readFileSync(migration, "utf8"));
+  const migrations = new URL("../migrations/", import.meta.url);
+  for (const name of readdirSync(migrations).toSorted()) {
+    db.exec(readFileSync(new URL(name, migrations), "utf8"));
+  }
   const env = {
     DASHBOARD_PASSWORD: password,
     DASHBOARD_PATH: path,
@@ -118,7 +118,7 @@ test("empty dashboard shows all counters with privacy and framing protections", 
   const html = await response.text();
   expect(html).toContain("No counts received");
   expect(html).toContain('?days=30" aria-current="page"');
-  expect(html.match(/preserveAspectRatio=/g)).toHaveLength(11);
+  expect(html.match(/preserveAspectRatio=/g)).toHaveLength(USAGE_EVENTS.length);
   expect(html).not.toMatch(/<script|https?:|SELECT /i);
   expect(html).not.toContain(password);
   const csp = response.headers.get("content-security-policy");
@@ -144,7 +144,7 @@ test.each([7, 30, 90])(
     const html = await (
       await dashboard.fetch(get("?days=" + days), env)
     ).text();
-    expect(html).toContain("<strong>13</strong>");
+    expect(html).toContain("<td>1</td><td>13</td>");
     expect(html.match(/<th scope="row">\d{4}-/g)).toHaveLength(days);
     expect(html).not.toContain("No counts received");
     expect(env.DB.prepare).toHaveBeenCalledTimes(1);
@@ -157,4 +157,56 @@ test("D1 failures return a generic error instead of SQL details or misleading ze
   const response = await dashboard.fetch(get(), env);
   expect(response.status).toBe(503);
   expect(response.body).toBeNull();
+});
+
+test.each([7, 30, 90])(
+  "shows each counter and daily trend with legacy errors in the %i-day view",
+  async (days) => {
+    const { env, db } = fixture();
+    const put = db.prepare(
+      "INSERT INTO daily_counts VALUES (date('now'), ?, ?)",
+    );
+    // Unique values distinguish the underlying events, including new counters.
+    const counts = USAGE_EVENTS.map((event, i) => {
+      const count = event === "processing_error" ? 200 : i + 1;
+      put.run(event, count);
+      return count;
+    });
+    const html = await (
+      await dashboard.fetch(get("?days=" + days), env)
+    ).text();
+    expect(html).toContain("Active profile days");
+    expect(html).toContain("First mask within 24 hours of install");
+    const daily = html.split("<details>")[1];
+    for (const value of counts) {
+      expect(daily).toContain("<td>" + value + "</td>");
+    }
+    expect(html.match(/preserveAspectRatio=/g)).toHaveLength(
+      USAGE_EVENTS.length + 1,
+    );
+    expect(html.match(/class="(?:base|bar)"/g)).toHaveLength(
+      (USAGE_EVENTS.length + 1) * days,
+    );
+    expect(html).toContain("<td>200</td><td>200</td>");
+    expect(html).toContain("Uncategorized errors");
+    const legacy =
+      200 -
+      ["pdf_error", "masking_error", "vault_error", "restoration_error"].reduce(
+        (sum, category) =>
+          sum + counts[USAGE_EVENTS.findIndex((event) => event === category)],
+        0,
+      );
+    expect(html).toContain(`<td>${legacy}</td><td>${legacy}</td>`);
+  },
+);
+
+test("fully categorized errors show the original total once without a residual", async () => {
+  const { env, db } = fixture();
+  db.exec(`INSERT INTO daily_counts VALUES
+    (date('now'), 'processing_error', 5),
+    (date('now'), 'pdf_error', 2),
+    (date('now'), 'vault_error', 3)`);
+  const html = await (await dashboard.fetch(get(), env)).text();
+  expect(html).toContain("<td>5</td><td>5</td>");
+  expect(html).not.toContain("Uncategorized errors");
 });

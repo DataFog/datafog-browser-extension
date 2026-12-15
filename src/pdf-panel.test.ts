@@ -235,10 +235,16 @@ test("larger-view Copy rejects pending clipboard data when saving fails", async 
   await vi.waitFor(() => expect(viewerReject).toHaveBeenCalled());
   expect(viewerCopy).not.toHaveBeenCalled();
   expect(get("pdf-status").textContent).toContain("vault_write_failed");
-  expect(recordUsage.mock.calls).toEqual([
-    ["pdf_processed"],
-    ["processing_error"],
-  ]);
+  expect(recordUsage.mock.calls).toEqual([["pdf_processed"], ["vault_error"]]);
+});
+
+test("an extraction failure reports only its category", async () => {
+  extraction.mockRejectedValueOnce(new Error("Cannot open contract.pdf"));
+  choose();
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("Cannot open"),
+  );
+  expect(recordUsage.mock.calls).toEqual([["pdf_error"]]);
 });
 
 test("a rejected file size does not count as a processing failure", async () => {
@@ -434,7 +440,7 @@ test("stops the review when even no text can be checked", async () => {
       "PDF could not be reviewed (vault_unavailable)",
     ),
   );
-  expect(recordUsage.mock.calls).toEqual([["processing_error"]]);
+  expect(recordUsage.mock.calls).toEqual([["vault_error"]]);
   expect(send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "pdf-preview" }),
   );

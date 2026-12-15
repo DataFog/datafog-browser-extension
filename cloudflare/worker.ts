@@ -12,6 +12,12 @@ interface Env {
 
 const events = new Set<string>(USAGE_EVENTS);
 const maxBytes = 64;
+const errorCategories = new Set([
+  "pdf_error",
+  "masking_error",
+  "vault_error",
+  "restoration_error",
+]);
 
 function empty(status: number, cors = false): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
@@ -70,11 +76,16 @@ export default {
       const { success } = await env.LIMITER.limit({ key: "v1/count" });
       if (!success) return empty(429, true);
 
+      // A classified failure increments its category and the overall count
+      // atomically. An older client sends processing_error alone.
+      const includeTotal = errorCategories.has(match[1]) ? 1 : 0;
       await env.DB.prepare(
-        `INSERT INTO daily_counts (day, event, total) VALUES (date('now'), ?, ?)
+        `INSERT INTO daily_counts (day, event, total)
+         SELECT date('now'), ?1, ?2
+         UNION ALL SELECT date('now'), 'processing_error', ?2 WHERE ?3 = 1
          ON CONFLICT(day, event) DO UPDATE SET total = total + excluded.total`,
       )
-        .bind(match[1], Number(match[2]))
+        .bind(match[1], Number(match[2]), includeTotal)
         .run();
       return empty(204, true);
     } catch {

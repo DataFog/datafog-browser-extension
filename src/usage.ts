@@ -11,11 +11,15 @@ const ENDPOINT =
 const STATE = "usageCountsV1";
 const INSTALL = "firstRunWelcome";
 const ALARM = "usage-flush";
-const WINDOW = 30 * 86400000;
+const DAY = 86400000;
+const WINDOW = 30 * DAY;
 
 interface Counts {
   pending: Partial<Record<UsageEvent, number>>;
   activated?: boolean;
+  activationDeadline?: number;
+  activeDay?: number;
+  firstPdf?: boolean;
   completed?: boolean;
   reachedSix?: boolean;
   recent?: number[];
@@ -47,10 +51,10 @@ async function schedule(): Promise<void> {
   }
 }
 
-// An install opens welcome. This session flag expires on browser restart,
-// so later Settings changes and developer reloads never backfill installs.
+// Welcome eligibility lasts one browser session. Keep only the deadline
+// until opt-in so time spent in setup counts towards the 24-hour window.
 export async function newWelcome(): Promise<void> {
-  await chrome.storage.session.set({ [INSTALL]: true });
+  await chrome.storage.session.set({ [INSTALL]: Date.now() + DAY });
 }
 
 let sending: AbortController | undefined;
@@ -62,14 +66,21 @@ async function consent(enabled: boolean, welcome: boolean): Promise<void> {
     await chrome.storage.local.set({ [CONSENT_KEY]: false, [STATE]: null });
     await chrome.alarms.clear(ALARM).catch(() => {});
   } else if (previous !== true) {
-    const installed =
-      welcome &&
-      previous === undefined &&
-      (await chrome.storage.session.get(INSTALL))[INSTALL] === true;
+    const marker: unknown =
+      welcome && previous === undefined
+        ? (await chrome.storage.session.get(INSTALL))[INSTALL]
+        : undefined;
+    const state: Counts = { pending: {} };
+    // A pre-upgrade welcome can still have a boolean marker with no clock.
+    if (marker === true || typeof marker === "number") {
+      increment(state, "extension_installed");
+      if (typeof marker === "number" && marker > Date.now())
+        state.activationDeadline = marker;
+    }
     await schedule();
     await chrome.storage.local.set({
       [CONSENT_KEY]: true,
-      [STATE]: { pending: installed ? { extension_installed: 1 } : {} },
+      [STATE]: state,
     });
   }
   await chrome.storage.session.remove(INSTALL).catch(() => {});
@@ -85,28 +96,57 @@ function recent(state: Counts, now: number): number[] {
     .slice(-5);
 }
 
+function recordPdf(state: Counts, now: number): void {
+  // Older clients already kept recent times (possibly expired) or reachedSix.
+  if (!state.firstPdf && !state.reachedSix && state.recent === undefined)
+    increment(state, "first_pdf_processed");
+  state.firstPdf = true;
+  if (state.reachedSix) return;
+  const prior = recent(state, now);
+  if (prior.length === 5) {
+    increment(state, "sixth_pdf_within_30_days");
+    state.reachedSix = true;
+    delete state.recent;
+  } else state.recent = [...prior, now];
+}
+
+function recordMask(state: Counts, now: number): void {
+  increment(state, "masking_completed");
+  if (state.activated) return;
+  state.activated = true;
+  increment(state, "first_successful_masking");
+  const end = state.activationDeadline;
+  if (end !== undefined && now >= end - DAY && now < end)
+    increment(state, "activation_within_24_hours");
+  delete state.activationDeadline;
+}
+
 async function record(event: UsageSignal): Promise<void> {
   if (!(await getUsageConsent())) return;
   const state = await load();
-  if (event === "mask_applied") {
-    if (state.activated) return;
-    state.activated = true;
-    increment(state, "first_successful_masking");
-  } else {
+  const now = Date.now();
+  if (event === "mask_applied") recordMask(state, now);
+  else {
     if (event === "onboarding_completed") {
       if (state.completed) return;
       state.completed = true;
     }
-    if (event === "pdf_processed" && !state.reachedSix) {
-      const now = Date.now();
-      const prior = recent(state, now);
-      if (prior.length === 5) {
-        increment(state, "sixth_pdf_within_30_days");
-        state.reachedSix = true;
-        delete state.recent;
-      } else state.recent = [...prior, now];
-    }
+    if (event === "pdf_processed") recordPdf(state, now);
     increment(state, event);
+  }
+  // Manual and reversible choices accompany mask_applied. Never count
+  // background wakeups, setup or errors as product activity.
+  const day = Math.floor(now / DAY);
+  if (
+    state.activeDay !== day &&
+    (event === "mask_applied" ||
+      event === "pdf_processed" ||
+      event === "pdf_review_completed" ||
+      event === "automatic_finding_dismissed" ||
+      event === "restoration_completed")
+  ) {
+    state.activeDay = day;
+    increment(state, "active_day");
   }
   await chrome.storage.local.set({ [STATE]: state });
   await schedule();
@@ -151,6 +191,7 @@ export function handleUsage(
       switch (event) {
         case "pdf_processed":
         case "pdf_review_completed":
+        case "pdf_error":
           if (!panel) return false;
           break;
         case "manual_mask_applied":
@@ -158,6 +199,9 @@ export function handleUsage(
         case "automatic_finding_dismissed":
         case "reversible_masking_used":
         case "restoration_completed":
+        case "masking_error":
+        case "restoration_error":
+        case "vault_error":
         case "processing_error":
           break;
         default:
@@ -173,12 +217,19 @@ export async function flushUsage(): Promise<void> {
   const batch = await serialize(async () => {
     if (sending || !(await getUsageConsent())) return undefined;
     const state = await load();
+    const now = Date.now();
+    const expired =
+      state.activationDeadline !== undefined && state.activationDeadline <= now;
+    if (expired) delete state.activationDeadline;
+    const inactive =
+      state.activeDay !== undefined && state.activeDay < Math.floor(now / DAY);
+    if (inactive) delete state.activeDay;
     const prune = Boolean(state.recent?.length);
-    if (prune) state.recent = recent(state, Date.now());
+    if (prune) state.recent = recent(state, now);
     const pending = state.pending;
     // Drain first. A timeout, offline browser or restart may lose a count,
     // but cannot cause retries or send it after a later opt-out.
-    if (prune || Object.keys(pending).length)
+    if (expired || inactive || prune || Object.keys(pending).length)
       await chrome.storage.local.set({ [STATE]: { ...state, pending: {} } });
     if (!Object.keys(pending).length) return undefined;
     sending = new AbortController();

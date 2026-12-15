@@ -12,6 +12,7 @@ import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
 import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
 import { LABELS } from "./settings";
 import { recordUsage } from "./usage-events";
+import { recordProcessingFailure } from "./usage-errors";
 import type {
   PdfDraft,
   PdfFinding,
@@ -794,7 +795,10 @@ function recordPdfFailure(error: unknown): void {
       ].includes(error.message))
   )
     return;
-  recordUsage("processing_error");
+  recordProcessingFailure(
+    "pdf",
+    error instanceof Error ? error.message : undefined,
+  );
 }
 
 async function loadFile(file: File): Promise<void> {

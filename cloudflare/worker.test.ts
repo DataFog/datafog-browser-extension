@@ -140,3 +140,35 @@ test("cleanup retains today and the previous 89 UTC days", async () => {
     db.prepare("SELECT total FROM daily_counts ORDER BY day").all(),
   ).toEqual([{ total: 2 }, { total: 3 }]);
 });
+
+test("categories roll up exactly once alongside generic reports from older clients", async () => {
+  const { env, db } = fixture();
+  for (const body of [
+    "processing_error:2",
+    "masking_error:3",
+    "pdf_error:1",
+    "pdf_error:2",
+    "vault_error:2",
+    "restoration_error:1",
+    "masking_completed:5",
+  ]) {
+    expect((await worker.fetch(post(body), env)).status).toBe(204);
+  }
+  expect(
+    db.prepare("SELECT event,total FROM daily_counts ORDER BY event").all(),
+  ).toEqual([
+    { event: "masking_completed", total: 5 },
+    { event: "masking_error", total: 3 },
+    { event: "pdf_error", total: 3 },
+    { event: "processing_error", total: 11 },
+    { event: "restoration_error", total: 1 },
+    { event: "vault_error", total: 2 },
+  ]);
+});
+
+test("a rejected total cannot leave a partial category write", async () => {
+  const { db, env } = fixture();
+  db.exec("DELETE FROM events WHERE event='processing_error'");
+  expect((await worker.fetch(post("vault_error:1"), env)).status).toBe(503);
+  expect(db.prepare("SELECT * FROM daily_counts").all()).toEqual([]);
+});

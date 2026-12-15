@@ -52,10 +52,20 @@ npx wrangler@4 deploy
 Verify the resulting `workers.dev` URL matches the extension endpoint. Test
 valid submissions locally to avoid inflating production totals.
 
+Roll out an extension of the event catalogue by applying the additive D1
+migration first, then deploying the collector and dashboard, then shipping
+the extension. Older builds can continue to report the original events.
+Previous activity is never backfilled.
+
+Each classified error request increments the category and `processing_error`
+with one atomic SQL statement. Generic reports from older clients increment
+only `processing_error`. The dashboard shows any difference as uncategorized.
+Never add the parent total to its categories. See [metric definitions](../docs/usage-counts.md).
+
 ## Read aggregates
 
 In the authenticated [D1 console](https://developers.cloudflare.com/d1/sql-api/sql-statements/),
-get all 11 totals over the last 90 UTC dates, including zeros.
+get all 19 totals over the last 90 UTC dates, including zeros.
 
 ```sql
 SELECT e.event, COALESCE(SUM(d.total), 0) AS total

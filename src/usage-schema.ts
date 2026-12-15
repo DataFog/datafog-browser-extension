@@ -11,6 +11,14 @@ export const USAGE_EVENTS = [
   "restoration_completed",
   "sixth_pdf_within_30_days",
   "processing_error",
+  "masking_completed",
+  "first_pdf_processed",
+  "active_day",
+  "activation_within_24_hours",
+  "pdf_error",
+  "masking_error",
+  "vault_error",
+  "restoration_error",
 ] as const;
 
 export type UsageEvent = (typeof USAGE_EVENTS)[number];

@@ -32,6 +32,7 @@ import { claimPage, isRetired, onRetire } from "./single";
 import { siteFor } from "./site";
 import { PENDING_UPDATE } from "./update";
 import { recordUsage } from "./usage-events";
+import { recordProcessingFailure } from "./usage-errors";
 
 /** The last redaction or pseudonymization, kept so it can be undone and redone. */
 interface Redaction {
@@ -997,20 +998,18 @@ async function transform(
         response.error,
       )
     )
-      recordUsage("processing_error");
+      recordProcessingFailure("mask", response.error);
     updateAction({
       kind: "failed",
       message: `Couldn’t ${mixed ? "apply the choices" : "confirm the encrypted save"}. Your draft is unchanged. Retry the action to reconcile storage. (${response.error})`,
     });
     return;
   }
-  if (
-    (kind === "pseudonymize" && response.saved !== true) ||
-    (mixed &&
-      (response.applied !== true ||
-        ((response.replaced ?? 0) > 0 && response.saved !== true)))
-  ) {
-    recordUsage("processing_error");
+  const unconfirmedSave =
+    (!mixed || (response.replaced ?? 0) > 0) && response.saved !== true;
+  if (unconfirmedSave || (mixed && response.applied !== true)) {
+    if (unconfirmedSave) recordUsage("vault_error");
+    else recordUsage("masking_error");
     updateAction({
       kind: "failed",
       message:
@@ -1050,7 +1049,7 @@ async function transform(
         ? "Originals saved, but the editor did not accept the change. Nothing was sent."
         : "The editor didn't take the full change. Check your draft before sending.",
   });
-  if (!applied) recordUsage("processing_error");
+  if (!applied) recordUsage("masking_error");
   else {
     if (response.edits.length) {
       recordUsage("mask_applied");
@@ -1311,7 +1310,7 @@ async function answer(request: TabRequest): Promise<object> {
     request.before,
     request.response,
   );
-  if (!applied) recordUsage("processing_error");
+  if (!applied) recordUsage("masking_error");
   else if (request.response.edits.length) {
     recordUsage("mask_applied");
     recordUsage("reversible_masking_used");
