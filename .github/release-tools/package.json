@@ -1,0 +1,10 @@
+{
+  "name": "datafog-release-tools",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "release-please": "17.12.1"
+  }
+}
