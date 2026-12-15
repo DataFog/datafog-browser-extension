@@ -1,9 +1,5 @@
 import { isPending, PENDING_UPDATE } from "./update";
-
-async function applyPendingUpdate(): Promise<boolean> {
-  chrome.runtime.reload();
-  return true;
-}
+import { applyPendingUpdate } from "./safe-update";
 
 /** Settings offers a manual check. The sidebar stays quiet until Chrome has a download. */
 export function setupUpdateControl(apply = applyPendingUpdate): void {

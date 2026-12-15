@@ -4,6 +4,7 @@
  * undoing changes made elsewhere.
  */
 
+import { viewsIdle } from "./safe-update";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -61,6 +62,7 @@ async function start(): Promise<void> {
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  window.history.replaceState({}, "", "/options.html");
   document.body.innerHTML = BODY;
   stored = {};
   storageChanges = [];
@@ -404,4 +406,20 @@ test("a failed withdrawal never looks like a successful opt-out", async () => {
   await vi.waitFor(() => expect(box.disabled).toBe(false));
   expect(box.checked).toBe(true);
   expect($("#usage-status").textContent).toContain("try again");
+});
+
+test("defers a restart during saves, rule edits and delete confirmation", async () => {
+  await start();
+  expect(viewsIdle([window])).toBe(true);
+  click("#block-sends");
+  expect(viewsIdle([window])).toBe(false);
+  await vi.waitFor(() => expect(viewsIdle([window])).toBe(true));
+  const rule = document.querySelector<HTMLInputElement>("#allowlist-value")!;
+  rule.value = "unfinished";
+  expect(viewsIdle([window])).toBe(false);
+  rule.value = "";
+  click("#delete-open");
+  expect(viewsIdle([window])).toBe(false);
+  click("#delete-cancel");
+  expect(viewsIdle([window])).toBe(true);
 });

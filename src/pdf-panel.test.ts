@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { viewsIdle } from "./safe-update";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PdfPreviewResponse, PdfRequest } from "./messages";
@@ -90,6 +91,7 @@ const get = (id: string) => document.getElementById(id)!;
 beforeEach(async () => {
   recordUsage.mockClear();
   vi.resetModules();
+  window.history.replaceState({}, "", "/panel.html");
   document.body.innerHTML = BODY;
   extraction.mockResolvedValue({
     pages: [
@@ -737,4 +739,14 @@ test("a scoped selection preserves its exact approved marker through Keep, Undo 
   expect(requests()).toContainEqual(
     expect.objectContaining({ type: "pdf-insert", text: "orchid " + marker }),
   );
+});
+
+test("blocks restarts while reading and reviewing a PDF even before the first edit", async () => {
+  expect(viewsIdle([window])).toBe(true);
+  choose();
+  expect(viewsIdle([window])).toBe(false);
+  await vi.waitFor(() => expect(get("pdf-tools").dataset.state).toBe("review"));
+  expect(viewsIdle([window])).toBe(false);
+  get("pdf-cancel").click();
+  expect(viewsIdle([window])).toBe(true);
 });

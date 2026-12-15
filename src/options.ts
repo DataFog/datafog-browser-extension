@@ -4,6 +4,7 @@
  * the version and where to get help.
  */
 
+import { guardUpdates } from "./safe-update";
 import {
   DEFAULT_SETTINGS,
   LABELS,
@@ -137,6 +138,13 @@ function showStatus(text: string): void {
 
 /** The saves under way, run one at a time so none undoes another. */
 let saving = Promise.resolve();
+let writes = 0;
+function trackSave(pending: Promise<void>): Promise<void> {
+  writes++;
+  return pending.finally(() => {
+    writes--;
+  });
+}
 
 /**
  * Whether the vault can't be opened right now.
@@ -178,13 +186,15 @@ async function saveFailed(): Promise<void> {
  * @returns Once it's saved.
  */
 function save(change: Partial<Settings>): Promise<void> {
-  saving = saving
-    .then(async () => {
-      await saveSettings({ ...(await loadSettings()), ...change });
-      showStatus("Saved");
-    })
-    // A failed save leaves the rest to run
-    .catch(saveFailed);
+  saving = trackSave(
+    saving
+      .then(async () => {
+        await saveSettings({ ...(await loadSettings()), ...change });
+        showStatus("Saved");
+      })
+      // A failed save leaves the rest to run
+      .catch(saveFailed),
+  );
   return saving;
 }
 
@@ -216,9 +226,11 @@ document.addEventListener("change", (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.name === "theme") {
     if (isTheme(target.value))
-      void saveTheme(target.value)
-        .then(() => showStatus("Saved"))
-        .catch(() => showStatus("Couldn't save. Try again."));
+      void trackSave(
+        saveTheme(target.value)
+          .then(() => showStatus("Saved"))
+          .catch(() => showStatus("Couldn't save. Try again.")),
+      );
     return;
   }
   const change = changeFrom(target);
@@ -250,22 +262,24 @@ usage.addEventListener("change", () => {
   const enabled = usage.checked;
   usage.disabled = true;
   usageStatus.textContent = "Saving…";
-  void setUsageConsent(enabled, "settings")
-    .then(
-      () => {
-        usageStatus.textContent = enabled
-          ? "Sharing is on."
-          : "Sharing is off. Unsent counts cleared.";
-      },
-      async () => {
-        usage.checked = await getUsageConsent().catch(() => !enabled);
-        usageStatus.textContent =
-          "Couldn’t confirm your change. Please try again.";
-      },
-    )
-    .finally(() => {
-      usage.disabled = false;
-    });
+  void trackSave(
+    setUsageConsent(enabled, "settings")
+      .then(
+        () => {
+          usageStatus.textContent = enabled
+            ? "Sharing is on."
+            : "Sharing is off. Unsent counts cleared.";
+        },
+        async () => {
+          usage.checked = await getUsageConsent().catch(() => !enabled);
+          usageStatus.textContent =
+            "Couldn’t confirm your change. Please try again.";
+        },
+      )
+      .finally(() => {
+        usage.disabled = false;
+      }),
+  );
 });
 
 // A theme chosen in another window shows here too
@@ -329,6 +343,15 @@ const deleteCancel =
   document.querySelector<HTMLButtonElement>("#delete-cancel")!;
 const deleteStatus = document.querySelector<HTMLElement>("#delete-status")!;
 let deletion: "idle" | "confirming" | "deleting" = "idle";
+guardUpdates(
+  () =>
+    writes === 0 &&
+    deletion === "idle" &&
+    !document
+      .querySelector<HTMLInputElement>("#allowlist-value")!
+      .value.trim() &&
+    !document.querySelector<HTMLInputElement>("#denylist-value")!.value.trim(),
+);
 const confirmed = () => deleteConfirm.value.trim().toUpperCase() === "DELETE";
 
 function showDelete(open: boolean): void {
@@ -378,10 +401,12 @@ deleteForm.addEventListener("submit", (event) => {
 });
 
 const refreshRules = setupRules((task) => {
-  saving = saving
-    .then(task)
-    .then(() => showStatus("Saved"))
-    .catch(saveFailed);
+  saving = trackSave(
+    saving
+      .then(task)
+      .then(() => showStatus("Saved"))
+      .catch(saveFailed),
+  );
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && ("policyVersion" in changes || "settings" in changes))

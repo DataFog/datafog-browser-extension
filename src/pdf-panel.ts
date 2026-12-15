@@ -1,3 +1,4 @@
+import { guardUpdates } from "./safe-update";
 import { phraseMatches } from "./mask-controls";
 import { clearSelectionBar } from "./pdf-selection";
 import {
@@ -117,6 +118,8 @@ let reversibleManual = false;
 let maskOnly = false;
 /** Set once the user chooses to insert unchecked text anyway. */
 let insertAnyway = false;
+
+guardUpdates(() => !working && phase !== "reading" && phase !== "review");
 
 async function ask<T>(request: PdfRequest): Promise<T> {
   const response = await chrome.runtime.sendMessage(request);
