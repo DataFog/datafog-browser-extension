@@ -1,0 +1,6 @@
+{
+  "version": "1.4.0",
+  "summary": "Review a masked PDF in Preview, switch to Original to select more text, then find saved originals in Vault.",
+  "clip": "upload",
+  "label": "See how to mask a PDF"
+}
