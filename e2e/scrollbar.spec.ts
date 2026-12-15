@@ -74,59 +74,65 @@ test("logged-out ChatGPT: the badge sits beside the chat box, clear of the page'
   await expectBadgeFitsBox(badge, box, 56, "50%");
 });
 
-for (const { site, box, input, size, radius } of sites)
-  test(`${site}: the badge follows the chat box when the page gains or loses a scrollbar`, async ({
-    extension,
-  }) => {
-    const chat = await extension.newChat({ site });
-    const badge = extension.badge(chat);
-    const chatBox = chat.locator(box);
-    await expect(chat.locator(input)).toBeVisible();
-    await expect(() =>
-      expectBadgeFitsBox(badge, chatBox, size, radius),
-    ).toPass();
+test("the badge follows the chat box when the page gains or loses a scrollbar", async ({
+  extension,
+}) => {
+  for (const { site, box, input, size, radius } of sites)
+    await test.step(site, async () => {
+      const chat = await extension.newChat({ site });
+      const badge = extension.badge(chat);
+      const chatBox = chat.locator(box);
+      await expect(chat.locator(input)).toBeVisible();
+      await expect(() =>
+        expectBadgeFitsBox(badge, chatBox, size, radius),
+      ).toPass();
 
-    // The page starts scrolling as a whole, as logged-out pages do
-    const style = await chat.addStyleTag({
-      content: `html { overflow-y: scroll } ${SCROLLBAR}`,
+      // The page starts scrolling as a whole, as logged-out pages do
+      const style = await chat.addStyleTag({
+        content: `html { overflow-y: scroll } ${SCROLLBAR}`,
+      });
+      expect(await scrollbar(chat)).toBeGreaterThan(0);
+      await expect(() =>
+        expectBadgeFitsBox(badge, chatBox, size, radius),
+      ).toPass();
+
+      await style.evaluate((element) =>
+        element.parentNode?.removeChild(element),
+      );
+      expect(await scrollbar(chat)).toBe(0);
+      await expect(() =>
+        expectBadgeFitsBox(badge, chatBox, size, radius),
+      ).toPass();
     });
-    expect(await scrollbar(chat)).toBeGreaterThan(0);
-    await expect(() =>
-      expectBadgeFitsBox(badge, chatBox, size, radius),
-    ).toPass();
+});
 
-    await style.evaluate((element) => element.parentNode?.removeChild(element));
-    expect(await scrollbar(chat)).toBe(0);
-    await expect(() =>
-      expectBadgeFitsBox(badge, chatBox, size, radius),
-    ).toPass();
-  });
+test("the badge sits beside the chat box when the page's root moves where it's measured from", async ({
+  extension,
+}) => {
+  for (const { site, box, input, size, radius } of sites)
+    await test.step(site, async () => {
+      const chat = await extension.newChat({ site });
+      const badge = extension.badge(chat);
+      const chatBox = chat.locator(box);
+      await expect(chat.locator(input)).toBeVisible();
 
-for (const { site, box, input, size, radius } of sites)
-  test(`${site}: the badge sits beside the chat box when the page's root moves where it's measured from`, async ({
-    extension,
-  }) => {
-    const chat = await extension.newChat({ site });
-    const badge = extension.badge(chat);
-    const chatBox = chat.locator(box);
-    await expect(chat.locator(input)).toBeVisible();
-
-    // ChatGPT's new chat page: the root saves room for a scrollbar it
-    // doesn't have, so fixed positions end short of its reported width
-    await chat.addStyleTag({
-      content: `html { scrollbar-gutter: stable; overflow-y: auto; container-type: scroll-state } ${SCROLLBAR}`,
+      // ChatGPT's new chat page: the root saves room for a scrollbar it
+      // doesn't have, so fixed positions end short of its reported width
+      await chat.addStyleTag({
+        content: `html { scrollbar-gutter: stable; overflow-y: auto; container-type: scroll-state } ${SCROLLBAR}`,
+      });
+      expect(
+        await chat.evaluate(() => {
+          const probe = document.createElement("div");
+          probe.style.cssText = "position: fixed; right: 0; width: 1px";
+          document.body.append(probe);
+          const { right } = probe.getBoundingClientRect();
+          probe.remove();
+          return document.documentElement.clientWidth - right;
+        }),
+      ).toBeGreaterThan(0);
+      await expect(() =>
+        expectBadgeFitsBox(badge, chatBox, size, radius),
+      ).toPass();
     });
-    expect(
-      await chat.evaluate(() => {
-        const probe = document.createElement("div");
-        probe.style.cssText = "position: fixed; right: 0; width: 1px";
-        document.body.append(probe);
-        const { right } = probe.getBoundingClientRect();
-        probe.remove();
-        return document.documentElement.clientWidth - right;
-      }),
-    ).toBeGreaterThan(0);
-    await expect(() =>
-      expectBadgeFitsBox(badge, chatBox, size, radius),
-    ).toPass();
-  });
+});
