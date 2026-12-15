@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
 - Mask selected text from the right-click menu. This replaces the button that appeared beside a selection.
 - A PDF review has one scrollbar, and Insert into chat stays in view.
 - Clicking the circle beside an empty chat box says Ready. It used to open a blank popup.
