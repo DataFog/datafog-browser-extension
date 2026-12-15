@@ -1,3 +1,4 @@
+import { recognitionWriter } from "./recognition";
 import { manualFinding, manualCapable } from "./pdf-reversible";
 import { SCOPED_RESTORATION } from "./scoped-restoration";
 import { covers, validateManual } from "./pdf-manual";
@@ -549,9 +550,10 @@ export class VaultHost<V extends Vault = Vault> {
     const reversible = chunks.some((c) =>
       c.manual?.some((m) => m.action === "replace"),
     );
+    // A reversible manual batch is already restoration-only
     const plan = reversible
       ? this.reserveManual(owner, inputs)
-      : owner.prepareBatch(inputs, this.deps.randomId());
+      : recognitionWriter(owner).prepareBatch(inputs, this.deps.randomId());
     try {
       const previews = plan.previews();
       if (previews.length !== chunks.length)
@@ -761,7 +763,7 @@ export class VaultHost<V extends Vault = Vault> {
       item.action === "replace" ? [index] : [],
     );
     this.drop();
-    const plan = owner.prepare(
+    const plan = recognitionWriter(owner).prepare(
       text,
       chosen.map((index) =>
         findingAt(review.found, all.ranges[index], all.items[index]),
@@ -1401,7 +1403,7 @@ export class VaultHost<V extends Vault = Vault> {
     // depends on its place among the values saved, so saved on its own it
     // may differ from the one the review showed
     this.drop();
-    const plan = owner.prepare(
+    const plan = recognitionWriter(owner).prepare(
       review.text,
       [findingAt(review.found, range, item)],
       this.deps.randomId(),
@@ -1449,7 +1451,7 @@ export class VaultHost<V extends Vault = Vault> {
     found: WorkspaceFinding[],
   ): Promise<{ plan: WorkspaceVaultPlan; unresolved: UnresolvedSpan[] }> {
     const prepare = (items: WorkspaceFinding[]) =>
-      owner.prepareReview(
+      recognitionWriter(owner).prepareReview(
         [{ text, scannerFindings: items, userSelections: [] }],
         this.deps.randomId(),
       );

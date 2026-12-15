@@ -1,6 +1,6 @@
 # ADR 003: Contextual draft actions and local answer cues
 
-- **Status:** Implemented; validation recorded in the UX handoff
+- **Status:** Implemented
 - **Date:** 2026-11-22
 - **Scope:** UX polish on `v1-ux-updates`; FogVault identifiers, cryptography and persistent formats remain unchanged
 

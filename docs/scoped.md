@@ -1,6 +1,6 @@
 # Conversation restoration experiment
 
-Draft for discussion. Do not merge.
+Experimental and off by default. Normal builds keep existing behavior.
 
 Normal builds retain existing behavior. To test the unavailable state on a separate disposable profile, run the following from a clean install.
 

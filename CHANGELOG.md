@@ -18,6 +18,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Remove the optional Git hook that ran signed-in ChatGPT tests on every commit. Maintainers can still run the suite manually.
 - Clarify that Preview, Copy preview and Insert into chat do not send a PDF or submit the draft.
 - Test a gated PDF selection protocol for reversible masks. Keep it unavailable when delivery cannot be verified.
+- Add a default-off experiment separating new reversible saves from persistent phrase rules.
 - Add an opt-in development check that keeps placeholders visible when DataFog cannot verify which conversation received them.
 - Mask one occurrence by selecting text in Original or Preview, or type a phrase to mask matches on every PDF page.
 - Preserve Rampart token positions so repeated numbers and words cannot move findings onto unrelated text. Read aligned PDF columns with source-mapped detection views, retain transaction context, and join anchored street-address components. Add offline PDF masking, restoration, and evaluation coverage for issue #112; remaining model limitations are documented in the [PDF 112 report](https://github.com/DataFog/datafog-test-fixtures/blob/main/browser-extension/pdf-112/REPORT.md).
