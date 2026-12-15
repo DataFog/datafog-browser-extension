@@ -1,3 +1,4 @@
+import { SCOPED_RESTORATION } from "./scoped-restoration";
 import type { PdfViewerSnapshot, PdfViewerCommand } from "./pdf-view";
 import { overlaps, validateRange } from "./pdf-manual";
 const listeners = new WeakMap<HTMLElement, AbortController>();
@@ -108,13 +109,35 @@ export function selectionBar(
           covered.map((f) => f.original + " (" + f.action + ")").join(", ") +
           ". ",
       );
-    if (covered.some((f) => f.action === "replace"))
+    if (SCOPED_RESTORATION && state.reversibleManual)
+      bar.append(
+        "Mask saves no original. Reversible mask saves the selection locally. ",
+      );
+    else if (covered.some((f) => f.action === "replace"))
       bar.append(
         "This selection will be masked without saving new originals. ",
       );
-    button("Mask selected text", () =>
+    button(SCOPED_RESTORATION ? "Mask" : "Mask selected text", () =>
       send({ type: "manual", pageIndex: state.pageIndex, start, end }),
     );
+    if (SCOPED_RESTORATION) {
+      if (state.reversibleManual && !state.maskOnly)
+        button("Reversible mask", () =>
+          send({
+            type: "manual",
+            choice: "replace",
+            pageIndex: state.pageIndex,
+            start,
+            end,
+          }),
+        );
+      else
+        bar.append(
+          state.maskOnly
+            ? " Reversible mask requires an unlocked vault. "
+            : " Reversible mask is unavailable because delivery to this conversation cannot be verified. ",
+        );
+    }
     button("Cancel", cancel);
   }
   let dragging = false;

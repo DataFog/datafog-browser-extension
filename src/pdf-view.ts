@@ -23,6 +23,7 @@ export interface PdfViewPage {
 export interface PdfViewerSnapshot {
   reviewId?: string;
   revision?: number;
+  reversibleManual?: boolean;
   canUndo?: boolean;
   sealed?: boolean;
   fileName: string;
@@ -38,7 +39,13 @@ export interface PdfViewerSnapshot {
 /** An action for every value at once: include brings back left-out ones. */
 export type PdfAllAction = PdfViewAction | "include";
 export type PdfViewerCommand =
-  | { type: "manual"; pageIndex: number; start: number; end: number }
+  | {
+      type: "manual";
+      choice?: "redact" | "replace";
+      pageIndex: number;
+      start: number;
+      end: number;
+    }
   | { type: "remove-mask"; id: string }
   | { type: "undo-mask" }
   | { type: "action"; id: string; action: PdfViewAction }

@@ -47,7 +47,7 @@ test("piece validation rejects forged records while adjacent edits stay separate
     [b, a],
     [{ ...a, original: "17" }],
     [{ ...a, id: "p1:0/a" }],
-    [{ ...a, action: "replace" }],
+    [Object.assign({}, a, { action: "invalid" }) as typeof a],
     [{ ...a, start: 0.1 }],
     [a, { ...b, start: 1, end: 3 }],
   ]) {

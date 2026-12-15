@@ -90,6 +90,7 @@ vi.mock("./vault", () => ({
     select = state.select;
     forget = state.forget;
     unresolvedIn = state.unresolvedIn;
+    manualAvailable = () => false;
     pdfReview = vi.fn(async () => ({ findings: [], unresolved: [] }));
     status() {
       return { state: "locked", notSensitive: [] };

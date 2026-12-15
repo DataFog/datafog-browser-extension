@@ -64,6 +64,7 @@ interface PageEntry {
   setAside: UnresolvedSpan[];
 }
 type Overlay = Manual & { pageIndex: number };
+const approvedMarkers = new Map<string, string>();
 let masks: Overlay[] = [];
 let history: Overlay[][] = [];
 let reviewId = crypto.randomUUID();
@@ -92,6 +93,7 @@ let holdUnchecked = false;
 /** Whether any part of the file was checked without names and addresses. */
 let modelDown = false;
 /** Whether the file was checked without the vault, so only Mask works. */
+let reversibleManual = false;
 let maskOnly = false;
 /** Set once the user chooses to insert unchecked text anyway. */
 let insertAnyway = false;
@@ -124,6 +126,7 @@ function releasePreview(): void {
       type: "pdf-preview-cancel",
       previewId: preview.previewId,
     }).catch(() => {});
+  approvedMarkers.clear();
   preview = undefined;
   committed = false;
 }
@@ -158,6 +161,7 @@ function clear(): void {
   holdUnchecked = false;
   insertAnyway = false;
   modelDown = false;
+  reversibleManual = false;
   maskOnly = false;
   el("pdf-hold").hidden = true;
   el("pdf-model-down").hidden = true;
@@ -177,6 +181,7 @@ function snapshot(): PdfViewerSnapshot {
     fileName,
     reviewId,
     revision: previewRevision,
+    reversibleManual: reversibleManual && !maskOnly,
     canUndo: history.length > 0,
     sealed,
     pageIndex: Number(pageSelect.value || 0),
@@ -226,8 +231,9 @@ function snapshot(): PdfViewerSnapshot {
           ...m,
           manual: true,
           entityType: "CUSTOM",
-          action: "redact" as const,
-          replacement: "[CUSTOM]",
+          action: m.action ?? "redact",
+          replacement:
+            m.action === "replace" ? approvedMarkers.get(m.id) : "[CUSTOM]",
         })),
       ].toSorted((a, b) => a.start - b.start),
     })),
@@ -375,6 +381,7 @@ function prepareChunks(): FinalChunk[] {
                   start: m.start - start,
                   end: m.end - start,
                   original: m.original,
+                  ...(m.action ? { action: m.action } : {}),
                 })),
             }
           : {}),
@@ -418,28 +425,32 @@ async function refreshPreview(): Promise<void> {
       }).catch(() => {});
       return;
     }
+    const markers = new Map<string, string>();
     const edits = chunks.flatMap((c) =>
       (c.manual ?? []).map((m) => {
         const result = response.chunks.find((r) => r.id === c.id);
-        if (!result) throw new Error("Missing manual preview");
+        if (!result) return false;
         let offset = m.start;
         for (const e of result.edits)
           if (e.end <= m.start)
             offset += e.replacement.length - (e.end - e.start);
-        return (
-          result.edits.some(
-            (e) =>
-              e.start === m.start &&
-              e.end === m.end &&
-              e.replacement === "[CUSTOM]",
-          ) && result.text.slice(offset, offset + 8) === "[CUSTOM]"
+        const matching = result.edits.filter(
+          (e) => e.start === m.start && e.end === m.end,
         );
+        if (matching.length !== 1) return false;
+        const label = matching[0].replacement;
+        if (m.action === "replace") {
+          if (!/^\[\[CUSTOM_[A-Z0-9]+\]\]$/.test(label)) return false;
+          markers.set(m.id.slice(c.id.length + 1), label);
+        } else if (label !== "[CUSTOM]") return false;
+        return result.text.slice(offset, offset + label.length) === label;
       }),
     );
     if (edits.length !== masks.length || edits.includes(false)) {
       void ask({ type: "pdf-preview-cancel", previewId: response.previewId });
       throw new Error("Manual mask failed. Undo and retry.");
     }
+    for (const [key, value] of markers) approvedMarkers.set(key, value);
     finalChunks = chunks;
     preview = response;
     previewPending = false;
@@ -502,6 +513,8 @@ function command(action: PdfViewerCommand): void {
     } else {
       let next: Overlay[];
       if (action.type === "manual") {
+        if (action.choice === "replace" && (!reversibleManual || maskOnly))
+          return;
         if (mode !== "original" || !entry || index !== action.pageIndex) return;
         const { start, end } = action;
         if (onPage(index).some((m) => m.start === start && m.end === end))
@@ -526,6 +539,7 @@ function command(action: PdfViewerCommand): void {
           ...masks,
           {
             id: crypto.randomUUID(),
+            ...(action.choice ? { action: action.choice } : {}),
             pageIndex: index,
             start,
             end,
@@ -600,6 +614,7 @@ function setAll(action: PdfAllAction): void {
 }
 /** What a PDF scan finds in one chunk. */
 interface ChunkScan {
+  reversibleManual?: boolean;
   findings: PdfFinding[];
   policyVersion: string;
   unresolved?: UnresolvedSpan[];
@@ -663,6 +678,7 @@ async function checkPart(
   chunk.policyVersion = response.policyVersion;
   holdUnchecked = response.blockSends;
   modelDown ||= response.modelUnavailable === true;
+  reversibleManual = response.reversibleManual === true;
   maskOnly ||= response.maskOnly === true;
   entry.setAside.push(
     ...(response.unresolved ?? [])

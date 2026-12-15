@@ -71,8 +71,13 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
         (value.mode === "original" || value.mode === "as-sent")
       );
     case "manual":
-      return ["pageIndex", "start", "end"].every((k) =>
-        Number.isSafeInteger(Reflect.get(value, k)),
+      return (
+        (!("choice" in value) ||
+          value.choice === "redact" ||
+          value.choice === "replace") &&
+        ["pageIndex", "start", "end"].every((k) =>
+          Number.isSafeInteger(Reflect.get(value, k)),
+        )
       );
     case "undo-mask":
       return true;

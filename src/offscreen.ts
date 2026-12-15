@@ -575,6 +575,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       result = {
         policyVersion: await policyVersion(stored),
         ...(await host.pdfReview(request.text, settings)),
+        reversibleManual: host.manualAvailable(),
         blockSends: blockingSends(settings),
         modelUnavailable: model.unavailable,
       };
