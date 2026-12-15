@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Check for updates in Settings and see which version is ready from the sidebar.
 - Offer optional usage sharing during setup. Selecting all sensitive details leaves the sharing preference unchanged.
 - Refresh all four onboarding demos and their still images. Follow a reversible mask from draft to restored answer and compare Preview with Original for a local PDF.
 - Use Keep, Mask and Undo across detected and manually added PDF values before copying or inserting.

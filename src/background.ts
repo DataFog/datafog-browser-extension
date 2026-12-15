@@ -408,7 +408,6 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
   if (request.type === "restore-latest") return restoreLatest(request.windowId);
   if (request.type === "hide-originals") return hideInTab(request.windowId);
   if (request.type === "update-idle") return updateIdle();
-  if (request.type === "update-status") return { ready: await updateWaiting() };
   // A value marked not sensitive, or no longer, changes what open chats count
   if (
     request.type === "review-not-sensitive" ||
@@ -475,7 +474,6 @@ const PANEL_REQUESTS = new Set<string>([
   "pdf-commit",
   "pdf-insert",
   "vault-status",
-  "update-status",
   "update-idle",
   "vault-create",
   "vault-lock",
@@ -638,9 +636,6 @@ chrome.runtime.onMessage.addListener(
 // Saved for pages and the side panel, since this worker may stop before they ask
 chrome.runtime.onUpdateAvailable.addListener(({ version }) => {
   void chrome.storage.local.set({ [PENDING_UPDATE]: version });
-  const notice: PanelNotice = { target: "panel", type: "update-ready" };
-  // No panel open means no one to tell
-  chrome.runtime.sendMessage(notice).catch(() => {});
 });
 
 // A panel connects when it opens, naming its tab, and drops when it closes

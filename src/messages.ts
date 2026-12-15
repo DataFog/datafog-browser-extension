@@ -114,7 +114,6 @@ export type PanelRequest =
   | PdfRequest
   /** autoUnlock: the panel just opened, so a remembered device may unlock. */
   | { type: "vault-status"; autoUnlock?: boolean }
-  | { type: "update-status" }
   | { type: "update-idle" }
   | { type: "vault-create"; password: string; remember: boolean }
   | { type: "vault-lock" }
@@ -191,7 +190,7 @@ export type TabRequest =
 /** Tells an open side panel the vault or its review changed. */
 export interface PanelNotice {
   target: "panel";
-  type: "vault-changed" | "update-ready";
+  type: "vault-changed";
 }
 
 /**

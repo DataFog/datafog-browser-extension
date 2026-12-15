@@ -267,35 +267,9 @@ test("says an update may fix a missing chat box when one is waiting", async () =
   expect(requestUpdateCheck).not.toHaveBeenCalled();
 });
 
-test("ignores a saved update once it's the version running", async () => {
-  stored = { pendingUpdate: "0.1.0" };
-
-  expect(await send({ type: "update-status" }, PANEL)).toEqual({
-    ready: false,
-  });
-});
-
-test("saves a waiting update's version, and tells the side panel", async () => {
+test("saves a waiting update for the side panel and settings", () => {
   updateAvailable({ version: "0.2.0" });
-
   expect(setStorage).toHaveBeenCalledWith({ pendingUpdate: "0.2.0" });
-  expect(sendMessage).toHaveBeenCalledWith({
-    target: "panel",
-    type: "update-ready",
-  });
-});
-
-test("answers the update status for the side panel only", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  stored = { pendingUpdate: "0.2.0" };
-
-  expect(await send({ type: "update-status" })).toEqual({
-    error: "not_allowed",
-  });
-  expect(await send({ type: "update-status" }, PANEL)).toEqual({
-    ready: true,
-  });
-  warn.mockRestore();
 });
 
 test("answers and logs a code when the offscreen document fails", async () => {

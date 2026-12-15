@@ -14,6 +14,7 @@ import {
 } from "./settings";
 import { icon, isIconName } from "./icons";
 import { setupRules } from "./rules";
+import { setupUpdateControl } from "./update-control";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
 import { CONSENT_KEY, getUsageConsent, setUsageConsent } from "./usage-events";
@@ -35,6 +36,7 @@ const detector = document.querySelector<HTMLSelectElement>("#detector");
 const status = document.querySelector<HTMLSpanElement>("#status")!;
 
 followTheme(document.documentElement);
+setupUpdateControl();
 
 // Icons are declared in the markup with data-icon and drawn once here
 for (const target of document.querySelectorAll<HTMLElement>("[data-icon]")) {

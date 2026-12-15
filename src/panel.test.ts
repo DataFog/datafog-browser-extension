@@ -35,7 +35,6 @@ async function start(
       settings = request.settings;
       return {};
     }
-    if (request.type === "update-status") return { ready: false };
     return reply(request);
   });
   await import("./panel");
@@ -71,6 +70,8 @@ beforeEach(() => {
       connect,
       openOptionsPage: vi.fn(),
       reload: vi.fn(),
+      requestUpdateCheck: vi.fn(async () => ({ status: "no_update" })),
+      getManifest: () => ({ version: "1.3.0" }),
     },
     storage: {
       local: {
