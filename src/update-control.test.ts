@@ -22,7 +22,12 @@ beforeEach(() => {
     },
     management: { getSelf },
     storage: {
-      local: { get: async () => ({ pendingUpdate }) },
+      local: {
+        get: async () => ({ pendingUpdate }),
+        set: async (items: { pendingUpdate: string }) => {
+          pendingUpdate = items.pendingUpdate;
+        },
+      },
       onChanged: {
         addListener: (fn: typeof changed) => {
           changed = fn;
@@ -103,4 +108,5 @@ test("an offline check can be retried, then offers a newer version", async () =>
   button("check-update").click();
   await vi.waitFor(() => expect(button("update").hidden).toBe(false));
   expect(button("check-update").hidden).toBe(true);
+  expect(pendingUpdate).toBe("1.4.0");
 });

@@ -65,9 +65,12 @@ export function setupUpdateControl(apply = applyPendingUpdate): void {
       }
       const result = await chrome.runtime.requestUpdateCheck();
       if (!ready.hidden) return;
-      if (result.status === "update_available" && isPending(result.version))
+      if (result.status === "update_available" && isPending(result.version)) {
+        // A manual check can resolve before onUpdateAvailable reaches the worker.
+        // Make the download visible to other views before enabling restart.
+        await chrome.storage.local.set({ [PENDING_UPDATE]: result.version });
         show(result.version);
-      else if (result.status === "no_update")
+      } else if (result.status === "no_update")
         status.textContent = "No updates available.";
       else
         status.textContent =
