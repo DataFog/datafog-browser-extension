@@ -391,6 +391,26 @@
       <h2 data-icon="retry">Defaults</h2>
       <button id="restore" type="button">Restore defaults</button>
     </section>
+    <section class="card" id="usage">
+      <h2 data-icon="lock">Privacy</h2>
+      <label
+        ><input
+          type="checkbox"
+          id="usage-consent"
+          disabled
+          aria-describedby="usage-help"
+        />
+        Share usage counts with DataFog</label
+      >
+      <p id="usage-help">
+        Optional. Help improve setup, masking, PDF review and restoration by
+        sharing feature and error counts. No text, files, URLs or user IDs are
+        included. Cloudflare processes your IP address in transit. We keep daily
+        totals for 90 days.
+      </p>
+      <p>Turn this off anytime to clear unsent counts and stop sharing.</p>
+      <p role="status" id="usage-status"></p>
+    </section>
     <section class="card danger" aria-labelledby="vault-heading">
       <h2 id="vault-heading" data-icon="lock">Vault</h2>
       <button id="delete-open" type="button" data-icon="delete">
