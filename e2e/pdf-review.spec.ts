@@ -624,6 +624,42 @@ test("manual merchant mask and undo preserve the statement", async ({
   expect(await view.textContent()).toBe(baseline);
 });
 
+test("a long PDF has one scrollbar and keeps Insert into chat in view", async ({
+  extension,
+}, testInfo) => {
+  const panel = await extension.panel();
+  const lines = Array.from(
+    { length: 28 },
+    (_, i) => `Line ${i + 1} of a brief that wraps in a narrow side panel`,
+  );
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(pagedPdf([["first@example.org", ...lines]], "long.pdf"));
+  const insert = panel.locator("#pdf-insert");
+  await expect(insert).toBeEnabled();
+  for (const [height, scroller] of [
+    [800, "preview"],
+    [600, "preview"],
+    [420, "page"],
+  ] as const) {
+    await panel.setViewportSize({ width: 360, height });
+    await expect
+      .poll(() =>
+        panel.evaluate(() => {
+          const page = document.documentElement;
+          const preview = document.querySelector("#pdf-preview")!;
+          return [
+            page.scrollHeight > page.clientHeight && "page",
+            preview.scrollHeight > preview.clientHeight && "preview",
+          ].filter(Boolean);
+        }),
+      )
+      .toEqual([scroller]);
+    await expect(insert).toBeInViewport({ ratio: 1 });
+    await panel.screenshot({ path: testInfo.outputPath(`long-${height}.png`) });
+  }
+});
+
 test("typed PDF phrases cover all pages and share Keep and Undo with selections", async ({
   extension,
   chat,
