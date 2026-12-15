@@ -6,7 +6,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { newerVersion } from "../src/update.ts";
 import { tagVersion } from "./check-release.mjs";
-import { archiveVersion } from "./build-version.mjs";
 
 async function json(fetcher, url, options) {
   const response = await fetcher(url, {
@@ -121,7 +120,7 @@ if (
   const manifest = JSON.parse(
     execFileSync("unzip", ["-p", file, "manifest.json"], { encoding: "utf8" }),
   );
-  if (archiveVersion(manifest, true) !== version)
+  if (manifest.version !== version)
     throw new Error("Packaged version does not match the tag.");
   const state = await stageStore(process.env, version, readFileSync(file));
   console.log(

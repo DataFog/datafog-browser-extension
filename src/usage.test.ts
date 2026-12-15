@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RELEASE_VERSIONS } from "./usage-schema";
 import { flushUsage, handleUsage, newWelcome, registerUsage } from "./usage";
 import {
   CONSENT_KEY,
@@ -8,7 +7,6 @@ import {
   type UsageSignal,
 } from "./usage-events";
 
-const release = RELEASE_VERSIONS[0];
 const id = "a".repeat(32);
 const getURL = (path: string) => "chrome-extension://" + id + "/" + path;
 const welcome = { id, url: getURL("welcome.html") };
@@ -42,9 +40,9 @@ beforeEach(() => {
     post.mockReset().mockResolvedValue(new Response(null, { status: 204 })),
   );
   vi.stubGlobal("chrome", {
-    runtime: { id, getURL, getManifest: () => ({ version: release }) },
+    runtime: { id, getURL, getManifest: () => ({ version: "1.3.0" }) },
     management: {
-      getSelf: async () => ({ installType: "development", version: release }),
+      getSelf: async () => ({ installType: "development", version: "1.3.0" }),
     },
     tabs: { get: async () => ({ incognito: false }) },
     storage: { local: storage(local), session: storage(session) },
@@ -351,7 +349,7 @@ test("upgrading an existing profile never replays known PDF activity or first ma
   expect(bodies()).not.toContain("first_successful_masking:1");
 });
 
-function normalInstall(version: string = release) {
+function normalInstall(version = "1.3.0") {
   Object.assign(chrome.runtime, { getManifest: () => ({ version }) });
   Object.assign(chrome.management, {
     getSelf: async () => ({ installType: "normal", version }),
@@ -373,13 +371,13 @@ test("a normal release only labels opted-in reliability counts, never milestones
   await flushUsage();
   expect(bodies()).toEqual([
     "first_successful_masking:1",
-    `pdf_processed:1:${release}`,
+    "pdf_processed:1:1.3.0",
     "manual_mask_applied:1",
-    `restoration_completed:1:${release}`,
-    `masking_completed:1:${release}`,
+    "restoration_completed:1:1.3.0",
+    "masking_completed:1:1.3.0",
     "first_pdf_processed:1",
     "active_day:1",
-    `pdf_error:2:${release}`,
+    "pdf_error:2:1.3.0",
   ]);
   expect(local.usageCountsV1).not.toHaveProperty("release");
   await consent(false);
@@ -404,7 +402,7 @@ test("an upgrade cannot relabel a previous release's queue or a mixed batch", as
   expect(bodies()).toEqual([
     "vault_error:1",
     "vault_error:3",
-    `vault_error:1:${release}`,
+    "vault_error:1:1.3.0",
   ]);
 });
 
@@ -435,7 +433,7 @@ test("revocation during the local release check cancels the batch", async () => 
   await record("vault_error");
   const getSelf = vi.fn(async () => {
     await consent(false);
-    return { installType: "normal", version: release };
+    return { installType: "normal", version: "1.3.0" };
   });
   Object.assign(chrome.management, { getSelf });
   await flushUsage();

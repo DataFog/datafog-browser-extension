@@ -134,16 +134,6 @@ test("groups types by category without secondary descriptions or tooltips", asyn
   expect(document.querySelector("#save")).toBeNull();
 });
 
-test("shows the build label in Settings for unpacked development copies", async () => {
-  const manifest = chrome.runtime.getManifest();
-  chrome.runtime.getManifest = () => ({
-    ...manifest,
-    version_name: "1.2.3-dev.acae245",
-  });
-  await start();
-  expect($("#version").textContent).toBe("version 1.2.3-dev.acae245");
-});
-
 test("shows the version and where to get help", async () => {
   await start();
   expect($("#version").textContent).toBe("version 1.2.3");

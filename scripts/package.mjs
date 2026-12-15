@@ -1,20 +1,16 @@
 /**
- * Zip the built extension in dist/ as
- * release/datafog-<display-version>.zip. Run `npm run build` first; `npm run package`
+ * Zip the built extension in dist/ for the Chrome Web Store, as
+ * release/datafog-<version>.zip. Run `npm run build` first; `npm run package`
  * does both. Needs the `zip` command, as on macOS and Linux.
  *
- * Use DATAFOG_RELEASE=1 npm run package for a clean Store ZIP.
+ * Usage: node scripts/package.mjs
  */
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { archiveVersion } from "./build-version.mjs";
 
-const version = archiveVersion(
-  JSON.parse(readFileSync("dist/manifest.json", "utf8")),
-  process.env.DATAFOG_RELEASE === "1",
-);
+const { version } = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
 // Required notices must ship with every copy of the extension.
 for (const notice of [
   "LICENSE",

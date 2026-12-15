@@ -9,8 +9,6 @@ import {
 } from "../src/usage-schema";
 import worker from "./worker";
 
-const release = RELEASE_VERSIONS[0];
-
 function fixture() {
   const db = new DatabaseSync(":memory:");
   onTestFinished(() => db.close());
@@ -125,8 +123,8 @@ test("rejects extra fields, malformed counts and oversized streams before storag
     "pdf_processed:1:1.3.0-id",
     "pdf_processed:1:1.3.0:2",
     "pdf_processed:1:",
-    `extension_installed:1:${release}`,
-    `active_day:1:${release}`,
+    "extension_installed:1:1.3.0",
+    "active_day:1:1.3.0",
     "pdf_processed:1\n",
     "pdf_processed:1\npdf_processed:1",
     "\ufeffpdf_processed:1",
@@ -219,10 +217,10 @@ test("versioned reports contribute once to totals and their own error breakdown"
   const { env, db } = fixture();
   for (const body of [
     "pdf_error:2",
-    `pdf_error:4:${release}`,
-    `pdf_error:3:${release}`,
-    `masking_completed:1:${release}`,
-    `restoration_completed:2:${release}`,
+    "pdf_error:4:1.3.0",
+    "pdf_error:3:1.3.0",
+    "masking_completed:1:1.3.0",
+    "restoration_completed:2:1.3.0",
   ])
     expect((await worker.fetch(post(body), env)).status).toBe(204);
   expect(
@@ -236,9 +234,9 @@ test("versioned reports contribute once to totals and their own error breakdown"
   expect(
     db
       .prepare(
-        "SELECT event,total FROM release_counts WHERE version=? ORDER BY event",
+        "SELECT event,total FROM release_counts WHERE version='1.3.0' ORDER BY event",
       )
-      .all(release),
+      .all(),
   ).toEqual([
     { event: "masking_completed", total: 1 },
     { event: "pdf_error", total: 7 },
@@ -252,8 +250,8 @@ test("a failed release breakdown leaves no partial global totals", async () => {
   db.exec(
     "CREATE TRIGGER reject_subtotal BEFORE INSERT ON release_counts BEGIN SELECT RAISE(ABORT, 'test'); END;",
   );
-  expect(
-    (await worker.fetch(post(`vault_error:2:${release}`), env)).status,
-  ).toBe(503);
+  expect((await worker.fetch(post("vault_error:2:1.3.0"), env)).status).toBe(
+    503,
+  );
   expect(db.prepare("SELECT * FROM daily_counts").all()).toEqual([]);
 });

@@ -3,16 +3,6 @@ import { readFileSync } from "node:fs";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
 import { queueReleaseNote, setupReleaseNote } from "./release-note";
 
-// Exercise the same feature upgrade even when a later build ships no note.
-vi.mock("./feature-release.json", () => ({
-  default: {
-    version: "1.4.0",
-    summary: "Review your PDF in Preview.",
-    clip: "upload",
-    label: "See how to mask a PDF",
-  },
-}));
-
 let version: string;
 let pendingReleaseNote: string | undefined;
 let change: (changes: object, area: string) => void;

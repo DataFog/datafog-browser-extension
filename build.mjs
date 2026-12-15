@@ -8,8 +8,7 @@
 import { context } from "esbuild";
 import { buildPdf } from "./build-pdf.mjs";
 import { buildRampart } from "./build-rampart.mjs";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { buildManifest } from "./scripts/build-version.mjs";
+import { cpSync, mkdirSync } from "node:fs";
 
 const watch = process.argv.includes("--watch");
 const outputFlag = process.argv.indexOf("--output-root");
@@ -45,6 +44,7 @@ prepare(output("dist"), [
   "fonts",
   "assets/onboarding",
   "icons",
+  "manifest.json",
   "offscreen.html",
   "options.html",
   "panel.html",
@@ -56,14 +56,6 @@ prepare(output("dist"), [
   "unavailable.html",
   "welcome.html",
 ]);
-const manifest = buildManifest(
-  JSON.parse(readFileSync("manifest.json", "utf8")),
-  process.env.DATAFOG_RELEASE === "1",
-);
-writeFileSync(
-  output("dist/manifest.json"),
-  JSON.stringify(manifest, null, 2) + "\n",
-);
 // Its licenses, under third-party/, ship with it
 cpSync(fogvault, output("dist/fogvault"), { recursive: true });
 for (const file of coreFiles) {

@@ -1,15 +1,23 @@
-import announcement from "./feature-release.json";
 import { newerVersion } from "./update";
 
 const PENDING_NOTE = "pendingReleaseNote";
 
-// A release without a curated announcement ships an empty object.
-const note: {
-  version?: string;
-  summary?: string;
-  clip?: string;
-  label?: string;
-} = announcement;
+interface FeatureRelease {
+  version: string;
+  summary: string;
+  demo?: { clip: "upload" | "replace" | "copy" | "originals"; label: string };
+}
+
+// Only ship a note with a feature release that needs one. Match the exact
+// manifest version so subsequent patches stay quiet, even across skipped builds.
+const releases: FeatureRelease[] = [
+  {
+    version: "1.4.0",
+    summary:
+      "Review a masked PDF in Preview, switch to Original to select more text, then find saved originals in Vault.",
+    demo: { clip: "upload", label: "See how to mask a PDF" },
+  },
+];
 
 export async function queueReleaseNote(
   previousVersion?: string,
@@ -17,8 +25,7 @@ export async function queueReleaseNote(
   const { version } = chrome.runtime.getManifest();
   if (
     newerVersion(version, previousVersion) &&
-    note.version === version &&
-    note.summary
+    releases.some((note) => note.version === version)
   )
     await chrome.storage.local.set({ [PENDING_NOTE]: version });
 }
@@ -26,8 +33,8 @@ export async function queueReleaseNote(
 /** Claim one announcement across all per-tab side panels, without moving focus. */
 export function setupReleaseNote(): void {
   const { version } = chrome.runtime.getManifest();
-  const { summary, clip, label } = note;
-  if (note.version !== version || !summary) return;
+  const note = releases.find((item) => item.version === version);
+  if (!note) return;
   const panel = document.getElementById("whats-new")!;
   const show = () => {
     if (document.hidden || !panel.hidden) return;
@@ -37,15 +44,15 @@ export function setupReleaseNote(): void {
         if (saved[PENDING_NOTE] !== version || document.hidden) return;
         await chrome.storage.local.remove(PENDING_NOTE);
         document.getElementById("release-version")!.textContent = version;
-        document.getElementById("release-summary")!.textContent = summary;
+        document.getElementById("release-summary")!.textContent = note.summary;
         const demo = panel.querySelector("details")!;
         const video = demo.querySelector("video")!;
-        if (clip && label) {
-          const path = "assets/onboarding/" + clip;
+        if (note.demo) {
+          const path = "assets/onboarding/" + note.demo.clip;
           video.poster = path + ".png";
           video.src = path + ".webm";
-          video.setAttribute("aria-label", label);
-          demo.querySelector("summary")!.textContent = label;
+          video.setAttribute("aria-label", note.demo.label);
+          demo.querySelector("summary")!.textContent = note.demo.label;
           demo.addEventListener("toggle", () => {
             if (!demo.open) video.pause();
           });

@@ -9,11 +9,6 @@ Contributions are welcome. Each pull request describes:
 
 It also follows the [changelog policy](#changelog).
 
-Keep commits atomic. Use `feat:` for a feature, `fix:` for a bug fix and
-`!` after the type or scope for a breaking change. Use `chore:` for
-housekeeping. These subjects drive the [release PR](RELEASING.md).
-Keep the release signal when squashing. The release PR updates the version.
-
 ## Setup
 
 You need Node.js 24 (see `.nvmrc`) and Google Chrome.

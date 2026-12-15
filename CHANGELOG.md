@@ -4,7 +4,6 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-- See the Git revision in Settings and the ZIP filename when testing a development build.
 - See a one-time summary in the sidebar after selected feature updates, with a PDF demo you can play on request.
 - Check for updates in Settings and see which version is ready from the sidebar.
 - Update now waits until you finish chat drafts, PDF reviews and pending saves in open tabs.
