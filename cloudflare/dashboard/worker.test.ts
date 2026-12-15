@@ -348,3 +348,60 @@ test("each rollout has a separate column in release order", async () => {
   const pdf = health.split("PDFs processed")[1].split("</tr>")[0];
   expect(pdf).toMatch(/<\/svg>13<.*<\/svg>8<.*<\/svg>2</);
 });
+
+const storeConfig = {
+  STORE_PUBLISHER_ID: "publisher",
+  STORE_ITEM_ID: "b".repeat(32),
+  STORE_CLIENT_ID: "local-test-client",
+  STORE_CLIENT_SECRET: "dummy-test-client-secret",
+  STORE_REFRESH_TOKEN: "dummy-refresh-token",
+};
+
+test("version adoption uses a separate, authenticated and cached Store snapshot", async () => {
+  const read = vi.fn(async () => ({
+    day: "2026-12-09",
+    versions: [
+      { version: "1.3.0", users: 250 },
+      { version: "1.4.0", users: 750 },
+    ],
+  }));
+  const app = createDashboard("", {}, read);
+  const { env, db } = fixture();
+  const configured = { ...env, ...storeConfig };
+  await app.fetch(new Request(url), configured);
+  await app.fetch(get(), env);
+  expect(read).not.toHaveBeenCalled();
+  db.exec("PRAGMA query_only = ON");
+  for (const days of [7, 30]) {
+    const html = await (
+      await app.fetch(get("?days=" + days), configured)
+    ).text();
+    expect(html).toContain("Version adoption");
+    expect(html).toContain("Dec 9, 2026");
+    expect(html).toContain("75.0%</td><td>750");
+    expect(html).toContain("25.0%</td><td>250");
+    expect(html).toContain("No counts received");
+    expect(html).not.toMatch(/dummy-|<script|https?:/);
+  }
+  expect(read).toHaveBeenCalledOnce();
+});
+
+test("Store outages or unexpected version labels cannot disrupt the private dashboard", async () => {
+  const { env } = fixture();
+  for (const read of [
+    async () => {
+      throw new Error("temporary outage");
+    },
+    async () => ({
+      day: "2026-12-09",
+      versions: [{ version: "<script>", users: 10 }],
+    }),
+  ]) {
+    const app = createDashboard("", {}, read);
+    const response = await app.fetch(get(), { ...env, ...storeConfig });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Daily users by item");
+    expect(html).not.toMatch(/<script>|temporary outage/);
+  }
+});

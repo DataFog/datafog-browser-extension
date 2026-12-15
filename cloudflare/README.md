@@ -126,11 +126,32 @@ unversioned column is the difference between the daily totals and all
 displayed release subtotals. It includes legacy clients. Counts depend on
 report volume and cannot establish failure rates or installation share.
 
-For adoption use the [Chrome Web Store version distribution chart](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)
-in the developer dashboard under **Analytics → Users → Daily users by item**.
-The [public Store v2 API](https://developer.chrome.com/docs/webstore/api/reference/rest)
-does not expose this chart. No Store credentials or additional network
-requests are required by this dashboard.
+**Version adoption** is optional. The authenticated dashboard Worker can
+read aggregate daily users by version with the [Store metrics API](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/queryMetrics).
+It requests only `users` grouped by `app-version` and displays the most recent
+available day from the previous seven days, regardless of the report range.
+Percentages use the sum of reported version counts. No Store records are
+joined to extension reports or stored in D1. The Worker caches only this
+aggregate snapshot in memory for up to an hour.
+
+Use a separate OAuth client and refresh token with **only** the
+`https://www.googleapis.com/auth/chromewebstore.readonly` scope. Never reuse
+the release workflow's publishing credentials. Follow the [Store OAuth guide](https://developer.chrome.com/docs/webstore/using-api)
+with the read-only scope. From `cloudflare/dashboard/`, set the following
+Worker secrets using the interactive prompts.
+
+```sh
+npx wrangler@4 secret put STORE_PUBLISHER_ID
+npx wrangler@4 secret put STORE_ITEM_ID
+npx wrangler@4 secret put STORE_CLIENT_ID
+npx wrangler@4 secret put STORE_CLIENT_SECRET
+npx wrangler@4 secret put STORE_REFRESH_TOKEN
+```
+
+If access is unconfigured or data is unavailable, the dashboard still shows
+the D1 totals and directions to [Store analytics](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle).
+Only the authenticated dashboard Worker contacts Google. No reader or
+extension credentials are sent to the Store.
 
 Wrangler bundles the shared extension theme, Geist fonts and their license
 through `dashboard/index.ts`. The same credentials protect the page and its

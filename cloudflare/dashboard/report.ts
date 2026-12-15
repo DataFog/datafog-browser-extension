@@ -4,6 +4,7 @@ import {
   RELEASE_VERSIONS,
   type UsageEvent,
 } from "../../src/usage-schema";
+import type { Adoption } from "./adoption";
 import { styles } from "./styles";
 
 export interface DailyTotal {
@@ -146,11 +147,46 @@ function releaseHealth(
     <p class="guide">Higher usage can lead to more errors. These counts cannot establish failure rates.</p>`;
 }
 
+function adoptionTable(snapshot?: Adoption): string {
+  const fallback =
+    '<p class="guide">For version adoption, use the Chrome Web Store developer dashboard under Analytics → Users → Daily users by item.</p>';
+  if (!snapshot || !/^\d{4}-\d{2}-\d{2}$/.test(snapshot.day)) return fallback;
+  const date = new Date(snapshot.day);
+  if (!Number.isFinite(date.getTime())) return fallback;
+  const { versions } = snapshot;
+  if (
+    versions.some(
+      ({ version, users }) =>
+        !/^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(version) ||
+        !Number.isSafeInteger(users) ||
+        users < 0,
+    )
+  )
+    return fallback;
+  const total = versions.reduce((sum, v) => sum + v.users, 0);
+  if (!total || !Number.isSafeInteger(total)) return fallback;
+  const rows = versions
+    .toSorted((a, b) => b.users - a.users)
+    .map(({ version, users }) => {
+      const percent = (users / total) * 100;
+      const share =
+        percent > 0 && percent < 0.1 ? "&lt;0.1" : percent.toFixed(1);
+      return `<tr><th scope="row">${version}</th><td><svg aria-hidden="true" viewBox="0 0 100 8" preserveAspectRatio="none"><rect y="2" height="4" width="100" class="base"/><rect y="2" height="4" width="${percent}" class="bar"/></svg></td><td>${share}%</td><td>${format(users)}</td></tr>`;
+    })
+    .join("");
+  return `<section aria-labelledby="adoption">
+    <h2 id="adoption">Version adoption</h2>
+    <p class="guide">Chrome Web Store · ${calendar.format(date)} · Share of daily users reported by version. These figures are separate from opt-in counts.</p>
+    <table class="adoption"><thead><tr><th scope="col">Version</th><th scope="col" colspan="2">Share</th><th scope="col">Daily users</th></tr></thead><tbody>${rows}</tbody></table>
+  </section>`;
+}
+
 export function render(
   dates: string[],
   totals: DailyTotal[],
   nonce: string,
   theme = "",
+  adoption?: Adoption,
 ): string {
   // Only known labels, server dates and validated numbers reach the page.
   const data = new Map<string, number>();
@@ -301,8 +337,8 @@ export function render(
   <section aria-labelledby="health">
     <h2 id="health">Release health</h2>
     ${releaseHealth(dates, totals, data)}
-    <p class="guide">For version adoption, use the Chrome Web Store developer dashboard under Analytics → Users → Daily users by item.</p>
   </section>
+  ${adoptionTable(adoption)}
   ${activity}
   <p class="guide">The error total includes every category.${hasLegacyReports ? " Older versions report errors without a category." : ""}</p>
   <details>

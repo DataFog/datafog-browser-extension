@@ -7,7 +7,7 @@ export interface StoreConfig {
   STORE_REFRESH_TOKEN?: string;
 }
 
-interface Adoption {
+export interface Adoption {
   day: string;
   versions: { version: string; users: number }[];
 }
