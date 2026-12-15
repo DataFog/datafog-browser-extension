@@ -31,6 +31,7 @@ import { loadSettings, saveSettings } from "./settings";
 import { claimPage, isRetired, onRetire } from "./single";
 import { siteFor } from "./site";
 import { PENDING_UPDATE } from "./update";
+import { recordUsage } from "./usage-events";
 
 /** The last redaction or pseudonymization, kept so it can be undone and redone. */
 interface Redaction {
@@ -910,6 +911,10 @@ async function select(
   updateAction({ kind: "idle" });
 }
 
+function keptAutomatic(item: ReviewItem): boolean {
+  return (item.kept || item.action === "keep") && !addedPhrase(item);
+}
+
 async function transform(
   kind: "pseudonymize" | "apply",
   pasted = false,
@@ -987,6 +992,12 @@ async function transform(
     return;
   }
   if ("error" in response) {
+    if (
+      !["nothing_found", "protection_disabled", "extension_reloaded"].includes(
+        response.error,
+      )
+    )
+      recordUsage("processing_error");
     updateAction({
       kind: "failed",
       message: `Couldn’t ${mixed ? "apply the choices" : "confirm the encrypted save"}. Your draft is unchanged. Retry the action to reconcile storage. (${response.error})`,
@@ -999,6 +1010,7 @@ async function transform(
       (response.applied !== true ||
         ((response.replaced ?? 0) > 0 && response.saved !== true)))
   ) {
+    recordUsage("processing_error");
     updateAction({
       kind: "failed",
       message:
@@ -1007,6 +1019,17 @@ async function transform(
     return;
   }
   const flags = badge.flags();
+  // replaceFound rescans the new draft, clearing the previous choices.
+  const dismissed = findings.some(keptAutomatic);
+  const manual =
+    phrases.length > 0 &&
+    findings.some(
+      (item) =>
+        addedPhrase(item) &&
+        response.edits.some(
+          (edit) => edit.start === item.start && edit.end === item.end,
+        ),
+    );
   const applied = await replaceFound(element, text, response);
   if (
     composer !== element ||
@@ -1027,7 +1050,15 @@ async function transform(
         ? "Originals saved, but the editor did not accept the change. Nothing was sent."
         : "The editor didn't take the full change. Check your draft before sending.",
   });
-  if (applied) {
+  if (!applied) recordUsage("processing_error");
+  else {
+    if (response.edits.length) {
+      recordUsage("mask_applied");
+      if (manual) recordUsage("manual_mask_applied");
+      if (dismissed) recordUsage("automatic_finding_dismissed");
+      if (!mixed || (response.replaced ?? 0) > 0)
+        recordUsage("reversible_masking_used");
+    }
     badge.replaced(response.edits.length, sendAfter);
     if (sendAfter) {
       badge.close();
@@ -1067,8 +1098,11 @@ async function applyComposer(): Promise<void> {
   ) {
     if (sendState.kind === "warned" && sendState.text === readText(composer)) {
       const flags = badge.flags();
+      const dismissed =
+        !scanState.unresolvedOnly && findings.some(keptAutomatic);
       badge.close();
       sendAnyway();
+      if (dismissed) recordUsage("automatic_finding_dismissed");
       await saveFlags(flags);
     }
     return;
@@ -1255,7 +1289,9 @@ async function answer(request: TabRequest): Promise<object> {
   if (request.type === "show-originals") {
     if (SCOPED_RESTORATION) return { shown: 0 };
     const latest = latestAnswer();
-    return { shown: latest ? showOriginals(latest, request.values) : 0 };
+    const shown = latest ? showOriginals(latest, request.values) : 0;
+    if (shown) recordUsage("restoration_completed");
+    return { shown };
   }
   if (request.type === "hide-originals") {
     hideOriginals();
@@ -1270,7 +1306,16 @@ async function answer(request: TabRequest): Promise<object> {
   if (!composer || readText(composer) !== request.before) {
     return { error: "chat_box_changed" };
   }
-  await replaceFound(composer, request.before, request.response);
+  const applied = await replaceFound(
+    composer,
+    request.before,
+    request.response,
+  );
+  if (!applied) recordUsage("processing_error");
+  else if (request.response.edits.length) {
+    recordUsage("mask_applied");
+    recordUsage("reversible_masking_used");
+  }
   return {};
 }
 

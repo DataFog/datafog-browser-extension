@@ -13,6 +13,9 @@ let savedSettings = { ...DEFAULT_SETTINGS };
 let settingsFailure = false;
 import { type RedactResponse, type Request, type TabRequest } from "./messages";
 
+const recordUsage = vi.hoisted(() => vi.fn());
+vi.mock("./usage-events", () => ({ recordUsage }));
+
 type Reply = (request: Request) => Promise<unknown>;
 
 type TabListener = (
@@ -128,6 +131,7 @@ function badge(): { dot: HTMLElement; title: string } {
 const cleanups: (() => void)[] = [];
 
 beforeEach(() => {
+  recordUsage.mockClear();
   vi.resetModules();
   vi.useFakeTimers();
   const add = document.addEventListener.bind(document);
@@ -943,6 +947,10 @@ test("puts approved markers in the chat box, and can undo them", async () => {
   ).toEqual({});
   await vi.advanceTimersByTimeAsync(400);
   expect(box.value).toBe(MARKED);
+  expect(recordUsage.mock.calls).toEqual([
+    ["mask_applied"],
+    ["reversible_masking_used"],
+  ]);
   expect(badge().dot.className).toBe("dot clean");
 
   await press("undo");
@@ -961,6 +969,7 @@ test("leaves the chat box alone when it changed since the review", async () => {
     }),
   ).toEqual({ error: "chat_box_changed" });
   expect(box.value).toBe(`${TWO_EMAILS}!`);
+  expect(recordUsage).not.toHaveBeenCalled();
 });
 
 test("keeps the panel open through Undo and Redo, until a click elsewhere", async () => {
@@ -1261,6 +1270,7 @@ test("shows the original values in the latest answer, and hides them", async () 
 
   await fromWorker({ type: "hide-originals" });
   expect(latest.textContent).toBe("Write to [[EMAIL_7KQ4ZM]]");
+  expect(recordUsage.mock.calls).toEqual([["restoration_completed"]]);
 });
 
 test("reads the markers under shown values, so Restore works again", async () => {
@@ -1324,6 +1334,7 @@ test("Replace waits for confirmed encrypted save and preserves a newer draft eve
   await vi.advanceTimersByTimeAsync(0);
   expect(box.value).toBe(TWO_EMAILS);
   expect(panelButton("undo").disabled).toBe(true);
+  expect(recordUsage).not.toHaveBeenCalled();
 });
 
 test("Replace applies a confirmed save locally and supports valid Undo/Redo", async () => {
@@ -1349,6 +1360,10 @@ test("Replace applies a confirmed save locally and supports valid Undo/Redo", as
   expect(box.value).toBe("jane@example.com");
   await press("redo");
   expect(box.value).toBe("[[EMAIL_A]]");
+  expect(recordUsage.mock.calls).toEqual([
+    ["mask_applied"],
+    ["reversible_masking_used"],
+  ]);
 });
 
 test("an unconfirmed encrypted save leaves the draft unchanged", async () => {
@@ -1409,6 +1424,7 @@ test("reports a saved mapping separately when the editor rejects application", a
       .querySelector("datafog-badge")!
       .shadowRoot!.querySelector(".progress")!.textContent,
   ).toContain("Originals saved, but the editor did not accept");
+  expect(recordUsage.mock.calls).toEqual([["processing_error"]]);
   expect(panelButton("undo").disabled).toBe(true);
 });
 
@@ -1468,6 +1484,7 @@ test("Replace sends the accepted scan reservation and refreshes an expired previ
   await press("pseudonymize");
   expect(box.value).toBe("jane@example.com");
   expect(replacements).toBe(1);
+  expect(recordUsage).not.toHaveBeenCalled();
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
   expect(root.querySelector(".preview")!.textContent).toContain(
     "[[EMAIL_FRESH]]",
@@ -1503,7 +1520,7 @@ function choices(): NodeListOf<HTMLButtonElement> {
       '.preview li [data-mode="keep"]',
     );
 }
-function selectionReply(request: Request): unknown {
+function selectionReply(request: Request) {
   if (request.type !== "scan" && request.type !== "select") return {};
   return {
     seq: request.seq,
@@ -1527,6 +1544,59 @@ function selectionReply(request: Request): unknown {
     })),
   };
 }
+test("only completed choices count, once per draft regardless of occurrence count", async () => {
+  const original = "jane@example.com john@example.com orchid orchid";
+  const box = await start(async (request) => {
+    if (request.type === "apply")
+      return {
+        applied: true,
+        saved: false,
+        redacted: 2,
+        replaced: 0,
+        text: "jane@example.com john@example.com [CUSTOM] [CUSTOM]",
+        edits: [34, 41].map((offset) => ({
+          start: offset,
+          end: offset + 6,
+          replacement: "[CUSTOM]",
+        })),
+      };
+    if (request.type !== "scan" && request.type !== "select") return {};
+    const response = selectionReply(request);
+    if (request.phrases?.includes("orchid"))
+      for (const offset of [34, 41])
+        response.findings?.push({
+          kept: false,
+          start: offset,
+          end: offset + 6,
+          original: "orchid",
+          entityType: "CUSTOM",
+          action: "redact",
+          marker: "[CUSTOM]",
+        });
+    return response;
+  });
+  await type(box, original);
+  const form = document
+    .querySelector("datafog-badge")!
+    .shadowRoot!.querySelector(".maskadd")!;
+  const input = form.querySelector("input")!;
+  input.value = "orchid";
+  input.dispatchEvent(new Event("input"));
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  choices()[0].click();
+  await vi.advanceTimersByTimeAsync(0);
+  choices()[1].click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(recordUsage).not.toHaveBeenCalled();
+  await press("pseudonymize");
+  expect(recordUsage.mock.calls).toEqual([
+    ["mask_applied"],
+    ["manual_mask_applied"],
+    ["automatic_finding_dismissed"],
+  ]);
+});
+
 test("a phrase that overlaps existing findings restores the prior preview", async () => {
   const scans: string[][] = [];
   const box = await start(async (request) => {
@@ -2104,10 +2174,12 @@ test("all skipped held findings only send unchanged on the explicit primary", as
   await vi.advanceTimersByTimeAsync(0);
   expect(panelButton("pseudonymize").textContent).toBe("Send as is");
   expect(panelButton("pseudonymize").disabled).toBe(false);
+  expect(recordUsage).not.toHaveBeenCalled();
   expect(sent).not.toHaveBeenCalled();
   panelButton("pseudonymize").click();
   expect(sent).toHaveBeenCalledOnce();
   expect(box.value).toBe("jane@example.com john@example.com");
+  expect(recordUsage.mock.calls).toEqual([["automatic_finding_dismissed"]]);
   expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "apply" }),
   );
