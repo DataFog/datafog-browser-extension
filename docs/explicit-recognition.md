@@ -1,0 +1,9 @@
+# Future matching experiment
+
+Experimental and off by default. Normal builds keep existing behavior.
+
+Use `node build.mjs --scoped-restoration --explicit-rules --output-root output/experiment` in an isolated test profile. Ordinary builds retain the existing methods. The opt-in requires verified context and all three candidate adapter methods. No provider currently meets that condition. An unavailable review must never fall back to a recall-eligible save. Chat review, paste and subsequent choices use the review and single preparation methods. PDF review keeps detector and recall checks, then uses the batch method. No policy, exception or forget operation is rewritten.
+
+Run `node scripts/recognition-migration.mjs` for a synthetic rehearsal using opaque fixture IDs only. It simulates interrupted staging, unsupported versions, retry, retaining choices, promoting a match to Rules and removing recall. It never reads a vault. The candidate SDK cannot change individual existing mappings to restoration-only in place. The existing Always flag control can deliberately protect a phrase. Do not use a not-sensitive exception to emulate removal because this can suppress real detections.
+
+Before rollout, agree on retention, consent and recovery. Retain all previous recognition by default. Require a local unlocked review of each legacy value, with keep, promote to explicit rule or stop recognizing while preserving restoration. Disable the latter actions until the adapter can enumerate eligible entries and atomically apply both rule and eligibility changes with version checks. Keep a durable encrypted checkpoint and reject stale edits. Test reopening and retry before switching readers. Turning off the writer can stop new writes but cannot downgrade a v5 vault. Keep the compatible reader and avoid a rollback that discards newer originals. No migration or recovery UI ships here.

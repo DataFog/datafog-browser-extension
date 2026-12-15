@@ -14,6 +14,7 @@ import {
 } from "./settings";
 import { icon, isIconName } from "./icons";
 import { setupRules } from "./rules";
+import { EXPLICIT_RULES } from "./recognition";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
 import { CONSENT_KEY, getUsageConsent, setUsageConsent } from "./usage-events";
@@ -403,3 +404,6 @@ void render()
     ))
       control.disabled = true;
   });
+
+if (EXPLICIT_RULES)
+  document.getElementById("recognition-help")?.removeAttribute("hidden");

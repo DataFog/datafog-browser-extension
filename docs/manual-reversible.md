@@ -1,6 +1,6 @@
 # Manual reversible selection experiment
 
-Draft for discussion. Do not merge.
+Experimental and off by default. Normal builds keep existing behavior.
 
 Depends on scoped restoration and Core restoration-only batches. No provider is authorized. The selection popover in Original and Preview offers Mask. Reversible mask stays disabled with an explanation unless a scoped build reports support for that selection. Typed phrases and bulk actions cannot request a new reversible manual save. There is no fallback from an explicit reversible request to permanent redaction.
 

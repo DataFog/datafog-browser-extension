@@ -273,8 +273,7 @@ async function scanNow(force = false): Promise<void> {
     kept = [];
     redacted = [];
     choicesText = text;
-    phrases = [];
-    badge.resetDraft();
+    keepPhrases(text);
   }
   // Anything typed since means the redaction no longer lines up with the text
   badge.offer({
@@ -536,8 +535,7 @@ function schedule(delay: number): void {
       : undefined;
   operationId++;
   redaction = null;
-  phrases = [];
-  badge.resetDraft();
+  keepPhrases(composer ? readText(composer) : "");
   findings = [];
   previewId = undefined;
   badge.preview([]);
@@ -748,6 +746,17 @@ function updateAction(state: ActionState): void {
     "message" in state ? state.message : "",
     state.kind === "working",
   );
+}
+
+/**
+ * Keep the added phrases that still appear in the draft, so an edit doesn't
+ * quietly stop masking them.
+ *
+ * @param text The draft as it is now.
+ */
+function keepPhrases(text: string) {
+  phrases = phrases.filter((phrase) => phraseMatches(text, phrase).length);
+  badge.resetDraft(phrases);
 }
 
 function draftFlags() {
