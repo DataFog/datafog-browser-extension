@@ -319,6 +319,38 @@ async function applyPseudonyms(saved: Pseudonymized): Promise<void> {
   });
 }
 
+// Include operations that can outlive their requesting page, e.g. an
+// encrypted write from a just-closed tab. No draft data crosses this boundary.
+let inFlight = 0;
+function tracked<T>(pending: Promise<T>): Promise<T> {
+  inFlight++;
+  return pending.finally(() => {
+    inFlight--;
+  });
+}
+
+async function updateIdle(): Promise<boolean> {
+  if (inFlight) return false;
+  const matches = chrome.runtime.getManifest().content_scripts?.[0]?.matches;
+  if (!matches?.length) return false;
+  const tabs = await chrome.tabs.query({ url: matches });
+  const answers = await Promise.all(
+    tabs.map(async ({ id, discarded }) => {
+      if (discarded) return true;
+      if (id === undefined) return false;
+      try {
+        const answer = await askTab<{ idle?: unknown }>(id, {
+          type: "draft-idle",
+        });
+        return answer.idle === true;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return inFlight === 0 && answers.every(Boolean);
+}
+
 /**
  * Handle one request from the side panel.
  *
@@ -375,6 +407,7 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
     return markSensitive(request.index);
   if (request.type === "restore-latest") return restoreLatest(request.windowId);
   if (request.type === "hide-originals") return hideInTab(request.windowId);
+  if (request.type === "update-idle") return updateIdle();
   if (request.type === "update-status") return { ready: await updateWaiting() };
   // A value marked not sensitive, or no longer, changes what open chats count
   if (
@@ -443,6 +476,7 @@ const PANEL_REQUESTS = new Set<string>([
   "pdf-insert",
   "vault-status",
   "update-status",
+  "update-idle",
   "vault-create",
   "vault-lock",
   "vault-delete",
@@ -580,7 +614,9 @@ chrome.runtime.onMessage.addListener(
     // Messages for the offscreen document or the side panel aren't for us
     if ("target" in request) return false;
     if (request.type === "usage-record" || request.type === "usage-consent") {
-      void handleUsage(request, sender).then(respond, () => respond(false));
+      void tracked(handleUsage(request, sender)).then(respond, () =>
+        respond(false),
+      );
       return true;
     }
     let pending: Promise<unknown>;
@@ -588,6 +624,7 @@ chrome.runtime.onMessage.addListener(
       pending = handle(request, sender.tab, hostOf(sender.url));
     else if (fromExtensionPage(sender)) pending = handlePanel(request);
     else pending = Promise.reject(coded("not_allowed"));
+    if (request.type !== "update-idle") pending = tracked(pending);
     pending.then(respond, (error) => {
       const response = toError(error);
       // The code only: an error's message can quote prompt text
@@ -626,7 +663,7 @@ let turnedOff: Promise<string[]> | undefined;
  * @returns The hosts, or none if settings can't be read.
  */
 function offHosts(): Promise<string[]> {
-  turnedOff ??= forwardVault<Settings>({ type: "settings-get" }).then(
+  turnedOff ??= tracked(forwardVault<Settings>({ type: "settings-get" })).then(
     ({ off }) => (Array.isArray(off) ? off : []),
     () => {
       // Try again next time rather than keep a failure

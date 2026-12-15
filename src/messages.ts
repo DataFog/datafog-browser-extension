@@ -115,6 +115,7 @@ export type PanelRequest =
   /** autoUnlock: the panel just opened, so a remembered device may unlock. */
   | { type: "vault-status"; autoUnlock?: boolean }
   | { type: "update-status" }
+  | { type: "update-idle" }
   | { type: "vault-create"; password: string; remember: boolean }
   | { type: "vault-lock" }
   | { type: "device-forget" }
@@ -179,6 +180,7 @@ export type TabRequest =
   | { type: "pdf-check"; draft: PdfDraft }
   | { type: "pdf-insert-approved"; draft: PdfDraft; text: string }
   | { type: "chat-text" }
+  | { type: "draft-idle" }
   | { type: "latest-answer" }
   | { type: "show-originals"; values: RestoredValue[] }
   | { type: "hide-originals" }
