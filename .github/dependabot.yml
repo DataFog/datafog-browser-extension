@@ -24,6 +24,14 @@ updates:
     ignore:
       # Core's adapter pins FogVault exactly, so it moves only with Core
       - dependency-name: "@datafog/fogvault-browser"
+  - package-ecosystem: npm
+    directory: /.github/release-tools
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
   - package-ecosystem: github-actions
     directory: /
     schedule:

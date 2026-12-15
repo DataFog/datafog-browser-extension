@@ -77,6 +77,11 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Test isolated release tooling
+        run: |
+          npm ci --ignore-scripts --prefix .github/release-tools
+          npm test --prefix .github/release-tools
+
   # Browser tests are skipped when only documentation changed. Pushes to main,
   # nightly runs, and manual runs always run them.
   changes:
