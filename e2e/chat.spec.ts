@@ -166,18 +166,21 @@ const modelDetectors = [
   },
 ];
 
-for (const { entity, label, text } of modelDetectors) {
-  test(`model Worker integration: ${entity}`, async ({ chat, badge }) => {
-    await chat.locator("#prompt-textarea").fill(text);
-    await expect
-      .poll(() => badge.state(".dot").then((state) => state.title))
-      .toContain("found · click to review");
-    await openBadge(badge);
-    await expect
-      .poll(() => badge.state("ul").then((state) => state.text))
-      .toContain(label);
-  });
-}
+test("model Worker integration: names and addresses", async ({ extension }) => {
+  for (const { entity, label, text } of modelDetectors)
+    await test.step(entity, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      await chat.locator("#prompt-textarea").fill(text);
+      await expect
+        .poll(() => badge.state(".dot").then((state) => state.title))
+        .toContain("found · click to review");
+      await openBadge(badge);
+      await expect
+        .poll(() => badge.state("ul").then((state) => state.text))
+        .toContain(label);
+    });
+});
 
 // Core #274: model addresses must stop before the following date/contact field.
 const addressBoundaryCases = [
@@ -199,72 +202,65 @@ const addressBoundaryCases = [
   },
 ];
 
-for (const sample of addressBoundaryCases) {
-  for (const prefix of ["", "\n\n"]) {
-    test(`CNN address boundary: ${sample.field} with ${prefix.length} leading newlines`, async ({
-      extension,
-      chat,
-      badge,
-    }) => {
-      const options = await extension.options();
-      const entities = [
-        "ADDRESS",
-        "EMAIL",
-        "PERSON",
-        "DATE",
-        "PHONE",
-        "ZIP_CODE",
-      ];
-      await options.locator("#detector").selectOption("cnn");
-      const types = options.locator('#types input[type="checkbox"]');
-      for (let index = 0; index < (await types.count()); index++) {
-        const type = types.nth(index);
-        await type.setChecked(entities.includes(await type.inputValue()));
-      }
-      await expect
-        .poll(() =>
-          options.evaluate(async () => {
-            const settings = await chrome.runtime.sendMessage({
-              type: "settings-get",
-            });
-            return {
-              detector: settings.detector,
-              entities: settings.entities.toSorted(),
-            };
-          }),
-        )
-        .toEqual({ detector: "cnn", entities: entities.toSorted() });
-      await options.close();
-      await chat.reload();
-      const composer = chat.locator("#prompt-textarea");
-      await composer.fill(prefix + sample.text);
-      await expect
-        .poll(() => badge.state(".dot").then((state) => state.title))
-        .toContain("found");
-      await openBadge(badge);
-      await expect
-        .poll(() => badge.state(".unresolved").then((state) => state.visible))
-        .toBe(false);
-      await expect
-        .poll(() => badge.state(".preview").then((state) => state.text))
-        .toContain("Mailing address");
-      await redactAll(badge);
-      await expect(composer).toContainText("[ADDRESS]");
-      await expect(composer).toContainText("[EMAIL]");
-      await expect(composer).toContainText("[PHONE]");
-      await expect(composer).not.toContainText(sample.address);
-      await expect(composer).not.toContainText(sample.email);
-      await expect(composer).not.toContainText(sample.phone);
-      if (sample.date) {
-        await expect(composer).toContainText(", born [DATE]");
-        await expect(composer).not.toContainText(sample.date);
-      } else {
-        await expect(composer).toContainText(", phone [PHONE]");
-      }
-      await expect(chat.locator("#sent-count")).toHaveText("0");
-    });
+test("CNN address boundary: stops before a date or phone field", async ({
+  extension,
+}) => {
+  const options = await extension.options();
+  const entities = ["ADDRESS", "EMAIL", "PERSON", "DATE", "PHONE", "ZIP_CODE"];
+  await options.locator("#detector").selectOption("cnn");
+  const types = options.locator('#types input[type="checkbox"]');
+  for (let index = 0; index < (await types.count()); index++) {
+    const type = types.nth(index);
+    await type.setChecked(entities.includes(await type.inputValue()));
   }
-}
+  await expect
+    .poll(() =>
+      options.evaluate(async () => {
+        const settings = await chrome.runtime.sendMessage({
+          type: "settings-get",
+        });
+        return {
+          detector: settings.detector,
+          entities: settings.entities.toSorted(),
+        };
+      }),
+    )
+    .toEqual({ detector: "cnn", entities: entities.toSorted() });
+  await options.close();
+
+  for (const sample of addressBoundaryCases)
+    for (const prefix of ["", "\n\n"])
+      await test.step(`${sample.field} with ${prefix.length} leading newlines`, async () => {
+        const chat = await extension.newChat();
+        const badge = extension.badge(chat);
+        const composer = chat.locator("#prompt-textarea");
+        await composer.fill(prefix + sample.text);
+        await expect
+          .poll(() => badge.state(".dot").then((state) => state.title))
+          .toContain("found");
+        await openBadge(badge);
+        await expect
+          .poll(() => badge.state(".unresolved").then((state) => state.visible))
+          .toBe(false);
+        await expect
+          .poll(() => badge.state(".preview").then((state) => state.text))
+          .toContain("Mailing address");
+        await redactAll(badge);
+        await expect(composer).toContainText("[ADDRESS]");
+        await expect(composer).toContainText("[EMAIL]");
+        await expect(composer).toContainText("[PHONE]");
+        await expect(composer).not.toContainText(sample.address);
+        await expect(composer).not.toContainText(sample.email);
+        await expect(composer).not.toContainText(sample.phone);
+        if (sample.date) {
+          await expect(composer).toContainText(", born [DATE]");
+          await expect(composer).not.toContainText(sample.date);
+        } else {
+          await expect(composer).toContainText(", phone [PHONE]");
+        }
+        await expect(chat.locator("#sent-count")).toHaveText("0");
+      });
+});
 
 // One representative browser settings round trip; unit tests cover patterns.
 // UUID also verifies the explicit Core detect_uuid switch through messaging.
@@ -415,46 +411,47 @@ test("sending is unrestricted by default even when findings are present", async 
   await expect(chat.locator("#sent-count")).toHaveText("1");
 });
 
-for (const sendMethod of ["button", "Enter"] as const) {
-  test(`send blocking: ${sendMethod} holds native retries until an explicit popup choice`, async ({
-    chat,
-    badge,
-    extension,
-  }) => {
-    const options = await extension.options();
-    await options.locator("#block-sends").check();
-    await saveOptions(options);
-    await chat.reload();
-    const composer = chat.locator("#prompt-textarea");
-    await composer.fill(SAMPLE);
-    await found(badge, 2);
-    const send = async () => {
-      if (sendMethod === "button")
-        await chat.locator('[data-testid="send-button"]').click();
-      else await composer.press("Enter");
-    };
+test("send blocking: button and Enter hold native retries until an explicit popup choice", async ({
+  extension,
+}) => {
+  const options = await extension.options();
+  await options.locator("#block-sends").check();
+  await saveOptions(options);
 
-    await send();
-    await expect(chat.locator("#sent-count")).toHaveText("0");
-    await expect
-      .poll(() => badge.state(".paused").then((state) => state.text))
-      .toContain("Choose how to send this message.");
-    expect((await badge.state(".send")).visible).toBe(false);
-    await expect
-      .poll(async () => (await badge.state(".pseudonymize")).text)
-      .toBe("Mask 2 and send");
-    await send();
-    if (sendMethod === "button") {
+  for (const sendMethod of ["button", "Enter"] as const)
+    await test.step(sendMethod, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      const composer = chat.locator("#prompt-textarea");
+      await composer.fill(SAMPLE);
+      await found(badge, 2);
+      const send = async () => {
+        if (sendMethod === "button")
+          await chat.locator('[data-testid="send-button"]').click();
+        else await composer.press("Enter");
+      };
+
+      await send();
       await expect(chat.locator("#sent-count")).toHaveText("0");
-      await badge.click(".pseudonymize");
-    }
-    // A distinct Enter activates the popup primary; the opening Enter did not.
-    await expect(chat.locator("#sent-count")).toHaveText("1");
-    await expect(chat.locator("#sent-text")).toHaveText(
-      /my email is \[\[EMAIL_[A-Z0-9]+\]\] and card \[\[CREDIT_CARD_[A-Z0-9]+\]\]/,
-    );
-  });
-}
+      await expect
+        .poll(() => badge.state(".paused").then((state) => state.text))
+        .toContain("Choose how to send this message.");
+      expect((await badge.state(".send")).visible).toBe(false);
+      await expect
+        .poll(async () => (await badge.state(".pseudonymize")).text)
+        .toBe("Mask 2 and send");
+      await send();
+      if (sendMethod === "button") {
+        await expect(chat.locator("#sent-count")).toHaveText("0");
+        await badge.click(".pseudonymize");
+      }
+      // A distinct Enter activates the popup primary; the opening Enter did not.
+      await expect(chat.locator("#sent-count")).toHaveText("1");
+      await expect(chat.locator("#sent-text")).toHaveText(
+        /my email is \[\[EMAIL_[A-Z0-9]+\]\] and card \[\[CREDIT_CARD_[A-Z0-9]+\]\]/,
+      );
+    });
+});
 
 test("send blocking: Send as is bypasses the warning exactly once", async ({
   chat,
@@ -540,58 +537,62 @@ test("Shift+Enter and an IME composition Enter do not send or raise a send warni
   expect((await badge.state(".paused")).visible).toBe(false);
 });
 
-for (const attachment of ["file picker", "drop", "image paste"] as const) {
-  test(`attachments: ${attachment} warns that files are not protected`, async ({
-    chat,
-    badge,
-  }) => {
-    await chat.locator("#prompt-textarea").fill("A message with an attachment");
-    await expect
-      .poll(() => badge.state(".dot").then((state) => state.title))
-      .toBe("Checked · nothing found");
+test("attachments: every way to add a file warns that files are not protected", async ({
+  extension,
+}) => {
+  for (const attachment of ["file picker", "drop", "image paste"] as const)
+    await test.step(attachment, async () => {
+      const chat = await extension.newChat();
+      const badge = extension.badge(chat);
+      await chat
+        .locator("#prompt-textarea")
+        .fill("A message with an attachment");
+      await expect
+        .poll(() => badge.state(".dot").then((state) => state.title))
+        .toBe("Checked · nothing found");
 
-    if (attachment === "file picker") {
-      await chat.locator('input[type="file"]').setInputFiles({
-        name: "private-details.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("jane@example.com"),
-      });
-    } else {
-      await chat.evaluate((kind) => {
-        // DataTransfer supplies real File objects; dispatching does not claim
-        // coverage of the OS drag source or clipboard permission UI.
-        const transfer = new DataTransfer();
-        transfer.items.add(
-          new File(["test attachment"], "private-details.png", {
-            type: "image/png",
-          }),
-        );
-        if (kind === "drop") {
-          document.body.dispatchEvent(
-            new DragEvent("drop", { dataTransfer: transfer, bubbles: true }),
-          );
-        } else {
-          document.querySelector("#prompt-textarea")!.dispatchEvent(
-            new ClipboardEvent("paste", {
-              clipboardData: transfer,
-              bubbles: true,
+      if (attachment === "file picker") {
+        await chat.locator('input[type="file"]').setInputFiles({
+          name: "private-details.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from("jane@example.com"),
+        });
+      } else {
+        await chat.evaluate((kind) => {
+          // DataTransfer supplies real File objects; dispatching does not claim
+          // coverage of the OS drag source or clipboard permission UI.
+          const transfer = new DataTransfer();
+          transfer.items.add(
+            new File(["test attachment"], "private-details.png", {
+              type: "image/png",
             }),
           );
-        }
-      }, attachment);
-    }
-    await expect
-      .poll(() => badge.state(".files").then((state) => state.visible))
-      .toBe(true);
-    expect((await badge.state(".files")).text).toContain(
-      "Attached files aren't protected",
-    );
-    await expect(chat.locator("#sent-count")).toHaveText("0");
-    await chat.locator('[data-testid="send-button"]').click();
-    await expect(chat.locator("#sent-count")).toHaveText("1");
-    expect((await badge.state(".files")).visible).toBe(false);
-  });
-}
+          if (kind === "drop") {
+            document.body.dispatchEvent(
+              new DragEvent("drop", { dataTransfer: transfer, bubbles: true }),
+            );
+          } else {
+            document.querySelector("#prompt-textarea")!.dispatchEvent(
+              new ClipboardEvent("paste", {
+                clipboardData: transfer,
+                bubbles: true,
+              }),
+            );
+          }
+        }, attachment);
+      }
+      await expect
+        .poll(() => badge.state(".files").then((state) => state.visible))
+        .toBe(true);
+      expect((await badge.state(".files")).text).toContain(
+        "Attached files aren't protected",
+      );
+      await expect(chat.locator("#sent-count")).toHaveText("0");
+      await chat.locator('[data-testid="send-button"]').click();
+      await expect(chat.locator("#sent-count")).toHaveText("1");
+      expect((await badge.state(".files")).visible).toBe(false);
+    });
+});
 
 test("settings: disabling a detector persists and leaves that type untouched", async ({
   chat,

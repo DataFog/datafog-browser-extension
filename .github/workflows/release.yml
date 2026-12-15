@@ -42,8 +42,8 @@ jobs:
       - name: Check the tag is on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-      # macOS tests run after merges to main, not in the merge queue, so a
-      # release waits until they pass on the tagged commit
+      # The merge queue skips browser tests when only documentation changed, so
+      # check that the macOS tests ran and passed on the tagged commit
       - name: Check macOS CI passed
         env:
           GITHUB_TOKEN: ${{ github.token }}

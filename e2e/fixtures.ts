@@ -443,6 +443,9 @@ function extensionInstaller(
   };
 }
 
+/** The built extension under test. */
+const BUILD = path.resolve(process.env.DATAFOG_TEST_BUILD_ROOT ?? ".", "dist");
+
 export class Extension {
   context!: BrowserContext;
   worker!: Worker;
@@ -450,12 +453,15 @@ export class Extension {
   private debugPort!: string;
   private attached: Browser[] = [];
   private pages = new Map<string, ChatOptions>();
-  private installed = false;
+  private copied = false;
   private authLoaded = false;
   private borrowedBrowser?: Browser;
   private ownedPages = new Set<Page>();
   private currentChat?: Page;
   private profileControl?: Page;
+  /** Whether this test has its own copy of the build, which it may change. */
+  private readonly ownBuild: boolean;
+  private readonly extensionPath: string;
   private readonly installation: TestExtensionInstallation;
   private readonly suspendedOriginal?: { id: string; path: string };
 
@@ -464,6 +470,7 @@ export class Extension {
     private headless: boolean,
     private config: {
       live?: boolean;
+      ownBuild?: boolean;
       storageState?: string;
       cdpEndpoint?: string;
       browserContextId?: string;
@@ -475,9 +482,13 @@ export class Extension {
       throw new Error(
         "Borrowed Chrome requires an explicit LIVE_BROWSER_CONTEXT_ID",
       );
-    this.installation = new TestExtensionInstallation(
-      path.join(profile, "unpacked-extension"),
-    );
+    // Tests share the build, since copying it for each one is slow. Live runs
+    // need a path of their own to tell their copy from one already installed.
+    this.ownBuild = Boolean(config.ownBuild || config.live);
+    this.extensionPath = this.ownBuild
+      ? path.join(profile, "unpacked-extension")
+      : BUILD;
+    this.installation = new TestExtensionInstallation(this.extensionPath);
     const id = config.suspendedExtensionId;
     const originalPath = config.suspendedExtensionPath;
     if (id || originalPath) {
@@ -642,19 +653,14 @@ export class Extension {
   }
 
   async start(): Promise<void> {
-    const extensionPath = path.join(this.profile, "unpacked-extension");
-    if (!this.installed) {
+    if (this.ownBuild && !this.copied) {
       await base.step("Copy the unpacked extension", () =>
-        cp(
-          path.resolve(process.env.DATAFOG_TEST_BUILD_ROOT ?? ".", "dist"),
-          extensionPath,
-          {
-            recursive: true,
-            mode: constants.COPYFILE_FICLONE,
-          },
-        ),
+        cp(BUILD, this.extensionPath, {
+          recursive: true,
+          mode: constants.COPYFILE_FICLONE,
+        }),
       );
-      this.installed = true;
+      this.copied = true;
     }
     if (this.config.cdpEndpoint) {
       const endpoint = new URL(this.config.cdpEndpoint);
@@ -965,13 +971,16 @@ export class Extension {
     await this.start();
   }
 
-  /** Load a new manifest version over this profile's own unpacked build. */
+  /**
+   * Load a new manifest version over this test's own copy of the build.
+   *
+   * @returns The versions before and after.
+   * @throws If the test shares the build, which other tests are using.
+   */
   async loadNewerBuild(): Promise<{ before: string; after: string }> {
-    const manifestPath = path.join(
-      this.profile,
-      "unpacked-extension",
-      "manifest.json",
-    );
+    if (!this.ownBuild)
+      throw new Error("Set ownBuild to change a test's extension build");
+    const manifestPath = path.join(this.extensionPath, "manifest.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     const before: string = manifest.version;
     const parts = before.split(".").map(Number);
@@ -1150,13 +1159,16 @@ export class Extension {
 }
 
 export const test = base.extend<{
+  ownBuild: boolean;
   extension: Extension;
   chat: Page;
   badge: ClosedShadow;
 }>({
-  extension: async ({ headless }, use, testInfo) => {
+  // Set with test.use for tests that change the build
+  ownBuild: [false, { option: true }],
+  extension: async ({ headless, ownBuild }, use, testInfo) => {
     const profile = await mkdtemp(path.join(tmpdir(), "datafog-e2e-"));
-    const extension = new Extension(profile, headless);
+    const extension = new Extension(profile, headless, { ownBuild });
     try {
       await extension.start();
       testInfo.annotations.push({

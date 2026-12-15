@@ -17,9 +17,9 @@ Releases are made by the maintainers.
    `npm run package` writes `release/datafog-<version>.zip`, and needs the
    `zip` command, as on macOS and Linux.
 
-3. After the PR merges, wait for CI on the merge commit to pass on macOS,
-   which runs only after merges to `main`. Then tag the merge commit and push
-   the tag:
+3. After the PR merges, tag the merge commit and push the tag. The merge
+   queue has already run the macOS tests on that commit, unless only
+   documentation changed:
 
    ```sh
    git switch main && git pull --ff-only
@@ -33,10 +33,8 @@ Releases are made by the maintainers.
    section. Upload the zip from the release to the Chrome Web Store developer
    dashboard.
 
-   If macOS CI hadn't passed, the workflow stops before publishing. Once it
-   passes, rerun the Release workflow. If the macOS run was cancelled, such as
-   by a newer merge to `main`, run it on the tag, then rerun the Release
-   workflow:
+   If macOS CI didn't run or pass on that commit, the workflow stops before
+   publishing. Run it on the tag, then rerun the Release workflow:
 
    ```sh
    gh workflow run ci.yml --ref v<version> -f target=macos-chrome
