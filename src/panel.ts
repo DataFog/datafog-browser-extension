@@ -1,4 +1,3 @@
-import { EXPLICIT_RULES } from "./recognition";
 import "./pdf-panel";
 /** Mask and Vault sidebar. */
 import type {
@@ -378,6 +377,3 @@ export async function connect(): Promise<void> {
 void connect();
 void refresh();
 void checkUpdate();
-
-if (EXPLICIT_RULES)
-  document.getElementById("recognition-help")?.removeAttribute("hidden");
