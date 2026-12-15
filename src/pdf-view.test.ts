@@ -79,23 +79,34 @@ describe("PDF shared document rendering", () => {
   it("keeps reversible modes disabled and re-includes by masking without the vault", () => {
     const finding = state().pages[0].findings[1];
     const command = vi.fn();
-    const controls = findingModes(finding, false, command, true);
-    controls.querySelector<HTMLButtonElement>('[data-mode="redact"]')!.click();
-    expect(command).toHaveBeenCalledWith({
-      type: "action",
-      id: finding.id,
-      action: "redact",
-    });
-    const reversible = controls.querySelector<HTMLInputElement>(
-      'button[data-mode="replace"]',
-    )!;
-    expect(reversible.disabled).toBe(true);
-    expect(reversible.title).toBeTruthy();
-    expect(reversible.getAttribute("aria-description")).toBe(reversible.title);
-    expect(
-      controls.querySelector<HTMLInputElement>('button[data-mode="redact"]')!
-        .disabled,
-    ).toBe(false);
+    for (const manual of [false, true]) {
+      const controls = findingModes(
+        { ...finding, manual },
+        false,
+        command,
+        !manual,
+      );
+      controls
+        .querySelector<HTMLButtonElement>('[data-mode="redact"]')!
+        .click();
+      expect(command).toHaveBeenCalledWith({
+        type: "action",
+        id: finding.id,
+        action: "redact",
+      });
+      const reversible = controls.querySelector<HTMLInputElement>(
+        'button[data-mode="replace"]',
+      )!;
+      expect(reversible.disabled).toBe(true);
+      expect(reversible.title).toBeTruthy();
+      expect(reversible.getAttribute("aria-description")).toBe(
+        reversible.title,
+      );
+      expect(
+        controls.querySelector<HTMLInputElement>('button[data-mode="redact"]')!
+          .disabled,
+      ).toBe(false);
+    }
   });
   it("never interprets document text as HTML", () => {
     const container = document.createElement("article");

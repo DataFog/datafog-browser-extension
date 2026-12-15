@@ -29,13 +29,13 @@ import {
   type PdfRange,
 } from "./pdf-review";
 import {
-  renderPdfAdd,
   renderAllControls,
   renderPdfView,
-  type PdfViewAction,
+  renderPdfAdd,
   type PdfViewerSnapshot,
   type PdfViewerCommand,
   type PdfViewMode,
+  type PdfViewAction,
 } from "./pdf-view";
 import {
   closePdfViewer,
@@ -71,10 +71,17 @@ interface PageEntry {
   /** Values the review couldn't take with the rest. */
   setAside: UnresolvedSpan[];
 }
-type Overlay = Manual & { pageIndex: number };
+type Overlay = Omit<Manual, "action"> & {
+  pageIndex: number;
+  action: PdfViewAction;
+  selection: boolean;
+};
 const approvedMarkers = new Map<string, string>();
 let masks: Overlay[] = [];
-let history: Overlay[][] = [];
+let history: {
+  masks: Overlay[];
+  changes: [PdfFinding, PdfFinding["action"]][];
+}[] = [];
 let reviewId = crypto.randomUUID();
 function onPage(pageIndex: number) {
   return masks.filter((m) => m.pageIndex === pageIndex);
@@ -240,7 +247,6 @@ function snapshot(): PdfViewerSnapshot {
           ...m,
           manual: true,
           entityType: "CUSTOM",
-          action: m.action ?? "redact",
           replacement:
             m.action === "replace" ? approvedMarkers.get(m.id) : "[CUSTOM]",
         })),
@@ -316,6 +322,7 @@ function render(): void {
     state.working,
     command,
     maskOnly,
+    sealed,
   );
   renderPdfAdd(el("pdf-add"), state, command);
   updatePdfViewer(state);
@@ -364,7 +371,17 @@ function prepareChunks(): FinalChunk[] {
   const result: FinalChunk[] = [];
   for (const [pageIndex, entry] of pages.entries()) {
     const findings = pageFindings(entry);
-    const manual = onPage(pageIndex).toSorted((a, b) => a.start - b.start);
+    // A kept overlay also keeps every automatic finding that it covers.
+    const overlays = onPage(pageIndex);
+    for (const finding of findings)
+      if (overlays.some((m) => m.action === "keep" && covers(m, finding)))
+        finding.action = "keep";
+    const manual = overlays
+      .filter(
+        (m): m is Overlay & { action: "redact" | "replace" } =>
+          m.action !== "keep",
+      )
+      .toSorted((a, b) => a.start - b.start);
     for (const m of manual) {
       validateRange(entry.page.text, m, findings, []);
       if (
@@ -393,7 +410,7 @@ function prepareChunks(): FinalChunk[] {
                   start: m.start - start,
                   end: m.end - start,
                   original: m.original,
-                  ...(m.action ? { action: m.action } : {}),
+                  action: m.action,
                 })),
             }
           : {}),
@@ -458,7 +475,10 @@ async function refreshPreview(): Promise<void> {
         return result.text.slice(offset, offset + label.length) === label;
       }),
     );
-    if (edits.length !== masks.length || edits.includes(false)) {
+    if (
+      edits.length !== masks.filter((m) => m.action !== "keep").length ||
+      edits.includes(false)
+    ) {
       void ask({ type: "pdf-preview-cancel", previewId: response.previewId });
       throw new Error("Manual mask failed. Undo and retry.");
     }
@@ -506,7 +526,12 @@ function addMasks(
       const existing = next.findIndex(
         (m) => m.pageIndex === pageIndex && m.start === start && m.end === end,
       );
-      if (existing !== -1) continue;
+      if (existing !== -1) {
+        // A typed phrase must not downgrade an approved reversible selection.
+        if (next[existing].action === "keep")
+          next[existing] = { ...next[existing], action: "redact" };
+        continue;
+      }
       validateRange(
         entry.page.text,
         r,
@@ -521,12 +546,12 @@ function addMasks(
         );
       next.push({
         id: crypto.randomUUID(),
-        ...(action.type === "manual" && action.choice
-          ? { action: action.choice }
-          : {}),
+        selection: action.type === "manual",
         pageIndex,
         start,
         end,
+        action:
+          action.type === "manual" ? (action.choice ?? "redact") : "redact",
         original: entry.page.text.slice(start, end),
       });
     }
@@ -568,84 +593,73 @@ function command(action: PdfViewerCommand): void {
     return;
   }
   if (working || previewPending) return;
-  if (
-    action.type === "manual" ||
-    action.type === "phrase" ||
-    action.type === "remove-mask" ||
-    action.type === "undo-mask"
-  ) {
-    if (sealed || phase !== "review") return;
-    if (action.type === "undo-mask") {
-      const previous = history.pop();
-      if (!previous) return;
-      masks = previous;
-    } else {
-      let next: Overlay[];
-      if (action.type === "remove-mask") {
-        const index = Number(pageSelect.value || 0);
-        next = masks.filter((m) => m.id !== action.id || m.pageIndex !== index);
-        if (next.length === masks.length) return;
-      } else {
-        try {
-          next = addMasks(action);
-        } catch (error) {
-          status(error instanceof Error ? error.message : "Invalid selection");
-          render();
-          return;
-        }
-      }
-      history = [...history.slice(-99), masks];
-      masks = next;
-    }
+  if (phase !== "review") return;
+  const previous = {
+    masks,
+    changes: [] as [PdfFinding, PdfFinding["action"]][],
+  };
+  if (action.type === "undo-mask") {
+    const last = history.pop();
+    if (!last || sealed) return;
+    masks = last.masks;
+    for (const [finding, choice] of last.changes) finding.action = choice;
     selectedId = undefined;
-    void refreshPreview();
-    return;
-  }
-  // Nothing can be reversibly masked without the vault
-  if (maskOnly && "action" in action && action.action === "replace") return;
-  if (action.type === "all") {
-    setAll(action.action);
-    return;
-  }
-  if (action.type !== "action") return;
-  for (const [pageIndex, entry] of pages.entries())
-    for (const chunk of entry.chunks)
-      for (const finding of chunk.findings) {
-        if (
-          findingId(pageIndex, chunk, finding) === action.id &&
-          owned(chunk, finding)
-        ) {
-          finding.action = action.action;
-          void refreshPreview();
-          return;
-        }
+  } else {
+    if (action.type === "manual" || action.type === "phrase") {
+      if (sealed) return;
+      try {
+        masks = addMasks(action);
+      } catch (error) {
+        status(error instanceof Error ? error.message : "Invalid selection");
+        render();
+        return;
       }
-}
-/**
- * Change every value in the document at once, refreshing the preview only
- * if something changed.
- *
- * @param action The action for every detected value.
- */
-function setAll(action: PdfViewAction): void {
-  let changed = false;
-  for (const entry of pages)
-    for (const chunk of entry.chunks)
-      for (const finding of chunk.findings) {
+      selectedId = undefined;
+    } else if (action.type === "all" || action.type === "action") {
+      const choice = action.action;
+      const applies = (id: string) => action.type === "all" || action.id === id;
+      const manual = masks.find((m) => applies(m.id));
+      if (sealed && manual) return;
+      if (choice === "replace") {
+        if (maskOnly) return;
+        // Only a single selected occurrence can opt in, never a phrase or a bulk action.
         if (
-          !owned(chunk, finding) ||
-          onPage(pages.indexOf(entry)).some((m) =>
-            covers(m, {
-              start: chunk.start + finding.start,
-              end: chunk.start + finding.end,
-            }),
-          )
+          manual &&
+          (action.type === "all" ||
+            !manual.selection ||
+            selectionDisabledReason(reversibleManual, maskOnly))
         )
-          continue;
-        changed ||= finding.action !== action;
-        finding.action = action;
+          return;
       }
-  if (changed) void refreshPreview();
+      if (manual)
+        masks = masks.map((m) =>
+          applies(m.id) ? { ...m, action: choice } : m,
+        );
+      for (const [index, entry] of pages.entries()) {
+        const overlays = onPage(index);
+        for (const chunk of entry.chunks)
+          for (const f of chunk.findings) {
+            if (
+              !owned(chunk, f) ||
+              f.action === choice ||
+              !applies(findingId(index, chunk, f)) ||
+              overlays.some((m) =>
+                covers(m, {
+                  start: chunk.start + f.start,
+                  end: chunk.start + f.end,
+                }),
+              )
+            )
+              continue;
+            previous.changes.push([f, f.action]);
+            f.action = choice;
+          }
+      }
+      if (!manual && !previous.changes.length) return;
+    } else return;
+    if (!sealed) history = [...history.slice(-99), previous];
+  }
+  void refreshPreview();
 }
 /** What a PDF scan finds in one chunk. */
 interface ChunkScan {

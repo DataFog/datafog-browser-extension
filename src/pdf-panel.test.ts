@@ -563,3 +563,87 @@ test("shows no model warning when the model checked the PDF", async () => {
   await load();
   expect(get("pdf-model-down").hidden).toBe(true);
 });
+
+test("an unsupported reversible selection never becomes a permanent mask", async () => {
+  await load();
+  get("pdf-larger").click();
+  const command = viewerOpen.mock.calls[0][1];
+  const before = previewCount;
+  command({
+    type: "manual",
+    choice: "replace",
+    pageIndex: 0,
+    start: 0,
+    end: 5,
+  });
+  await tick();
+  expect(previewCount).toBe(before);
+  expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
+  expect(get("pdf-status").textContent).toContain("Reversible mask");
+});
+
+test("a scoped selection preserves its exact approved marker through Keep, Undo and insertion", async () => {
+  // Simulate an eligible scan and an approved marker without authorizing a provider.
+  vi.spyOn(
+    await import("./scoped-restoration"),
+    "SCOPED_RESTORATION",
+    "get",
+  ).mockReturnValue(true);
+  const marker = "[[CUSTOM_AB12]]";
+  extraction.mockResolvedValue({
+    pages: [{ pageNumber: 1, text: "orchid orchid", blocks: [], warnings: [] }],
+    warnings: [],
+  });
+  send.mockImplementation(async (request: PdfRequest) => {
+    if (request.type === "pdf-scan")
+      return { ...(await answer(request)), reversibleManual: true };
+    if (request.type === "pdf-preview" && request.chunks[0].manual?.length) {
+      const chunk = request.chunks[0];
+      const manual = chunk.manual![0];
+      const { start, end } = manual;
+      const replacement = manual.action === "replace" ? marker : "[CUSTOM]";
+      exact = {
+        previewId: String(++previewCount),
+        policyVersion: "p1",
+        chunks: [
+          {
+            id: chunk.id,
+            text:
+              chunk.text.slice(0, start) + replacement + chunk.text.slice(end),
+            edits: [{ start, end, replacement }],
+          },
+        ],
+      };
+      return exact;
+    }
+    return answer(request);
+  });
+  await load();
+  get("pdf-larger").click();
+  const command = viewerOpen.mock.calls[0][1];
+  command({
+    type: "manual",
+    choice: "replace",
+    pageIndex: 0,
+    start: 7,
+    end: 13,
+  });
+  await settled();
+  expect(get("pdf-preview").textContent).toBe("orchid " + marker);
+  const id =
+    get("pdf-preview").querySelector<HTMLElement>(".manual")!.dataset.findingId;
+  command({ type: "action", id, action: "keep" });
+  await settled();
+  expect(get("pdf-preview").textContent).toBe("orchid orchid");
+  command({ type: "undo-mask" });
+  await settled();
+  expect(get("pdf-preview").textContent).toBe("orchid " + marker);
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(get("pdf-saved").textContent).toBe("1 original saved to Vault");
+  expect(requests()).toContainEqual(
+    expect.objectContaining({ type: "pdf-insert", text: "orchid " + marker }),
+  );
+});

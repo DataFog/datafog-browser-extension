@@ -5,7 +5,7 @@ import {
   explanation,
   phraseMatches,
 } from "./mask-controls";
-
+import { MANUAL_REASON, selectionDisabledReason } from "./pdf-manual";
 import { selectionBar } from "./pdf-selection";
 /** Shared document view; only mounted inside extension-owned pages. */
 import { VAULT_DOWN_REASON } from "./notices";
@@ -20,6 +20,7 @@ export interface PdfViewFinding {
   entityType: string;
   action: PdfViewAction;
   manual?: boolean;
+  selection?: boolean;
   replacement?: string;
 }
 export interface PdfViewPage {
@@ -53,7 +54,6 @@ export type PdfViewerCommand =
       end: number;
     }
   | { type: "phrase"; phrase: string }
-  | { type: "remove-mask"; id: string }
   | { type: "undo-mask" }
   | { type: "action"; id: string; action: PdfViewAction }
   | { type: "all"; action: PdfViewAction }
@@ -96,23 +96,21 @@ export function findingModes(
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
   maskOnly = false,
+  reversibleManual = false,
 ) {
-  const check = document.createElement("button");
-  if (finding.manual) {
-    check.type = "button";
-    check.textContent = "Remove mask";
-    check.disabled = working;
-    check.addEventListener("click", () =>
-      onCommand({ type: "remove-mask", id: finding.id }),
-    );
-    return check;
-  }
+  const reason = finding.selection
+    ? selectionDisabledReason(reversibleManual, maskOnly)
+    : maskOnly
+      ? VAULT_DOWN_REASON
+      : finding.manual
+        ? MANUAL_REASON
+        : undefined;
   return actionControl(
     "Action for " + finding.original,
     finding.action,
     (action) => onCommand({ type: "action", id: finding.id, action }),
     working,
-    maskOnly ? VAULT_DOWN_REASON : undefined,
+    reason,
   );
 }
 
@@ -198,6 +196,7 @@ export function renderPdfView(
           snapshot.working || !!(finding.manual && snapshot.sealed),
           onCommand,
           snapshot.maskOnly,
+          snapshot.reversibleManual,
         ),
       );
       controls.classList.add("pdf-inline-controls");
@@ -229,15 +228,14 @@ export function renderAllControls(
   working: boolean,
   onCommand: (command: PdfViewerCommand) => void,
   maskOnly = false,
+  sealed = false,
 ): void {
   const focused = container.querySelector<HTMLElement>(":focus")?.dataset.mode;
-  const findings = pages.flatMap((page) =>
-    page.findings.filter((f) => !f.manual),
-  );
+  const findings = pages.flatMap((page) => page.findings);
   container.replaceChildren();
   container.hidden = findings.length < 2;
   if (container.hidden) return;
-
+  const manual = findings.some((f) => f.manual);
   const current = findings.every((f) => f.action === findings[0].action)
     ? findings[0].action
     : undefined;
@@ -251,8 +249,8 @@ export function renderAllControls(
       "Action for every value on all pages",
       current,
       (action) => onCommand({ type: "all", action }),
-      working,
-      maskOnly ? VAULT_DOWN_REASON : undefined,
+      working || (manual && sealed),
+      maskOnly ? VAULT_DOWN_REASON : manual ? MANUAL_REASON : undefined,
     ),
     note,
   );

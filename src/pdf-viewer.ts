@@ -79,6 +79,7 @@ function render(): void {
     state.working,
     command,
     state.maskOnly,
+    state.sealed,
   );
   const list = el("finding-list");
   list.replaceChildren();
@@ -128,6 +129,7 @@ function render(): void {
         state.working || !!(finding.manual && state.sealed),
         command,
         state.maskOnly,
+        state.reversibleManual,
       ),
     );
     row.append(entity, actions);

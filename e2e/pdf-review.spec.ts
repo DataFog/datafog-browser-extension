@@ -538,10 +538,14 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   ).toBeDisabled();
   await popup.locator(".manual-bar .primary").click();
   await expect(panel.locator(".manual")).toHaveText("ref first@example.org");
-  await popup.getByText("Remove mask").click();
-  await expect(view.locator(".manual")).toHaveCount(0);
+  await popup
+    .locator("#finding-list tr")
+    .filter({ hasText: "Added by you" })
+    .getByText("Keep", { exact: true })
+    .click();
+  await expect(view.locator(".manual.keep")).toHaveCount(1);
   await popup.locator("#pdf-add").getByText("Undo").click();
-  await expect(view.locator(".manual")).toHaveCount(1);
+  await expect(view.locator(".manual.redact")).toHaveCount(1);
   await panel.locator("#pdf-as-sent").click();
   await expect(view).toContainText("[CUSTOM]");
   await expect(view).toContainText("[[EMAIL_");
@@ -620,7 +624,7 @@ test("manual merchant mask and undo preserve the statement", async ({
   expect(await view.textContent()).toBe(baseline);
 });
 
-test("typed PDF phrases cover all pages alongside selections in Preview", async ({
+test("typed PDF phrases cover all pages and share Keep and Undo with selections", async ({
   extension,
   chat,
 }, testInfo) => {
@@ -664,6 +668,10 @@ test("typed PDF phrases cover all pages alongside selections in Preview", async 
     "1 found, 2 added by you",
   );
   await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  await panel.locator('#pdf-all [data-mode="keep"]').click();
+  await expect(view).toHaveText("first@example.org orchid delta");
+  await panel.locator("#pdf-add").getByText("Undo").click();
+  await expect(view).toContainText("[CUSTOM] [CUSTOM]");
   await panel.locator("#pdf-page").selectOption("1");
   await expect(view).toHaveText("[CUSTOM], orchids");
   await panel.locator("#pdf-insert").click();
