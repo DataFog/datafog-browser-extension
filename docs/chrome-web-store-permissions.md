@@ -18,6 +18,10 @@ Declared patterns:
 
 > The scripting permission lets datafog activate its bundled content script in supported chat tabs that were already open when the extension was installed or updated. This keeps checking available without requiring those tabs to reload. Injection is limited to the five declared chat sites; the extension does not download or execute remote code.
 
+## Context menus
+
+> The contextMenus permission lets datafog add a Mask selection item to the right-click menu when text is selected on a supported chat site. Choosing it adds the selected text to the values datafog will mask in the current draft. The item doesn't appear on other sites.
+
 ## Local processing
 
 > The extension checks prompt text on your device. It does not transmit your typed text, saved originals, rules or keys to datafog or another service. Original mappings and checking preferences are stored encrypted in your local browser profile. You remain in control of sending messages through the chat site's own controls; the extension does not send chats automatically.

@@ -1,5 +1,6 @@
 import { redactAll } from "./fixtures";
 import type { Page } from "@playwright/test";
+import type { Extension } from "./fixtures";
 
 import { expect, expectBadgeFitsBox, SAMPLE, test } from "./fixtures";
 
@@ -24,6 +25,19 @@ async function openBadge(badge: BadgeControls): Promise<void> {
   await expect
     .poll(() => badge.state(".panel").then((state) => state.visible))
     .toBe(true);
+}
+
+/** Choose Mask selection. Playwright can't open Chrome's own menu. */
+async function maskSelection(extension: Extension, chat: Page): Promise<void> {
+  await extension.worker.evaluate(async (url) => {
+    const [tab] = await chrome.tabs.query({ url });
+    // Fails if the item was never added
+    await chrome.contextMenus.update("mask-selection", {});
+    const { onClicked } = chrome.contextMenus;
+    const dispatch: unknown = Reflect.get(onClicked, "dispatch");
+    if (typeof dispatch !== "function") throw new Error("Can't click the menu");
+    dispatch.call(onClicked, { menuItemId: "mask-selection" }, tab);
+  }, chat.url());
 }
 
 async function saveOptions(options: Page): Promise<void> {
@@ -928,7 +942,7 @@ test("typed draft flags group matches, respect Keep and persist only on request"
   await expect(chat.locator("#sent-count")).toHaveText("0");
 });
 
-test("selecting text offers a one-time reversible mask in the badge", async ({
+test("Mask selection in the right-click menu adds a one-time reversible mask", async ({
   chat,
   badge,
   extension,
@@ -943,7 +957,7 @@ test("selecting text offers a one-time reversible mask in the badge", async ({
       .getSelection()!
       .setBaseAndExtent(el.firstChild!, 5, el.firstChild!, 11),
   );
-  await badge.click(".mask-selection");
+  await maskSelection(extension, chat);
   await found(badge, 1);
   await expect
     .poll(async () => (await badge.state(".preview")).text)
@@ -952,6 +966,29 @@ test("selecting text offers a one-time reversible mask in the badge", async ({
   await expect(editor).toHaveText(/ship \[\[DENYLIST_[A-Z0-9]+\]\] soon/);
   const settings = await extension.options();
   await expect(settings.locator("#denylist-group .total")).toHaveText("0");
+});
+
+test("Mask selection says why it can't add text that isn't in the draft", async ({
+  chat,
+  badge,
+  extension,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  await editor.fill("ship orchid soon");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await editor.evaluate((el) =>
+    window
+      .getSelection()!
+      .setBaseAndExtent(el.firstChild!, 5, el.firstChild!, 8),
+  );
+  await maskSelection(extension, chat);
+  await expect
+    .poll(async () => (await badge.state(".maskadd span")).text)
+    .toBe("No match");
+  expect((await badge.state(".panel")).visible).toBe(true);
+  await expect(editor).toHaveText("ship orchid soon");
 });
 
 test("typing in Add text to mask stays in the badge when the site steals keystrokes", async ({

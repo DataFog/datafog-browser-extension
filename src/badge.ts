@@ -178,8 +178,6 @@ const STYLE = `
   .preview .flagopt{flex-basis:100%;display:flex;align-items:center;gap:8px;color:var(--df-muted);font-size:12px}
   .flagopt input{margin:0;accent-color:var(--df-accent)}
   .value-pair{display:flex;align-items:center;gap:8px;min-width:0}
-  .mask-selection{position:absolute;right:calc(var(--size) + 8px);bottom:0;pointer-events:auto;white-space:nowrap}
-  button.act.mask-selection{background:var(--df-surface)}
   .maskadd{display:flex;align-items:center;gap:4px;padding:8px 0;border-block:1px solid var(--df-line)}
   .maskadd input{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0 12px;border-radius:999px;border:1px solid var(--df-line);background:var(--df-surface);color:inherit;font:inherit}
   .maskadd button{display:grid;place-items:center;border:none;background:transparent;color:var(--df-muted);width:32px;height:32px;cursor:pointer}
@@ -350,8 +348,6 @@ export class Badge {
   private readonly panel: HTMLDivElement;
   private readonly title: HTMLHeadingElement;
   private readonly field: ReturnType<typeof addField>;
-  private readonly shortcut: HTMLButtonElement;
-  private selection = "";
   private added = 0;
   private chosen = 0;
   private flagged = new Set<string>();
@@ -512,20 +508,6 @@ export class Badge {
         },
         true,
       );
-    this.shortcut = document.createElement("button");
-    this.shortcut.type = "button";
-    this.shortcut.className = "act mask-selection";
-    this.shortcut.innerHTML = icon("add", 14) + "Mask selection";
-    this.shortcut.hidden = true;
-    this.shortcut.addEventListener("mousedown", (e) => e.preventDefault());
-    this.shortcut.addEventListener("click", () => {
-      if (!this.selection) return;
-      this.openPopup();
-      actions.add?.(this.selection);
-      this.showSelection("");
-      this.place();
-    });
-    this.wrap.append(this.shortcut);
     root.addEventListener("keydown", (event) => {
       if (
         event instanceof KeyboardEvent &&
@@ -880,13 +862,22 @@ export class Badge {
     this.showActions();
   }
 
-  showSelection(value: string) {
-    this.selection = value;
-    this.shortcut.hidden = !value;
+  /**
+   * Add text to mask as if it was typed in the popup. Text that can't be added
+   * stays in the field, which says why.
+   *
+   * @param phrase The selected text.
+   */
+  addSelection(phrase: string): void {
+    this.openPopup();
+    this.field.input.value = phrase;
+    this.field.update();
+    this.field.form.requestSubmit();
+    this.place();
   }
 
   /**
-   * Clear the draft's add field and selection shortcut.
+   * Clear the draft's add field.
    *
    * @param keep Added phrases still in the draft, whose Always flag choice
    *   stays.
@@ -897,7 +888,6 @@ export class Badge {
     for (const phrase of this.flagged)
       if (!kept.has(phrase.toLowerCase())) this.flagged.delete(phrase);
     this.field.input.value = "";
-    this.showSelection("");
   }
 
   flags() {
@@ -1099,7 +1089,6 @@ export class Badge {
     this.field.form.hidden = !found && this.kind !== "clean";
     this.field.input.disabled = locked;
     this.field.update();
-    this.shortcut.disabled = locked;
     for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
       ".seg button",
     )) {

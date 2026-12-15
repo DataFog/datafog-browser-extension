@@ -657,8 +657,45 @@ async function syncTab(tabId: number, url?: string): Promise<void> {
   });
 }
 
-/** Bring every open tab's side panel and popup up to date. */
+const MASK_SELECTION = "mask-selection";
+
+/** Offer Mask selection only on the chat sites that checking is on for. */
+async function syncMenu(): Promise<void> {
+  const off = await offHosts();
+  const sites = (
+    chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? []
+  ).filter((pattern) => !off.some((host) => pattern.includes(`//${host}/`)));
+  // No patterns would mean every page
+  await chrome.contextMenus.update(
+    MASK_SELECTION,
+    sites.length
+      ? { documentUrlPatterns: sites, visible: true }
+      : { visible: false },
+  );
+}
+
+/** Add the right-click menu item. Chrome keeps it until the next update. */
+async function createMenu(): Promise<void> {
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({
+    id: MASK_SELECTION,
+    title: "Mask selection",
+    contexts: ["selection"],
+    documentUrlPatterns:
+      chrome.runtime.getManifest().content_scripts?.[0]?.matches,
+  });
+}
+
+chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
+  if (menuItemId !== MASK_SELECTION || tab?.id === undefined) return;
+  const request: TabRequest = { type: "mask-selection" };
+  // The page reads its own selection, so no text passes through here
+  void chrome.tabs.sendMessage(tab.id, request, { frameId: 0 }).catch(() => {});
+});
+
+/** Bring the menu and every open tab's side panel and popup up to date. */
 async function syncTabs(): Promise<void> {
+  await syncMenu().catch(() => {});
   const tabs = await chrome.tabs.query({});
   await Promise.all(
     tabs.flatMap(({ id, url }) =>
@@ -734,6 +771,7 @@ async function isDevBuild(): Promise<boolean> {
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   void (async () => {
     if (reason === "install") await newWelcome().catch(() => {});
+    await createMenu().catch(() => {});
     const unreached = await protectOpenTabs().catch(() => []);
     await chrome.storage.local.set({ [UNREACHED_TABS]: unreached });
     await syncTabs().catch(() => {});

@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Mask selected text from the right-click menu. This replaces the button that appeared beside a selection.
 - Copy with originals shows a check when it works. It used to show an alert icon.
 - Show originals and Copy with originals appear again on Grok and DeepSeek. When a site's button row can't be found, they go right below the answer.
 - Forgetting a saved original also removes it from Always flag, so it stops being flagged.

@@ -79,6 +79,12 @@ const getTab = vi.fn(async (id: number) => ({
   url: "https://chatgpt.com/c/test",
 }));
 const createTab = vi.fn(async (_properties: object) => ({}));
+const createMenu = vi.fn();
+const updateMenu = vi.fn(async () => {});
+let menuClicked: (
+  info: { menuItemId: string },
+  tab?: { id?: number },
+) => void = () => {};
 const getSelf = vi.fn(async () => ({ installType: "normal" }));
 let stored: object;
 
@@ -142,6 +148,16 @@ beforeEach(async () => {
   Object.assign(globalThis, {
     chrome: {
       action: { setBadgeText, setTitle, setPopup },
+      contextMenus: {
+        create: createMenu,
+        update: updateMenu,
+        removeAll: vi.fn(async () => {}),
+        onClicked: {
+          addListener: (added: typeof menuClicked) => {
+            menuClicked = added;
+          },
+        },
+      },
       management: { getSelf },
       offscreen: {
         Reason: { WORKERS: "WORKERS" },
@@ -222,6 +238,36 @@ test("turns checking off only for the sites it's off for", async () => {
 
   const enabled = sendMessage.mock.calls.map(([message]) => message.host);
   expect(enabled).toEqual(["claude.ai", "chatgpt.com"]);
+});
+
+test("adds Mask selection, and hides it where checking is off", async () => {
+  installed({ reason: "update" });
+  await vi.waitFor(() =>
+    expect(updateMenu).toHaveBeenCalledWith("mask-selection", {
+      documentUrlPatterns: ["https://chatgpt.com/*"],
+      visible: true,
+    }),
+  );
+  expect(createMenu).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "mask-selection", contexts: ["selection"] }),
+  );
+
+  sendMessage.mockResolvedValueOnce({ off: ["chatgpt.com"] });
+  storageChanged({ settings: {} }, "local");
+  await vi.waitFor(() =>
+    expect(updateMenu).toHaveBeenLastCalledWith("mask-selection", {
+      visible: false,
+    }),
+  );
+});
+
+test("sends a Mask selection click to the page, without the text", () => {
+  menuClicked({ menuItemId: "mask-selection" }, { id: 7 });
+  expect(tabMessage).toHaveBeenCalledWith(
+    7,
+    { type: "mask-selection" },
+    { frameId: 0 },
+  );
 });
 
 test("forwards scans with the settings, opening one offscreen document", async () => {
