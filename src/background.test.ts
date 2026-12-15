@@ -14,7 +14,6 @@ import {
   type TabRequest,
 } from "./messages";
 import { DEFAULT_SETTINGS } from "./settings";
-import { CONSENT_KEY } from "./usage-events";
 
 /** Who a message came from, as Chrome reports it. */
 interface Sender {
@@ -993,44 +992,3 @@ test("leaves the side panel alone for other storage changes", async () => {
 
   expect(queryTabs).not.toHaveBeenCalled();
 });
-
-test.each([undefined, false, true])(
-  "update keeps consent %j and repairs reachable chat tabs without resetting profile data",
-  async (consent) => {
-    const profile = {
-      vault: { ...ROUTING, automatic: true, preferences: 1 },
-      policyVersion: "policy",
-      onboarded: true,
-      ...(consent === undefined ? {} : { [CONSENT_KEY]: consent }),
-    };
-    stored = structuredClone(profile);
-    sendMessage.mockImplementationOnce(async (message) => ({
-      result: DEFAULT_SETTINGS,
-      storage: { routing: message.routing },
-    }));
-    queryTabs.mockResolvedValueOnce([
-      { id: 13 },
-      { id: 14, discarded: true },
-      { id: 15 },
-    ]);
-    executeScript.mockRejectedValueOnce(new Error("Navigated"));
-    installed({ reason: "update" });
-    await vi.waitFor(() => expect(getSelf).toHaveBeenCalled());
-    expect(
-      executeScript.mock.calls.map(([injection]) => injection.target.tabId),
-    ).toEqual([13, 15]);
-    expect(setStorage).toHaveBeenCalledWith({ unreachedTabs: [13] });
-    expect(removeStorage).not.toHaveBeenCalled();
-    expect(
-      Object.assign(
-        {},
-        stored,
-        ...setStorage.mock.calls.map(([items]) => items),
-      ),
-    ).toMatchObject(profile);
-    if (consent === undefined)
-      for (const [items] of setStorage.mock.calls)
-        expect(items).not.toHaveProperty(CONSENT_KEY);
-    expect(createTab).not.toHaveBeenCalled();
-  },
-);

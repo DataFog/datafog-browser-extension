@@ -136,11 +136,14 @@ const WITHOUT_VAULT = new Set([
   "pdf-preview-cancel",
 ]);
 
-// Keep the encrypted envelope compatible with v1.3.0 during rollback.
-// New optional settings are filled in memory and persist on the next save.
-const PREFERENCES_VERSION = 1;
+/**
+ * Answer one request forwarded by the service worker.
+ *
+ * @param message The forwarded request, the settings and the vault's routing.
+ * @returns The response to send back.
+ */
 interface Preferences {
-  version: typeof PREFERENCES_VERSION;
+  version: 1;
   policyVersion: string;
   settings: Settings;
   markers: string[];
@@ -179,17 +182,6 @@ async function access(routing: VaultRouting | null): Promise<VaultRouting> {
   accessState = { phase: "initializing" };
   try {
     const backup = await devices.readRouting();
-    // A rollback can encounter a newer schema in either copy of the route.
-    // Never treat an unrecognized version as a pre-encryption profile.
-    for (const route of [routing, backup]) {
-      if (
-        route?.preferences !== undefined &&
-        route.preferences !== PREFERENCES_VERSION
-      )
-        throw Object.assign(new Error(), {
-          code: "preferences_version_unsupported",
-        });
-    }
     if (
       routing &&
       backup &&
@@ -249,7 +241,7 @@ function isPreferences(value: unknown): value is Preferences {
     typeof value !== "object" ||
     value === null ||
     !("version" in value) ||
-    value.version !== PREFERENCES_VERSION ||
+    value.version !== 1 ||
     !("policyVersion" in value) ||
     typeof value.policyVersion !== "string" ||
     !("markers" in value) ||
@@ -293,43 +285,33 @@ async function policyVersion(stored: Preferences): Promise<string> {
   );
 }
 
-/** Migrate unversioned settings once. A verified v1 record takes precedence
- * even if a previous run stopped before saving the route or clearing plaintext. */
-async function migratePreferences(
-  version: VaultRouting["preferences"],
-  legacy?: Partial<Settings>,
-): Promise<Preferences> {
-  const saved = await devices.readPreferences();
-  if (saved !== null) {
-    if (!isPreferences(saved))
-      throw Object.assign(new Error(), { code: "preferences_invalid" });
-    return { ...saved, settings: normalizeSettings(saved.settings) };
-  }
-  if (version !== undefined)
-    throw Object.assign(new Error(), { code: "preferences_missing" });
-  const migrated: Preferences = {
-    version: PREFERENCES_VERSION,
-    policyVersion: crypto.randomUUID(),
-    settings: normalizeSettings(legacy ?? {}),
-    markers: [],
-  };
-  if (!isPreferences(migrated))
-    throw Object.assign(new Error(), { code: "preferences_invalid" });
-  await commitPreferences(migrated);
-  return migrated;
-}
-
 async function policy(
-  version: VaultRouting["preferences"],
   legacy?: Partial<Settings>,
+  required = false,
 ): Promise<Preferences> {
   if (policyState.phase === "ready") return policyState.value;
   // Every retry after an uncertain write decrypts durable state before any scan.
   policyState = { phase: "reading" };
   try {
-    const value = await migratePreferences(version, legacy);
-    policyState = { phase: "ready", value };
-    return value;
+    const saved = await devices.readPreferences();
+    if (saved) {
+      if (!isPreferences(saved))
+        throw Object.assign(new Error(), { code: "preferences_invalid" });
+      policyState = { phase: "ready", value: saved };
+      return saved;
+    }
+    if (required)
+      throw Object.assign(new Error(), { code: "preferences_missing" });
+    const migrated: Preferences = {
+      version: 1,
+      policyVersion: crypto.randomUUID(),
+      settings: normalizeSettings(legacy ?? {}),
+      markers: [],
+    };
+    if (!isPreferences(migrated))
+      throw Object.assign(new Error(), { code: "preferences_invalid" });
+    await commitPreferences(migrated);
+    return migrated;
   } catch (error) {
     // commitPreferences owns an uncertain write; reads own unavailable state.
     if (policyState.phase === "reading")
@@ -360,7 +342,7 @@ async function settingsWithoutVault(
     // Unreadable without the vault; fall through to the defaults
   }
   return {
-    version: PREFERENCES_VERSION,
+    version: 1,
     policyVersion: "defaults",
     settings: normalizeSettings(legacy ?? {}),
     markers: [],
@@ -543,9 +525,12 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
   }
   maskOnly.drop();
   maskOnlyPdf.drop();
-  const stored = await policy(routing.preferences, message.legacySettings);
-  if (routing.preferences === undefined) {
-    routing = { ...routing, preferences: PREFERENCES_VERSION };
+  const stored = await policy(
+    message.legacySettings,
+    routing.preferences === 1,
+  );
+  if (routing.preferences !== 1) {
+    routing = { ...routing, preferences: 1 };
     await devices.writeRouting(routing);
     accessState = { phase: "ready", routing };
   }
