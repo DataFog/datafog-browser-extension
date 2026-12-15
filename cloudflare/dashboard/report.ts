@@ -1,9 +1,14 @@
 import { LOGO } from "../../src/logo";
-import type { UsageEvent } from "../../src/usage-schema";
+import {
+  HEALTH_EVENTS,
+  RELEASE_VERSIONS,
+  type UsageEvent,
+} from "../../src/usage-schema";
 import { styles } from "./styles";
 
 export interface DailyTotal {
   day: string;
+  version: string | null;
   event: string;
   total: number;
 }
@@ -44,12 +49,16 @@ const shortDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-function trend(values: number[]): string {
-  const peak = Math.max(...values);
+function trend(
+  values: number[],
+  peak = Math.max(...values),
+  dates?: string[],
+): string {
   if (!peak) return '<span aria-hidden="true">—</span>';
   const bars = values.map((n, i) => {
     const height = n ? Math.max(2, Math.round((38 * n) / peak)) : 1;
-    return `<rect x="${10 * i}" y="${40 - height}" width="8" height="${height}" rx="1" class="${n ? "bar" : "base"}"/>`;
+    const title = dates ? `<title>${dates[i]} · ${format(n)}</title>` : "";
+    return `<rect x="${10 * i}" y="${40 - height}" width="8" height="${height}" rx="1" class="${n ? "bar" : "base"}">${title}</rect>`;
   });
   return `<svg aria-hidden="true" viewBox="0 0 ${values.length * 10 - 2} 40" preserveAspectRatio="none">${bars.join("")}</svg>`;
 }
@@ -87,6 +96,56 @@ function timeline(dates: string[], values: number[]): string {
     </div>`;
 }
 
+// Each column is a subset of the all-version totals. Show the residual
+// separately so old builds never read as reports from the newest release.
+function releaseHealth(
+  dates: string[],
+  totals: DailyTotal[],
+  overall: Map<string, number>,
+): string {
+  const columns = RELEASE_VERSIONS.map((version) => {
+    const data = new Map<string, number>();
+    for (const row of totals) {
+      if (row.version === version)
+        data.set(row.day + "/" + row.event, row.total);
+    }
+    return { version, data };
+  }).filter(({ data }) => data.size);
+  if (!columns.length)
+    return '<p class="guide">No reports with a release version in this period.</p>';
+
+  const rows = HEALTH_EVENTS.map((event) => {
+    const keys = dates.map((day) => day + "/" + event);
+    const series = columns.map(({ data }) =>
+      keys.map((key) => data.get(key) ?? 0),
+    );
+    const residual = keys.map(
+      (key, i) =>
+        (overall.get(key) ?? 0) -
+        series.reduce((sum, values) => sum + values[i], 0),
+    );
+    if (residual.some((value) => value < 0))
+      throw new Error("Invalid subtotal");
+    series.push(residual);
+    const peak = Math.max(...series.flat());
+    const cells = series
+      .map((values) => {
+        const sum = values.reduce((a, b) => a + b, 0);
+        return `<td><div>${trend(values, peak, dates)}${format(sum)}</div></td>`;
+      })
+      .join("");
+    return `<tr><th scope="row">${labels[event]}</th>${cells}</tr>`;
+  }).join("");
+  return `
+    <p class="guide">Bars show daily counts on a shared scale within each row. Numbers show period totals. Unversioned includes older builds and batches spanning an upgrade.</p>
+    <div class="releases" tabindex="0" role="region" aria-label="Release comparison">
+      <table aria-label="Reliability by extension version"><thead><tr>
+        <th scope="col">Activity</th>${columns.map(({ version }) => `<th scope="col">${version}</th>`).join("")}<th scope="col">Unversioned</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+    </div>
+    <p class="guide">Higher usage can lead to more errors. These counts cannot establish failure rates.</p>`;
+}
+
 export function render(
   dates: string[],
   totals: DailyTotal[],
@@ -95,10 +154,10 @@ export function render(
 ): string {
   // Only known labels, server dates and validated numbers reach the page.
   const data = new Map<string, number>();
-  for (const { day, event, total } of totals) {
+  for (const { day, event, total, version } of totals) {
     if (!Number.isSafeInteger(total) || total < 0)
       throw new Error("Invalid total");
-    data.set(day + "/" + event, total);
+    if (version === null) data.set(day + "/" + event, total);
   }
   function metric(event: UsageEvent) {
     const values = dates.map((day) => data.get(day + "/" + event) ?? 0);
@@ -236,9 +295,14 @@ export function render(
   <div class="overview" role="radiogroup" aria-label="Daily activity chart">${overview}</div>
   <p class="guide">${
     hasReports
-      ? "Opt-in reports by day received. Each trend runs from oldest to newest on its own scale."
+      ? "Opt-in reports by day received. Trends run from oldest to newest."
       : "No counts received for this period. The extension schedules its first report five to seven hours after opt-in."
   }</p>
+  <section aria-labelledby="health">
+    <h2 id="health">Release health</h2>
+    ${releaseHealth(dates, totals, data)}
+    <p class="guide">For version adoption, use the Chrome Web Store developer dashboard under Analytics → Users → Daily users by item.</p>
+  </section>
   ${activity}
   <p class="guide">The error total includes every category.${hasLegacyReports ? " Older versions report errors without a category." : ""}</p>
   <details>

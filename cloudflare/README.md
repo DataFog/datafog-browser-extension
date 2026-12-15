@@ -120,6 +120,18 @@ to switch the daily chart with the mouse or arrow keys. Expand **Daily totals
 for all events** to read exact values. Missing days show zero. An unavailable
 database returns 503.
 
+**Release health** compares the same nine reliability counters across
+versions. Within each row all versions use the same daily scale. The
+unversioned column is the difference between the daily totals and all
+displayed release subtotals. It includes legacy clients. Counts depend on
+report volume and cannot establish failure rates or installation share.
+
+For adoption use the [Chrome Web Store version distribution chart](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)
+in the developer dashboard under **Analytics → Users → Daily users by item**.
+The [public Store v2 API](https://developer.chrome.com/docs/webstore/api/reference/rest)
+does not expose this chart. No Store credentials or additional network
+requests are required by this dashboard.
+
 Wrangler bundles the shared extension theme, Geist fonts and their license
 through `dashboard/index.ts`. The same credentials protect the page and its
 fonts. Changes to `theme.css` or either font take effect on the dashboard at
