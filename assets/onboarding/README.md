@@ -1,12 +1,12 @@
 # Onboarding clips
 
-These four silent clips show the actual extension UI in an isolated, local chat fixture. The address `avery.morgan@northpine.studio` and proposal follow-up are fictional demonstration content. No message was sent, no real account or vault was used, and the fixture served the chat page locally.
+The four silent clips show the extension in an isolated Chromium profile with a local chat fixture. The proposal, email addresses and PDF are fictional. No real account, vault or message was used.
 
-- `replace.webm`: paste the draft, review the single email finding with Replace selected, and Apply it as a saved token.
-- `originals.webm`: reveal the original address in an answer, including the 140 ms value fade.
-- `copy.webm`: use Copy with originals and paste the actual clipboard text into an email draft.
-- `upload.webm`: drag the synthetic `brief.pdf` onto Files, review its two email findings in the actual document viewer, choose Mask for one and Reversible mask for the other, then switch to As sent. The two example.com addresses are fictional; the capture asserts that the chat composer stays empty and no message is sent.
+- `replace.webm` (6 seconds) shows the badge finding one address in a draft. With Reversible mask selected, Mask 1 replaces it with a placeholder.
+- `originals.webm` (3 seconds) shows the same placeholder in a simulated answer. Show originals reveals the address locally.
+- `copy.webm` (3 seconds) shows Copy with originals followed by a paste into an email draft. The capture cleared the clipboard first and checked both the copy status and the pasted address.
+- `upload.webm` (11 seconds) shows `brief.pdf` dropped on the Mask tab. Preview opens with two reversible placeholders. In Original, the user chooses Mask for one address. Preview then shows one mask and one reversible placeholder. The demonstration stops at Insert into chat with the composer still empty.
 
-The Replace clip runs for 6 seconds, with a longer pause on the review popup before Apply so the draft and selected action are easier to follow. The Originals and Copy clips run for 3 seconds each; Upload runs for 10.75 seconds. All clips are 420 × 360 pixels, 30 fps, VP9 WebM, with no audio track. Matching PNG files show the per-item Replace review or completed result for paused or reduced-motion viewing. Only the surrounding fictional chat/email fixture, dragged-file chip, and pointer are presentation styling; the extension controls and actions are real.
+Each clip is a 420 × 360, 30 fps VP9 WebM with no audio track. Its matching PNG shows the review or result for paused and reduced-motion viewing.
 
-Capture used the repository's extension test fixture with a fresh temporary browser profile and a temporary build. Timestamped screenshots were encoded with FFmpeg; the capture asserted replacement, clipboard contents and zero sends. Temporary capture scripts and frame evidence are kept under the ignored `.playwright/` directory rather than shipped as runtime code.
+The capture used the repository's Playwright extension fixture and a fresh temporary profile for each scenario. Only the fictional chat and email page, dragged-file chip and pointer were styled for presentation. The controls are from the built extension. The recordings checked that no message was sent and that the PDF preview hid both original addresses. FFmpeg encoded timestamped screenshots. Temporary capture scripts and frames live under the ignored `.playwright/` directory.
