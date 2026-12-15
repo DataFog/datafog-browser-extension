@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from "vitest";
 import {
-  findingCheck,
   findingModes,
   renderAllControls,
   renderPdfView,
@@ -64,13 +63,13 @@ describe("PDF shared document rendering", () => {
       ".pdf-inline-controls button",
     );
     buttons[0].click();
-    expect(container.querySelector<HTMLInputElement>("input")!.disabled).toBe(
-      true,
-    );
+    expect(buttons).toHaveLength(3);
     const updated = state();
     updated.pages[0].findings[1].action = "replace";
     renderPdfView(container, { ...updated, selectedId: "second" }, command);
-    container.querySelector<HTMLInputElement>('input[value="redact"]')!.click();
+    container
+      .querySelector<HTMLInputElement>('button[data-mode="redact"]')!
+      .click();
     container.remove();
     expect(command.mock.calls).toEqual([
       [{ type: "action", id: "second", action: "replace" }],
@@ -80,34 +79,23 @@ describe("PDF shared document rendering", () => {
   it("keeps reversible modes disabled and re-includes by masking without the vault", () => {
     const finding = state().pages[0].findings[1];
     const command = vi.fn();
-    const check = findingCheck(finding, false, command, true);
-    check.click();
+    const controls = findingModes(finding, false, command, true);
+    controls.querySelector<HTMLButtonElement>('[data-mode="redact"]')!.click();
     expect(command).toHaveBeenCalledWith({
       type: "action",
       id: finding.id,
       action: "redact",
     });
-    for (const surface of ["inline", "table"] as const) {
-      const controls = findingModes(
-        { ...finding, action: "redact" },
-        false,
-        command,
-        surface,
-        true,
-      );
-      const reversible = controls.querySelector<HTMLInputElement>(
-        'input[value="replace"]',
-      )!;
-      expect(reversible.disabled).toBe(true);
-      expect(reversible.title).toBeTruthy();
-      expect(reversible.getAttribute("aria-description")).toBe(
-        reversible.title,
-      );
-      expect(
-        controls.querySelector<HTMLInputElement>('input[value="redact"]')!
-          .disabled,
-      ).toBe(false);
-    }
+    const reversible = controls.querySelector<HTMLInputElement>(
+      'button[data-mode="replace"]',
+    )!;
+    expect(reversible.disabled).toBe(true);
+    expect(reversible.title).toBeTruthy();
+    expect(reversible.getAttribute("aria-description")).toBe(reversible.title);
+    expect(
+      controls.querySelector<HTMLInputElement>('button[data-mode="redact"]')!
+        .disabled,
+    ).toBe(false);
   });
   it("never interprets document text as HTML", () => {
     const container = document.createElement("article");
@@ -135,7 +123,7 @@ describe("PDF shared document rendering", () => {
     expect(
       isViewerCommand({ type: "action", id: "first", action: "redact" }),
     ).toBe(true);
-    expect(isViewerCommand({ type: "all", action: "include" })).toBe(true);
+    expect(isViewerCommand({ type: "all", action: "include" })).toBe(false);
     expect(isViewerCommand({ type: "all", action: "send" })).toBe(false);
     expect(
       isViewerCommand({ type: "action", id: "first", action: "include" }),
@@ -147,16 +135,15 @@ describe("PDF shared document rendering", () => {
     const onCommand = vi.fn();
     renderAllControls(container, snapshot.pages, false, onCommand);
     expect(container.hidden).toBe(false);
-    const check = container.querySelector<HTMLButtonElement>(".pdf-all-check")!;
-    expect(check.getAttribute("aria-checked")).toBe("mixed");
+    expect(container.textContent).toContain("Mask doesn't.");
     const mode = (action: string) =>
-      container.querySelector<HTMLButtonElement>(`[data-all="${action}"]`)!;
-    expect(mode("replace").getAttribute("aria-pressed")).toBe("true");
+      container.querySelector<HTMLButtonElement>(`[data-mode="${action}"]`)!;
+    expect(mode("replace").getAttribute("aria-pressed")).toBe("false");
     expect(mode("redact").getAttribute("aria-pressed")).toBe("false");
-    check.click();
+    mode("keep").click();
     mode("redact").click();
     expect(onCommand.mock.calls).toEqual([
-      [{ type: "all", action: "include" }],
+      [{ type: "all", action: "keep" }],
       [{ type: "all", action: "redact" }],
     ]);
     renderAllControls(

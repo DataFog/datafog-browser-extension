@@ -1,15 +1,19 @@
+import { icon } from "./icons";
+import { heading } from "./mask-controls";
+import { followTheme } from "./theme";
+import { LABELS } from "./settings";
 /* BroadcastChannel is origin-scoped and does not take a targetOrigin argument. */
 /* eslint-disable unicorn/require-post-message-target-origin */
 import {
   renderAllControls,
   renderPdfView,
-  findingCheck,
   findingModes,
   findingDisplay,
   type PdfViewerSnapshot,
   type PdfViewerCommand,
 } from "./pdf-view";
 const el = (id: string) => document.getElementById(id)!;
+followTheme(document.documentElement);
 const key = location.hash.slice(1);
 let snapshot: PdfViewerSnapshot | undefined;
 let clipboard:
@@ -78,16 +82,18 @@ function render(): void {
   const list = el("finding-list");
   list.replaceChildren();
   el("finding-table").hidden = page.findings.length === 0;
-  el("finding-count").textContent =
-    `${page.findings.length} ${page.findings.length === 1 ? "item" : "items"} found`;
+  el("finding-count").textContent = heading(
+    page.findings.length,
+    page.findings.filter((f) => f.manual).length,
+  );
   for (const finding of page.findings) {
     const row = document.createElement("tr");
     row.classList.toggle("selected", finding.id === state.selectedId);
     const label = document.createElement("span");
     label.className = "finding-label";
     label.textContent = finding.manual
-      ? "Manual"
-      : finding.entityType.replaceAll("_", " ");
+      ? "Added by you"
+      : (LABELS[finding.entityType] ?? finding.entityType.replaceAll("_", " "));
     const original = document.createElement("button");
     original.type = "button";
     original.className = "finding-original";
@@ -98,28 +104,29 @@ function render(): void {
     );
     const entity = document.createElement("td");
     const details = document.createElement("div");
-    details.append(label, original);
-    if (finding.action !== "keep") {
-      const replacement = document.createElement("span");
-      replacement.className = "finding-replacement";
-      replacement.textContent = findingDisplay(finding, "as-sent");
-      details.append(replacement);
-    }
-    const content = document.createElement("div");
-    content.className = "finding-entity";
-    content.append(
-      findingCheck(
+    const pair = document.createElement("div");
+    pair.className = "finding-pair";
+    details.append(label, pair);
+    pair.append(original);
+    if (finding.action !== "keep")
+      pair.insertAdjacentHTML("beforeend", icon("arrow", 14));
+    const replacement = document.createElement("span");
+    replacement.className =
+      finding.action === "keep" ? "kept" : "finding-replacement";
+    replacement.textContent =
+      finding.action === "keep"
+        ? "kept as typed"
+        : findingDisplay(finding, "as-sent");
+    pair.append(replacement);
+    entity.append(details);
+    const actions = document.createElement("td");
+    actions.append(
+      findingModes(
         finding,
         state.working || !!(finding.manual && state.sealed),
         command,
         state.maskOnly,
       ),
-      details,
-    );
-    entity.append(content);
-    const actions = document.createElement("td");
-    actions.append(
-      findingModes(finding, state.working, command, "table", state.maskOnly),
     );
     row.append(entity, actions);
     list.append(row);
@@ -175,7 +182,7 @@ el("copy").addEventListener("click", startCopy);
 for (const id of ["back", "close"])
   el(id).addEventListener("click", () => window.close());
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") window.close();
+  if (!event.defaultPrevented && event.key === "Escape") window.close();
 });
 window.addEventListener("pagehide", () => {
   if (clipboard) {

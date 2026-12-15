@@ -1,0 +1,91 @@
+.pdf-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.pdf-all strong {
+  font-weight: 500;
+}
+.pdf-all p {
+  margin: 0;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pdf-all[hidden],
+.manual-bar[hidden] {
+  display: none;
+}
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--hover);
+}
+.seg button {
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 11px var(--sans);
+  white-space: nowrap;
+}
+.seg button:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+.seg button[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+.manual-bar {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
+.manual-bar div {
+  white-space: pre-wrap;
+  max-height: 5em;
+  overflow: auto;
+  font-weight: 600;
+}
+.manual-bar button {
+  margin: 4px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.pdf-document-text .pdf-inline-value {
+  user-select: text;
+}
+.pdf-document-text .manual::after {
+  content: " Added by you";
+  font-size: 0.75em;
+  font-weight: 600;
+}
+#pdf-preview .pdf-inline-value[data-placeholder],
+.pdf-inline-value[data-placeholder] {
+  font: 12px var(--mono);
+  color: var(--token-text);
+  background: var(--token-bg);
+  border-radius: 999px;
+  border: 0;
+  padding: 2px 8px;
+}
+
+.seg button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+@media (max-width: 320px) {
+  .seg button {
+    padding-inline: 6px;
+  }
+}

@@ -98,11 +98,14 @@ test("approved PDF text enters the provider only on insertion and leaves only on
   await marks.nth(1).click();
   await panel
     .locator("#pdf-preview")
-    .getByRole("radio", { name: "Mask", exact: true })
+    .getByRole("button", { name: "Mask", exact: true })
     .click();
   await expect(marks.nth(1)).toHaveClass(/redact/);
   await marks.nth(2).click();
-  await panel.locator("#pdf-preview").getByRole("checkbox").click();
+  await panel
+    .locator("#pdf-preview")
+    .getByRole("button", { name: "Keep", exact: true })
+    .click();
   await expect(marks.nth(2)).toHaveClass(/keep/);
   await panel.locator("#pdf-as-sent").click();
   await expect(marks.first()).toHaveText(/^\[\[EMAIL_[A-Z0-9]+\]\]$/);
@@ -340,23 +343,20 @@ test("All pages controls change every value in the PDF from the sidebar or the l
   const popup = await popupReady;
   await expect(popup.locator("#all-controls")).toBeVisible();
   // Leaving every value out from the larger view reaches the sidebar
-  await popup.locator('#all-controls [data-all="include"]').click();
-  await expect(panel.locator('#pdf-all [data-all="include"]')).toHaveAttribute(
-    "aria-checked",
-    "false",
+  await popup.locator('#all-controls [data-mode="keep"]').click();
+  await expect(panel.locator('#pdf-all [data-mode="keep"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
+  await popup.locator('#all-controls [data-mode="replace"]').click();
   await expect(
-    popup.locator('#all-controls [data-all="redact"]'),
-  ).toBeDisabled();
-  await popup.locator('#all-controls [data-all="include"]').click();
-  await expect(
-    popup.locator('#all-controls [data-all="replace"]'),
+    popup.locator('#all-controls [data-mode="replace"]'),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(popup.locator("#insert")).toBeEnabled();
   await popup.screenshot({ path: testInfo.outputPath("larger-view-all.png") });
   await popup.locator("#back").click();
-  await panel.locator('#pdf-all [data-all="redact"]').click();
-  await expect(panel.locator('#pdf-all [data-all="redact"]')).toHaveAttribute(
+  await panel.locator('#pdf-all [data-mode="redact"]').click();
+  await expect(panel.locator('#pdf-all [data-mode="redact"]')).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -417,13 +417,13 @@ test("without the vault, PDF review warns up front and inserts only masked value
   await expect(panel.locator("#pdf-vault-down")).toContainText(
     "The vault can't be opened right now",
   );
-  const reversible = panel.locator('#pdf-all [data-all="replace"]');
+  const reversible = panel.locator('#pdf-all [data-mode="replace"]');
   await expect(reversible).toBeDisabled();
   await expect(reversible).toHaveAttribute(
     "title",
     "Unavailable because the vault can't be opened right now",
   );
-  await expect(panel.locator('#pdf-all [data-all="redact"]')).toHaveAttribute(
+  await expect(panel.locator('#pdf-all [data-mode="redact"]')).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -578,7 +578,7 @@ test("manual merchant mask and undo preserve the statement", async ({
   await panel.locator("#pdf-file").setInputFiles(`${pdf112}/issue-112.pdf`);
   const ready = panel.locator("#pdf-insert");
   await expect(ready).toBeEnabled({ timeout: 30000 });
-  await panel.locator('#pdf-all [data-all="redact"]').click();
+  await panel.locator('#pdf-all [data-mode="redact"]').click();
   await expect(ready).toBeEnabled();
   const view = panel.locator("#pdf-preview");
   const merchant = "Netflix Monthly";

@@ -140,7 +140,7 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
   );
   document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
   const mask = document.querySelector<HTMLInputElement>(
-    '.pdf-radio-group input[value="redact"]',
+    '.seg button[data-mode="redact"]',
   )!;
   mask.click();
   await vi.waitFor(() =>
@@ -437,7 +437,7 @@ test("with sends held, a file with nothing unchecked inserts as usual", async ()
  */
 function allControl(action: string): HTMLButtonElement {
   return document.querySelector<HTMLButtonElement>(
-    `#pdf-all [data-all="${action}"]`,
+    `#pdf-all [data-mode="${action}"]`,
   )!;
 }
 /** Wait until a refreshed preview can be inserted. */
@@ -458,12 +458,11 @@ test("controls for all pages change every value at once", async () => {
   });
   await load();
   expect(get("pdf-all").hidden).toBe(false);
-  expect(allControl("include").getAttribute("aria-checked")).toBe("true");
-  allControl("include").click();
+  expect(allControl("replace").getAttribute("aria-pressed")).toBe("true");
+  allControl("keep").click();
   await settled();
-  expect(allControl("include").getAttribute("aria-checked")).toBe("false");
-  expect(allControl("redact").disabled).toBe(true);
-  allControl("include").click();
+  expect(allControl("keep").getAttribute("aria-pressed")).toBe("true");
+  allControl("replace").click();
   await settled();
   expect(allControl("replace").getAttribute("aria-pressed")).toBe("true");
   allControl("redact").click();
@@ -523,15 +522,15 @@ test("without the vault, a PDF review warns up front and only masks", async () =
   expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
   document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
   const reversible = document.querySelector<HTMLInputElement>(
-    '.pdf-value-controls input[value="replace"]',
+    '.pdf-value-controls button[data-mode="replace"]',
   )!;
   expect(reversible.disabled).toBe(true);
   expect(reversible.title).toBe(VAULT_DOWN_REASON);
 
   // Values brought back are masked, since nothing can be reversibly masked
-  allControl("include").click();
+  allControl("keep").click();
   await settled();
-  allControl("include").click();
+  allControl("redact").click();
   await settled();
   expect(allControl("redact").getAttribute("aria-pressed")).toBe("true");
   get("pdf-insert").click();

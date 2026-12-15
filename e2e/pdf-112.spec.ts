@@ -181,7 +181,7 @@ for (const detector of ["rampart", "cnn"])
         }
         await panel.locator("#pdf-page").selectOption("0");
         if (action === "redact") {
-          await panel.locator('#pdf-all [data-all="redact"]').click();
+          await panel.locator('#pdf-all [data-mode="redact"]').click();
           await expect(panel.locator("#pdf-insert")).toBeEnabled();
         }
         if (!process.env.PDF_CORPUS)

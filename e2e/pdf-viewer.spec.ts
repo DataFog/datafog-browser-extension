@@ -57,18 +57,14 @@ test("larger document view keeps originals local and synchronizes approved decis
   await email.click();
   await popup
     .locator("#document-text")
-    .getByRole("radio", { name: "Mask", exact: true })
-    .check();
+    .getByRole("button", { name: "Mask", exact: true })
+    .click();
   await expect(popup.locator("#document-text")).toContainText("[EMAIL]");
   await expect(panel.locator("#pdf-preview")).toContainText("[EMAIL]");
-  await expect(popup.getByRole("columnheader")).toHaveText([
-    "Entity",
-    "Actions",
-  ]);
   const row = popup.getByRole("row").filter({ hasText: "jane@example.com" });
   await expect(
-    row.getByRole("radio", { name: "Mask", exact: true }),
-  ).toBeChecked();
+    row.getByRole("button", { name: "Mask", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(popup.locator("#copy")).toBeEnabled();
   await popup.screenshot({
     path: testInfo.outputPath("larger-view-as-sent.png"),

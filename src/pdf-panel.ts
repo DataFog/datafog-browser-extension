@@ -24,7 +24,7 @@ import {
 import {
   renderAllControls,
   renderPdfView,
-  type PdfAllAction,
+  type PdfViewAction,
   type PdfViewerSnapshot,
   type PdfViewerCommand,
   type PdfViewMode,
@@ -312,10 +312,12 @@ function render(): void {
   el("pdf-original").setAttribute("aria-pressed", String(mode === "original"));
   el("pdf-as-sent").setAttribute("aria-pressed", String(mode === "as-sent"));
   const count = state.pages.reduce(
-    (sum, page) => sum + page.findings.length,
+    (sum, page) =>
+      sum + page.findings.filter((f) => f.action !== "keep").length,
     0,
   );
   el("pdf-finding-count").textContent = String(count);
+  el("pdf-finding-count").title = "Values to mask";
   el("pdf-finding-count").hidden = false;
   el("pdf-page-warning").textContent =
     state.pages[state.pageIndex]?.warnings.join(" ") ?? "";
@@ -581,10 +583,9 @@ function command(action: PdfViewerCommand): void {
  * Change every value in the document at once, refreshing the preview only
  * if something changed.
  *
- * @param action The action for every value, or include to bring back the
- * ones left out with the default action.
+ * @param action The action for every detected value.
  */
-function setAll(action: PdfAllAction): void {
+function setAll(action: PdfViewAction): void {
   let changed = false;
   for (const entry of pages)
     for (const chunk of entry.chunks)
@@ -599,16 +600,8 @@ function setAll(action: PdfAllAction): void {
           )
         )
           continue;
-        const next =
-          action !== "include"
-            ? action
-            : finding.action === "keep"
-              ? maskOnly
-                ? "redact"
-                : "replace"
-              : finding.action;
-        changed ||= finding.action !== next;
-        finding.action = next;
+        changed ||= finding.action !== action;
+        finding.action = action;
       }
   if (changed) void refreshPreview();
 }
