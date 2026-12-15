@@ -40,10 +40,7 @@ for (const site of sites) {
             article.dataset.testid = "assistant-message";
             content.dataset.cds = "Prose";
           }
-          if (fixtureSite === "grok") {
-            article.dataset.testid = "assistant-message";
-            content.classList.add("response-content-markdown");
-          }
+          if (fixtureSite === "grok") content.dataset.responseMarkdown = "true";
           if (fixtureSite === "deepseek")
             content.classList.add(
               "ds-markdown",
@@ -59,6 +56,8 @@ for (const site of sites) {
             article.append(model);
           } else article.append(content);
           const actions = document.createElement("div");
+          // The test finds the site's own Copy by this; Grok's and DeepSeek's
+          // profiles rely on their live markup, built below, instead
           actions.dataset.actions = "";
           const copy = document.createElement("button");
           copy.textContent = "Copy";
@@ -67,10 +66,36 @@ for (const site of sites) {
             () => void navigator.clipboard.writeText(value),
           );
           actions.append(copy);
-          (fixtureSite === "gemini"
-            ? article.querySelector("model-response")!
-            : article
-          ).append(actions);
+          if (fixtureSite === "grok") {
+            const response = document.createElement("div");
+            response.id = `response-${id}`;
+            const message = document.createElement("div");
+            message.dataset.testid = "assistant-message";
+            message.append(content);
+            const footer = document.createElement("div");
+            footer.dataset.testid = "response-footer-actions";
+            actions.setAttribute("role", "toolbar");
+            footer.append(actions);
+            response.append(message, footer);
+            article.append(response);
+          } else if (fixtureSite === "deepseek") {
+            const item = document.createElement("div");
+            item.dataset.virtualListItemKey = id;
+            const message = document.createElement("div");
+            message.className = "ds-message";
+            message.append(content);
+            const footer = document.createElement("div");
+            footer.className = "ds-flex";
+            actions.className = "ds-flex";
+            copy.className = "ds-button ds-button--icon";
+            footer.append(actions);
+            item.append(message, footer);
+            article.append(item);
+          } else
+            (fixtureSite === "gemini"
+              ? article.querySelector("model-response")!
+              : article
+            ).append(actions);
           document.querySelector("#answers")!.append(article);
         }
         answer("answer-one", answerText);

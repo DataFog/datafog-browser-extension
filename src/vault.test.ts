@@ -941,6 +941,60 @@ test("forget retires only the confirmed marker and rejects malformed markers", a
   expect(host.restore(markers[1]).restored).toBe(1);
 });
 
+test("a forgotten marker left in the draft doesn't stop other values from being masked", async () => {
+  await host.create("correct horse", null, true);
+  const saved = await host.replace(TEXT, 7, DEFAULT_SETTINGS);
+  const [gone, kept] = saved.text.match(/\[\[[A-Z0-9_]+\]\]/g)!;
+  await host.forget(gone);
+  const draft = `é ${gone} and ${kept}, [[MADE_UP]], then bob@example.net`;
+  const preview = await host.preview(draft, DEFAULT_SETTINGS, 7, 1, "policy");
+  expect(preview.findings.map((item) => item.original)).toEqual([
+    "bob@example.net",
+  ]);
+  expect(host.unresolvedIn(draft)).toEqual([]);
+  const at = draft.indexOf("bob@example.net");
+  const redacted = await host.select(
+    draft,
+    DEFAULT_SETTINGS,
+    7,
+    preview.previewId!,
+    "policy",
+    [],
+    [{ start: at, end: at + "bob@example.net".length }],
+  );
+  const chosen = await host.select(
+    draft,
+    DEFAULT_SETTINGS,
+    7,
+    redacted.previewId,
+    "policy",
+    [],
+  );
+  const applied = await host.apply(
+    draft,
+    7,
+    DEFAULT_SETTINGS,
+    chosen.previewId,
+    "policy",
+  );
+  expect(applied.text).toBe(
+    draft.replace("bob@example.net", chosen.findings[0].marker),
+  );
+  expect(host.restore(chosen.findings[0].marker).text).toBe("bob@example.net");
+});
+
+test("a direct replace keeps an unknown marker exactly as typed", async () => {
+  await host.create("correct horse", null, true);
+  const saved = await host.replace(
+    "[[EMAIL_ABCDEF]] jane@example.com",
+    7,
+    DEFAULT_SETTINGS,
+  );
+  expect(saved.text).toMatch(
+    /^\[\[EMAIL_ABCDEF\]\] \[\[EMAIL_[A-Z0-9]{6}\]\]$/,
+  );
+});
+
 test("uncertain forget reconciles before access and never reports an unconfirmed retirement", async () => {
   const { routing } = await host.create("correct horse", null, true);
   await host.automaticAccess(routing);

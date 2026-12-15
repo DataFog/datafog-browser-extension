@@ -55,6 +55,7 @@ export function phraseMatches(text: string, phrase: string) {
 export function addField(
   count: (phrase: string) => number,
   add: (phrase: string) => void,
+  listed: (phrase: string) => boolean = () => false,
 ) {
   const form = document.createElement("form");
   form.className = "maskadd";
@@ -77,7 +78,9 @@ export function addField(
     matches.textContent = !phrase
       ? ""
       : !n
-        ? "No match"
+        ? listed(phrase)
+          ? "Already listed"
+          : "No match"
         : n === 1
           ? "1 match"
           : n + " matches";

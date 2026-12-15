@@ -953,3 +953,43 @@ test("selecting text offers a one-time reversible mask in the badge", async ({
   const settings = await extension.options();
   await expect(settings.locator("#denylist-group .total")).toHaveText("0");
 });
+
+test("typing in Add text to mask stays in the badge when the site steals keystrokes", async ({
+  extension,
+}) => {
+  const chat = await extension.newChat({ site: "chatgpt" });
+  const badge = extension.badge(chat);
+  const composer = chat.locator("#prompt-textarea");
+  await composer.fill("Project Atlas launches Monday");
+  // Like signed-in ChatGPT, send keys typed outside a text field to the
+  // composer.
+  await chat.evaluate(() => {
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        const target = event.target;
+        if (
+          !(target instanceof HTMLElement) ||
+          !target.closest("input, textarea, [contenteditable]")
+        )
+          document.querySelector<HTMLElement>("#prompt-textarea")!.focus();
+      },
+      true,
+    );
+  });
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toContain("nothing found");
+  await badge.click(".dot");
+  await badge.click(".maskadd input");
+  await chat.keyboard.type("Atlas");
+  await expect
+    .poll(async () => (await badge.state(".maskadd span")).text)
+    .toBe("1 match");
+  await expect(composer).toHaveText("Project Atlas launches Monday");
+  await chat.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await badge.state(".preview")).text)
+    .toContain("Added by you");
+  await expect(composer).toHaveText("Project Atlas launches Monday");
+});
