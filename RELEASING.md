@@ -7,6 +7,16 @@ Releases are made by the maintainers.
    its lock file). Rename `## [Unreleased]` in `CHANGELOG.md` to
    `## [<version>] - YYYY-MM-DD`, and add an empty `## [Unreleased]` above it.
    Label the PR `no-changelog`, with `Changelog exemption: Release <version>.`
+
+   For a feature announcement, update the exact version, short summary and
+   optional bundled demo in [release-note.ts](src/release-note.ts). Omit
+   entries for routine fixes. Fresh installs use the welcome tour.
+
+   For opt-in release comparisons, prepend the approved public version in
+   [usage-schema.ts](src/usage-schema.ts) and verify the privacy disclosures.
+   Follow the [migration and deployment order](cloudflare/README.md#test-and-deploy)
+   before shipping. An unlisted build reports unversioned counts.
+
 2. Check it locally:
 
    ```sh
