@@ -68,6 +68,7 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
   if (!value || typeof value !== "object" || !("type" in value)) return false;
   switch (value.type) {
     case "insert":
+    case "insert-anyway":
     case "cancel":
     case "copy":
       return true;
@@ -174,7 +175,10 @@ export async function openPdfViewer(
       if (command.type === "copy") rejectPdfViewerCopy();
       return;
     }
-    if (command.type === "insert" && origin) {
+    if (
+      (command.type === "insert" || command.type === "insert-anyway") &&
+      origin
+    ) {
       void (async () => {
         try {
           const [active] = await chrome.tabs.query({

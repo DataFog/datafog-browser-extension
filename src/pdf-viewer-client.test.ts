@@ -101,6 +101,15 @@ describe("extension-owned PDF viewer bridge", () => {
       expect(callback).toHaveBeenCalledWith({ type: "insert" }),
     );
     expect(update).toHaveBeenCalledWith(3, { focused: true });
+
+    update.mockClear();
+    Channel.latest.listener?.({
+      data: { type: "command", command: { type: "insert-anyway" } },
+    });
+    await vi.waitFor(() =>
+      expect(callback).toHaveBeenCalledWith({ type: "insert-anyway" }),
+    );
+    expect(update).toHaveBeenCalledWith(3, { focused: true });
   });
   it("ignores unrecognized finding IDs and closes channel on cancellation", async () => {
     setup();

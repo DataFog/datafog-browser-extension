@@ -307,3 +307,35 @@ footer {
 .pdf-all {
   padding: 0 16px 10px;
 }
+.pdf-notice:not([hidden]) {
+  display: block;
+  margin: 0 16px 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--token-bg);
+  font-size: 12px;
+}
+.pdf-notice strong {
+  display: block;
+  color: var(--accent-text);
+}
+.pdf-hold:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 14px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--token-bg);
+  font-size: 12px;
+}
+.pdf-hold p {
+  margin: 0;
+}
+.pdf-hold button {
+  border-color: var(--line);
+  background: var(--surface);
+}

@@ -52,6 +52,8 @@
       </section>
       <aside>
         <h2 id="finding-count">Connecting to sidebar…</h2>
+        <p id="vault-down" class="pdf-notice" role="status" hidden></p>
+        <p id="model-down" class="pdf-notice" role="status" hidden></p>
         <div id="all-controls" class="pdf-all" hidden></div>
         <div class="finding-scroll">
           <table id="finding-table" aria-labelledby="finding-count" hidden>
@@ -59,6 +61,13 @@
           </table>
         </div>
         <div id="pdf-add"></div>
+        <div id="hold" class="pdf-hold" role="status" hidden>
+          <p>
+            Some text couldn't be checked and would go in as written. Insert and
+            Copy wait until you choose to include it.
+          </p>
+          <button id="insert-anyway" type="button">Insert anyway</button>
+        </div>
         <div class="actions">
           <button id="copy" type="button">Copy preview</button
           ><button id="insert" class="primary" type="button">

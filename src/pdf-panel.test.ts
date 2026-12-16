@@ -8,11 +8,12 @@ vi.mock("./usage-events", () => ({ recordUsage }));
 const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
+const viewerUpdate = vi.hoisted(() => vi.fn());
 const viewerReject = vi.hoisted(() => vi.fn());
 vi.mock("./pdf", () => ({ extractPdf: extraction, MAX_PDF_MB: 50 }));
 vi.mock("./pdf-viewer-client", () => ({
   closePdfViewer: vi.fn(),
-  updatePdfViewer: vi.fn(),
+  updatePdfViewer: viewerUpdate,
   openPdfViewer: viewerOpen,
   copyPdfViewerText: viewerCopy,
   rejectPdfViewerCopy: viewerReject,
@@ -468,6 +469,12 @@ test("with sends held, unchecked values wait for Insert anyway", async () => {
   expect(document.querySelector<HTMLButtonElement>("#pdf-copy")!.disabled).toBe(
     true,
   );
+  // Larger viewer snapshot reflects hold and preview readiness
+  get("pdf-larger").click();
+  expect(viewerOpen.mock.calls.at(-1)?.[0]).toMatchObject({
+    holding: true,
+    previewReady: true,
+  });
   get("pdf-insert-anyway").click();
   await vi.waitFor(() =>
     expect(get("pdf-tools").dataset.state).toBe("inserted"),
@@ -475,6 +482,54 @@ test("with sends held, unchecked values wait for Insert anyway", async () => {
   expect(send).toHaveBeenCalledWith(
     expect.objectContaining({ type: "pdf-insert" }),
   );
+});
+
+test("Insert and Copy are enabled again after choosing to insert anyway when review continues", async () => {
+  scanWith((text, usual) => ({
+    ...usual,
+    blockSends: true,
+    modelUnavailable: true,
+    unresolved: text.startsWith("Hello")
+      ? [{ start: 0, end: 5, entityType: "PERSON" }]
+      : [],
+  }));
+
+  choose();
+
+  await vi.waitFor(() => expect(get("pdf-hold").hidden).toBe(false));
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("1 page has"),
+  );
+  get("pdf-larger").click();
+  const onCommand = viewerOpen.mock.calls.at(-1)?.[1];
+  expect(viewerOpen.mock.calls.at(-1)?.[0]).toMatchObject({
+    holding: true,
+    previewReady: true,
+    modelDown: true,
+  });
+
+  // Fail the first insert attempt so review stays open, then re-toggle a finding to rebuild preview
+  send.mockImplementationOnce(async () => ({ error: "pdf_target_changed" }));
+  onCommand({ type: "insert-anyway" });
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toContain("pdf_target_changed"),
+  );
+  expect(get("pdf-hold").hidden).toBe(true);
+
+  // Trigger a fresh preview: Insert and Copy are enabled again in sidebar and viewer snapshot
+  onCommand({ type: "action", id: "0:6:22", action: "keep" });
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector<HTMLButtonElement>("#pdf-insert")!.disabled,
+    ).toBe(false),
+  );
+  expect(document.querySelector<HTMLButtonElement>("#pdf-copy")!.disabled).toBe(
+    false,
+  );
+  expect(viewerUpdate.mock.calls.at(-1)?.[0]).toMatchObject({
+    holding: false,
+    previewReady: true,
+  });
 });
 
 test("with sends held, a file with nothing unchecked inserts as usual", async () => {
