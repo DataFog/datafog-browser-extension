@@ -218,6 +218,67 @@ for (const site of sites) {
   });
 }
 
+test("a click on Show originals counts when the answer is rechecked mid-press", async ({
+  extension,
+}) => {
+  test.skip(
+    process.env.DATAFOG_EXPECT_SCOPED === "1",
+    "Scoped builds disable Show originals",
+  );
+  const chat = await extension.newChat({ site: "chatgpt" });
+  const badge = extension.badge(chat);
+  const composer = chat.locator(composers.chatgpt);
+  await composer.fill(EMAIL);
+  await expect.poll(async () => (await badge.state(".dot")).text).toBe("1");
+  await badge.click(".dot");
+  await badge.click(".pseudonymize");
+  await expect
+    .poll(() => composer.innerText())
+    .toMatch(/\[\[EMAIL_[A-Z0-9]+\]\]/);
+  const marker = (await composer.innerText()).trim();
+  await chat.evaluate((knownMarker) => {
+    const article = document.createElement("article");
+    article.id = "streamed";
+    const content = document.createElement("div");
+    content.dataset.messageAuthorRole = "assistant";
+    content.textContent = `Start ${knownMarker}`;
+    const actions = document.createElement("div");
+    actions.dataset.actions = "";
+    article.append(content, actions);
+    document.querySelector("#answers")!.append(article);
+  }, marker);
+  const control = extension.shadow(chat, "#streamed datafog-answer-control");
+  await expect(chat.locator("#streamed datafog-answer-control")).toBeVisible();
+  const { rect } = await control.state("button");
+  await chat.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+
+  // Change the text on the press, so every recheck lands before the release
+  await chat.evaluate((knownMarker) => {
+    document.addEventListener(
+      "mousedown",
+      () => {
+        const content = document.querySelector(
+          "#streamed [data-message-author-role]",
+        )!;
+        content.textContent = `First ${knownMarker}`;
+        setTimeout(() => {
+          content.textContent = `Second ${knownMarker}`;
+        }, 50);
+      },
+      { capture: true, once: true },
+    );
+  }, marker);
+  await chat.mouse.down();
+  await expect(chat.locator("#streamed")).toContainText("Second");
+  // Past the 200 ms between rechecks
+  await chat.waitForTimeout(400);
+  await chat.mouse.up();
+
+  await expect
+    .poll(async () => (await control.state("button")).text)
+    .toContain("Show placeholders");
+});
+
 test("copy with originals keeps a table and list in the clipboard", async ({
   extension,
 }) => {
