@@ -210,3 +210,77 @@ it("keeps original offsets for reverse keyboard selections and releases the sele
   renderPdfView(container, { ...source, sealed: true }, send);
   container.remove();
 });
+
+it("reuses selection listeners across renders and throttles scroll/resize to one frame", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const send = vi.fn();
+  const base: PdfViewerSnapshot = {
+    fileName: "one.pdf",
+    reviewId: "r",
+    revision: 1,
+    working: false,
+    status: "",
+    pageIndex: 0,
+    mode: "original",
+    pages: [
+      { pageNumber: 1, text: "First page text", warnings: [], findings: [] },
+      { pageNumber: 2, text: "Second page text", warnings: [], findings: [] },
+    ],
+  };
+  const addDoc = vi.spyOn(document, "addEventListener");
+  const addWin = vi.spyOn(window, "addEventListener");
+  const callbacks: FrameRequestCallback[] = [];
+  const raf = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockImplementation((cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
+  const cancel = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation(() => {});
+  try {
+    renderPdfView(container, base, send);
+    const bar = document.querySelector<HTMLElement>(".manual-bar")!;
+    const docAdds = addDoc.mock.calls.length;
+    const winAdds = addWin.mock.calls.length;
+
+    // Switching pages reuses the existing bar and listeners without rebinding
+    renderPdfView(container, { ...base, pageIndex: 1 }, send);
+    expect(document.querySelector<HTMLElement>(".manual-bar")).toBe(bar);
+    expect(addDoc).toHaveBeenCalledTimes(docAdds);
+    expect(addWin).toHaveBeenCalledTimes(winAdds);
+
+    // Selection against the re-rendered page still computes fresh offsets
+    const node = container.firstChild!;
+    window.getSelection()!.setBaseAndExtent(node, 0, node, 6);
+    for (let i = 0; i < 4; i++) {
+      window.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new Event("resize"));
+    }
+    expect(raf).toHaveBeenCalledOnce();
+    callbacks[0](16);
+    expect(bar.hidden).toBe(false);
+    bar.querySelector<HTMLButtonElement>("button.primary")!.click();
+    expect(send).toHaveBeenCalledWith({
+      type: "manual",
+      pageIndex: 1,
+      start: 0,
+      end: 6,
+    });
+
+    // Sealing cancels any pending frame and tears down the bar
+    window.dispatchEvent(new Event("scroll"));
+    expect(raf).toHaveBeenCalledTimes(2);
+    renderPdfView(container, { ...base, pageIndex: 1, sealed: true }, send);
+    expect(cancel).toHaveBeenCalledWith(2);
+    expect(document.querySelector(".manual-bar")).toBeNull();
+  } finally {
+    addDoc.mockRestore();
+    addWin.mockRestore();
+    raf.mockRestore();
+    cancel.mockRestore();
+    container.remove();
+  }
+});
