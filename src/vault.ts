@@ -792,34 +792,34 @@ export class VaultHost<V extends Vault = Vault> {
         this.deps.randomId(),
       ),
     );
-    const preview = plan.preview();
-    if (preview.transformations.length !== chosen.length) {
-      plan.discard();
-      throw failure("preview_expired");
-    }
-    for (const change of preview.transformations) {
-      const item = items.find(
-        (candidate) =>
-          candidate.action === "replace" &&
-          candidate.start === change.sourceUtf16Range.start &&
-          candidate.end === change.sourceUtf16Range.end,
-      );
-      if (!item) {
-        plan.discard();
+    try {
+      const preview = plan.preview();
+      if (preview.transformations.length !== chosen.length)
         throw failure("preview_expired");
+      for (const change of preview.transformations) {
+        const item = items.find(
+          (candidate) =>
+            candidate.action === "replace" &&
+            candidate.start === change.sourceUtf16Range.start &&
+            candidate.end === change.sourceUtf16Range.end,
+        );
+        if (!item) throw failure("preview_expired");
+        item.marker = preview.text.slice(
+          change.outputUtf16Range.start,
+          change.outputUtf16Range.end,
+        );
       }
-      item.marker = preview.text.slice(
-        change.outputUtf16Range.start,
-        change.outputUtf16Range.end,
-      );
+      this.review = {
+        ...review,
+        plan,
+        items: chosen.map((index) => items[index]),
+        ranges: chosen.map((index) => all.ranges[index]),
+        all: { items, ranges: all.ranges },
+      };
+    } catch (error) {
+      plan.discard();
+      throw error;
     }
-    this.review = {
-      ...review,
-      plan,
-      items: chosen.map((index) => items[index]),
-      ranges: chosen.map((index) => all.ranges[index]),
-      all: { items, ranges: all.ranges },
-    };
     const next = crypto.randomUUID();
     this.reservation = { ...reservation, id: next };
     return { findings: items, previewId: next };
@@ -1523,45 +1523,47 @@ export class VaultHost<V extends Vault = Vault> {
         waiting.text,
         found,
       );
-      if (turn !== this.turn) {
-        plan.discard();
-        return;
-      }
-      this.unresolved = { text: waiting.text, spans: unresolved };
-      const preview = plan.preview();
-      if (preview.transformations.length === 0) {
-        plan.discard();
-        this.error = "nothing_found";
-      } else {
-        this.review = {
-          tabId: waiting.tabId,
-          text: waiting.text,
-          settings: waiting.settings,
-          plan,
-          found,
-          ranges: preview.transformations.map(({ sourceByteRange }) => ({
-            start: sourceByteRange.start,
-            end: sourceByteRange.end,
-          })),
-          items: preview.transformations.map((item) => ({
-            start: item.sourceUtf16Range.start,
-            end: item.sourceUtf16Range.end,
-            entityType: labelOf(
-              preview.text.slice(
+      let retained = false;
+      try {
+        if (turn !== this.turn) return;
+        this.unresolved = { text: waiting.text, spans: unresolved };
+        const preview = plan.preview();
+        if (preview.transformations.length === 0) {
+          this.error = "nothing_found";
+        } else {
+          this.review = {
+            tabId: waiting.tabId,
+            text: waiting.text,
+            settings: waiting.settings,
+            plan,
+            found,
+            ranges: preview.transformations.map(({ sourceByteRange }) => ({
+              start: sourceByteRange.start,
+              end: sourceByteRange.end,
+            })),
+            items: preview.transformations.map((item) => ({
+              start: item.sourceUtf16Range.start,
+              end: item.sourceUtf16Range.end,
+              entityType: labelOf(
+                preview.text.slice(
+                  item.outputUtf16Range.start,
+                  item.outputUtf16Range.end,
+                ),
+              ),
+              original: waiting.text.slice(
+                item.sourceUtf16Range.start,
+                item.sourceUtf16Range.end,
+              ),
+              marker: preview.text.slice(
                 item.outputUtf16Range.start,
                 item.outputUtf16Range.end,
               ),
-            ),
-            original: waiting.text.slice(
-              item.sourceUtf16Range.start,
-              item.sourceUtf16Range.end,
-            ),
-            marker: preview.text.slice(
-              item.outputUtf16Range.start,
-              item.outputUtf16Range.end,
-            ),
-          })),
-        };
+            })),
+          };
+          retained = true;
+        }
+      } finally {
+        if (!retained) plan.discard();
       }
     } catch (error) {
       this.error = codeOf(error);

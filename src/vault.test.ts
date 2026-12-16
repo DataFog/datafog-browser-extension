@@ -1704,3 +1704,46 @@ test("localOriginal reads a marker in one restoreReport call and isOpen tracks w
   await host.lock(routing);
   expect(host.isOpen()).toBe(false);
 });
+
+test("discards the prepared plan if plan.preview throws in preview or select", async () => {
+  await host.create("correct horse", null, true);
+  const originalPrepareReview = owner.prepareReview.bind(owner);
+  vi.spyOn(owner, "prepareReview").mockImplementationOnce((...args) => {
+    const plan = originalPrepareReview(...args);
+    vi.spyOn(plan, "preview").mockImplementationOnce(() => {
+      throw Object.assign(new Error("preview_failed"), {
+        code: "preview_failed",
+      });
+    });
+    return plan;
+  });
+
+  await expect(
+    host.preview(TEXT, DEFAULT_SETTINGS, 1, 1, "v1"),
+  ).rejects.toMatchObject({ code: "preview_failed" });
+
+  // Core's single plan slot is free, so a follow-up preview succeeds.
+  const shown = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 2, "v1");
+  expect(shown.findings).toHaveLength(2);
+
+  const originalPrepare = owner.prepare.bind(owner);
+  vi.spyOn(owner, "prepare").mockImplementationOnce((...args) => {
+    const plan = originalPrepare(...args);
+    vi.spyOn(plan, "preview").mockImplementationOnce(() => {
+      throw Object.assign(new Error("select_preview_failed"), {
+        code: "select_preview_failed",
+      });
+    });
+    return plan;
+  });
+
+  await expect(
+    host.select(TEXT, DEFAULT_SETTINGS, 1, shown.previewId!, "v1", [
+      { start: shown.findings[0].start!, end: shown.findings[0].end! },
+    ]),
+  ).rejects.toMatchObject({ code: "select_preview_failed" });
+
+  // Core's single plan slot is still free after the failed select.
+  const recovered = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 3, "v1");
+  expect(recovered.findings).toHaveLength(2);
+});
