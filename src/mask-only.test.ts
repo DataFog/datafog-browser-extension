@@ -79,6 +79,22 @@ test("nothing found gives no preview to choose from", () => {
   expect(new MaskOnly().preview(text, [], 1, "v")).toEqual({ findings: [] });
 });
 
+test("sorts edits before applying even if findings are out of order", () => {
+  const review = new MaskOnly();
+  const { previewId } = review.preview(text, [found[1], found[0]], 1, "v");
+  expect(review.apply(text, 1, previewId!, "v")).toEqual({
+    text: "[EMAIL] and [EMAIL]",
+    edits: [
+      { start: 0, end: 6, replacement: "[EMAIL]" },
+      { start: 11, end: 17, replacement: "[EMAIL]" },
+    ],
+    applied: true,
+    replaced: 0,
+    redacted: 2,
+    saved: false,
+  });
+});
+
 const draft = {
   tabId: 1,
   url: "https://chatgpt.com/",

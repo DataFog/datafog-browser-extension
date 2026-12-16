@@ -67,6 +67,7 @@ export class ModelScanner {
       this.open = open;
       // A different model gets its own chance
       this.retryAt = 0;
+      this.down = false;
     });
     this.queue = next.catch(() => {});
     return next;
@@ -107,7 +108,10 @@ export class ModelScanner {
       return scanRules(text, entities, deny);
     }
     // Don't reload a failed model on every keystroke
-    if (this.now() < this.retryAt) return scanRules(text, entities, deny);
+    if (this.now() < this.retryAt) {
+      this.down = true;
+      return scanRules(text, entities, deny);
+    }
     try {
       const session = await this.ready();
       const result = await session.scan(text, scanConfig(entities, deny));

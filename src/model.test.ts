@@ -220,6 +220,51 @@ test("isn't unavailable when names and addresses are off", async () => {
   expect(scanner.unavailable).toBe(false);
 });
 
+test("stays unavailable if names and addresses turn back on during cooldown, then clears on recovery", async () => {
+  let now = 0;
+  let fail = true;
+  const open = vi.fn(async () => {
+    if (fail) throw new Error("model_load_failed");
+    const session = new FakeSession();
+    sessions.push(session);
+    return session;
+  });
+  scanner = new ModelScanner(open, () => now);
+
+  await scanner.scan("one", ["PERSON"]);
+  expect(scanner.unavailable).toBe(true);
+
+  await scanner.scan("two", ["EMAIL"]);
+  expect(scanner.unavailable).toBe(false);
+
+  now = MODEL_RETRY_MS - 1;
+  await scanner.scan("three", ["PERSON"]);
+  expect(open).toHaveBeenCalledOnce();
+  expect(scanner.unavailable).toBe(true);
+
+  fail = false;
+  now = MODEL_RETRY_MS;
+  const recovered = scanner.scan("four", ["PERSON"]);
+  await settle();
+  sessions[0].next();
+  expect(await recovered).toEqual([NAME]);
+  expect(scanner.unavailable).toBe(false);
+});
+
+test("clears unavailable when switching to another model", async () => {
+  scanner = new ModelScanner(
+    async () => {
+      throw new Error("model_load_failed");
+    },
+    () => 0,
+  );
+  await scanner.scan("one", ["PERSON"]);
+  expect(scanner.unavailable).toBe(true);
+
+  await scanner.selectModel(async () => new FakeSession());
+  expect(scanner.unavailable).toBe(false);
+});
+
 test("passes deny list phrases to the model's scan", async () => {
   const scan = scanner.scan("Project Atlas", ["PERSON"], ["Project Atlas"]);
   await settle();

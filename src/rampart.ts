@@ -142,14 +142,15 @@ export class RampartSession implements ModelSession {
   >();
   private constructor(private readonly worker: Worker) {
     worker.addEventListener("message", ({ data }) => {
+      if (data.error) {
+        this.fail();
+        return;
+      }
       const pending = this.pending.get(data.id);
       if (!pending) return;
       this.pending.delete(data.id);
       clearTimeout(pending.timer);
-      if (data.error) {
-        this.status = "error";
-        pending.reject(new Error("rampart_failed"));
-      } else pending.resolve(data.spans);
+      pending.resolve(data.spans);
     });
     worker.addEventListener("error", () => this.fail());
     worker.addEventListener("messageerror", () => this.fail());
@@ -169,6 +170,8 @@ export class RampartSession implements ModelSession {
     }
   }
   private request(text: string): Promise<Span[]> {
+    if (this.status !== "ready")
+      return Promise.reject(new Error("rampart_failed"));
     const id = this.sequence++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.fail(), 120_000);
