@@ -19,6 +19,7 @@ const HERE = "datafog-content-here";
 
 let retired = false;
 const retirements: (() => void)[] = [];
+let helloListener: AbortController | null = null;
 
 /** Whether this copy's extension context still works. */
 function live(): boolean {
@@ -41,18 +42,27 @@ export function claimPage(): boolean {
   document.dispatchEvent(new Event(HELLO));
   document.removeEventListener(HERE, here);
   if (answered) return false;
-  document.addEventListener(HELLO, () => {
-    if (retired) return;
-    if (live()) document.dispatchEvent(new Event(HERE));
-    else retire();
-  });
+  helloListener?.abort();
+  helloListener = new AbortController();
+  document.addEventListener(
+    HELLO,
+    () => {
+      if (retired) return;
+      if (live()) document.dispatchEvent(new Event(HERE));
+      else retire();
+    },
+    { signal: helloListener.signal },
+  );
   return true;
 }
 
 /** Stop this copy: it no longer blocks sends or shows anything. */
 function retire(): void {
+  if (retired) return;
   retired = true;
-  for (const undo of retirements) {
+  helloListener?.abort();
+  helloListener = null;
+  for (const undo of retirements.splice(0)) {
     try {
       undo();
     } catch {
@@ -67,6 +77,14 @@ function retire(): void {
  * @param undo What to take down.
  */
 export function onRetire(undo: () => void): void {
+  if (retired) {
+    try {
+      undo();
+    } catch {
+      // Best effort: an orphaned copy can't do much
+    }
+    return;
+  }
   retirements.push(undo);
 }
 

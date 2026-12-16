@@ -120,3 +120,29 @@ test("clicks the chat form's send button", () => {
   clickSend(document.querySelector("textarea")!);
   expect(click).toHaveBeenCalledOnce();
 });
+
+test("returned dispose callback removes all page capture listeners", () => {
+  const localSend = vi.fn(() => false);
+  const localFiles = vi.fn();
+  const localPopupKey = vi.fn(() => true);
+  const dispose = watchPage(() => document.querySelector("textarea"), {
+    send: localSend,
+    files: localFiles,
+    popupKey: localPopupKey,
+  });
+
+  dispose();
+
+  const box = document.querySelector("textarea")!;
+  expect(fire(box, "keydown", { key: "Enter" })).toBe(true);
+  expect(fire(box, "keydown", { key: "Escape" })).toBe(true);
+  document.querySelector<HTMLElement>("#go")!.click();
+  fire(document.querySelector("#chat")!, "submit");
+  fire(document.querySelector('input[type="file"]')!, "change");
+  fire(box, "paste", { clipboardData: { files: [{}] } });
+  fire(document.body, "drop", { dataTransfer: { types: ["Files"] } });
+
+  expect(localSend).not.toHaveBeenCalled();
+  expect(localFiles).not.toHaveBeenCalled();
+  expect(localPopupKey).not.toHaveBeenCalled();
+});

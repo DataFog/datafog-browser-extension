@@ -61,9 +61,13 @@ const FIND_TIMEOUT_MS = 10_000;
 if (!claimPage()) throw new Error("datafog is already running on this page");
 
 const site = siteFor(location.hostname);
+const lifecycle = new AbortController();
 
 let composer: HTMLElement | null = null;
+let composerListeners: AbortController | null = null;
 let timer: number | undefined;
+let retryTimer: number | undefined;
+let pasteTimer: number | undefined;
 let seq = 0;
 let lastScanned = "";
 let lastContent = "";
@@ -120,9 +124,17 @@ let policyRefresh = 0;
  */
 async function retrySettings(): ReturnType<typeof loadSettings> {
   for (let attempt = 0; ; attempt++) {
-    await new Promise((resolve) =>
-      window.setTimeout(resolve, 250 * 2 ** attempt),
-    );
+    if (isRetired()) throw new Error("retired");
+    await new Promise<void>((resolve) => {
+      retryTimer = window.setTimeout(
+        () => {
+          retryTimer = undefined;
+          resolve();
+        },
+        250 * 2 ** attempt,
+      );
+    });
+    if (isRetired()) throw new Error("retired");
     try {
       return await loadSettings(location.hostname);
     } catch (error) {
@@ -131,7 +143,7 @@ async function retrySettings(): ReturnType<typeof loadSettings> {
   }
 }
 function applySettings(settings: Awaited<ReturnType<typeof loadSettings>>) {
-  if (policyRefresh !== 0) return;
+  if (isRetired() || policyRefresh !== 0) return;
   enabled = settings.enabled;
   autoReplaceOnPaste = settings.autoReplaceOnPaste;
   expectedPolicyVersion = settings.policyVersion ?? expectedPolicyVersion;
@@ -139,7 +151,7 @@ function applySettings(settings: Awaited<ReturnType<typeof loadSettings>>) {
 }
 const settingsLoaded = loadSettings(location.hostname).then(applySettings, () =>
   retrySettings().then(applySettings, () => {
-    if (policyRefresh === 0) settingsError = true;
+    if (!isRetired() && policyRefresh === 0) settingsError = true;
   }),
 );
 
@@ -250,7 +262,7 @@ async function ask<T extends object>(
  */
 async function scanNow(force = false): Promise<void> {
   await settingsLoaded;
-  if (!composer) return;
+  if (isRetired() || !composer) return;
   if (settingsError) {
     scanState = {
       kind: "unavailable",
@@ -309,7 +321,13 @@ async function scanNow(force = false): Promise<void> {
         }
       : {}),
   });
-  if (mine !== seq || composer === null || readText(composer) !== text) return;
+  if (
+    isRetired() ||
+    mine !== seq ||
+    composer === null ||
+    readText(composer) !== text
+  )
+    return;
   if ("error" in response) {
     badge.show({ kind: "failed", code: response.error });
     scanState = { kind: "unavailable", text, code: response.error };
@@ -473,6 +491,7 @@ function holdForScan(text: string): void {
   window.clearTimeout(timer);
   // Never trap a message behind a scan that doesn't answer
   holdTimer = window.setTimeout(() => {
+    if (isRetired()) return;
     seq++;
     scanState = { kind: "unavailable", text, code: "scan_timeout" };
     badge.show({ kind: "failed", code: "scan_timeout" });
@@ -1253,14 +1272,19 @@ function answerText(element: HTMLElement | null): string | null {
  */
 const pdfDocumentId = crypto.randomUUID();
 // Returning to an earlier URL must not resurrect an old PDF insertion target.
-window.addEventListener("popstate", () => {
-  revision++;
-});
+window.addEventListener(
+  "popstate",
+  () => {
+    revision++;
+  },
+  { signal: lifecycle.signal },
+);
 (window as Window & { navigation?: EventTarget }).navigation?.addEventListener(
   "currententrychange",
   () => {
     revision++;
   },
+  { signal: lifecycle.signal },
 );
 async function answer(request: TabRequest): Promise<object> {
   if (request.type === "pdf-draft") {
@@ -1417,6 +1441,10 @@ function redoRedaction(): void {
  * @param element The chat box.
  */
 function bind(element: HTMLElement): void {
+  composerListeners?.abort();
+  composerListeners = new AbortController();
+  const { signal } = composerListeners;
+  window.clearTimeout(pasteTimer);
   composer = element;
   phrases = [];
   badge.resetDraft();
@@ -1426,9 +1454,13 @@ function bind(element: HTMLElement): void {
   newContent(element);
   // The outer chat box outlasts changes to the editor inside
   badge.attach(element.closest(site.box) ?? element);
-  element.addEventListener("input", () => {
-    schedule(DEBOUNCE_MS);
-  });
+  element.addEventListener(
+    "input",
+    () => {
+      schedule(DEBOUNCE_MS);
+    },
+    { signal },
+  );
   edits.disconnect();
   edits.observe(element, {
     characterData: true,
@@ -1442,8 +1474,9 @@ function bind(element: HTMLElement): void {
     () => {
       const before = readText(element);
       const paste = ++pasteEvent;
-      window.setTimeout(() => {
-        if (paste !== pasteEvent || composer !== element) return;
+      window.clearTimeout(pasteTimer);
+      pasteTimer = window.setTimeout(() => {
+        if (isRetired() || paste !== pasteEvent || composer !== element) return;
         const text = readText(element);
         schedule(0);
         // schedule may discover a provider edit without an input event.
@@ -1451,11 +1484,12 @@ function bind(element: HTMLElement): void {
           pasteIntent = { element, text, revision };
       }, 0);
     },
-    true,
+    { capture: true, signal },
   );
   void ask({ type: "protection", protected: true });
   void ask<BlockSendsResponse>({ type: "block-sends" }).then((response) => {
-    if (!("error" in response)) blockSends = response.blockSends;
+    if (!isRetired() && !("error" in response))
+      blockSends = response.blockSends;
   });
   void scanNow(true);
 }
@@ -1463,22 +1497,38 @@ function bind(element: HTMLElement): void {
 // ChatGPT re-renders the chat box when switching conversations, and moves it
 // between layouts, such as to the middle of a new chat, without resizing it
 const composers = new MutationObserver(() => {
+  if (isRetired()) return;
   const element = findComposer();
   if (element && element !== composer) bind(element);
   else badge.reposition();
 });
 composers.observe(document.documentElement, { childList: true, subtree: true });
 
-chrome.runtime.onMessage.addListener(
-  (request: TabRequest, _sender, respond) => {
-    void answer(request).then(respond);
-    return true;
-  },
-);
+const onMessage = (
+  request: TabRequest,
+  _sender: chrome.runtime.MessageSender,
+  respond: (response?: unknown) => void,
+): boolean => {
+  if (isRetired()) return false;
+  void answer(request)
+    .then(respond)
+    .catch(() => {
+      try {
+        respond({ error: "content_failed" });
+      } catch {
+        // Response channel may already be closed
+      }
+    });
+  return true;
+};
+chrome.runtime.onMessage.addListener(onMessage);
 
 // Only bootstrap notices are read here; policy itself comes from encrypted storage.
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local") return;
+const onStorageChanged = (
+  changes: Record<string, chrome.storage.StorageChange>,
+  area: string,
+): void => {
+  if (isRetired() || area !== "local") return;
   if (PENDING_UPDATE in changes && missing && !composer) void warnMissing();
   if (
     "policyVersion" in changes &&
@@ -1486,20 +1536,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   )
     expectedPolicyVersion = changes.policyVersion.newValue;
   if ("settings" in changes || "policyVersion" in changes) void refreshPolicy();
-});
+};
+chrome.storage.onChanged.addListener(onStorageChanged);
 
 const answerVisibility = watchAnswers(site, async (text) =>
   ask({ type: "restore", text }),
 );
-
-// Handed over to a newer copy: take down everything this copy shows
-onRetire(() => {
-  window.clearTimeout(timer);
-  composers.disconnect();
-  edits.disconnect();
-  answerVisibility.dispose();
-  badge.destroy();
-});
 
 /** Whether the chat box went unfound for the whole wait. */
 let missing = false;
@@ -1509,12 +1551,13 @@ let missing = false;
  * waiting.
  */
 async function warnMissing(): Promise<void> {
+  if (isRetired()) return;
   const response = await ask<{ updateReady?: boolean }>({
     type: "protection",
     protected: false,
   });
   // Found while asking
-  if (composer) return;
+  if (isRetired() || composer) return;
   const ready = !("error" in response) && response.updateReady === true;
   badge.show({
     kind: "failed",
@@ -1522,18 +1565,48 @@ async function warnMissing(): Promise<void> {
   });
 }
 
-watchPage(() => composer, {
+const stopWatchingPage = watchPage(() => composer, {
   send: allowSend,
-  files: () => badge.warnFiles(true),
-  popupKey: (event) => badge.keyboard(event),
+  files: () => {
+    if (!isRetired()) badge.warnFiles(true);
+  },
+  popupKey: (event) => !isRetired() && badge.keyboard(event),
 });
 
 const initial = findComposer();
 if (initial) bind(initial);
 
-window.setTimeout(() => {
-  if (composer) return;
+const findTimer = window.setTimeout(() => {
+  if (isRetired() || composer) return;
   missing = true;
 
   void warnMissing();
 }, FIND_TIMEOUT_MS);
+
+// Handed over to a newer copy: take down everything this copy owns
+onRetire(() => {
+  lifecycle.abort();
+  composerListeners?.abort();
+  composerListeners = null;
+  composer = null;
+  window.clearTimeout(timer);
+  window.clearTimeout(retryTimer);
+  window.clearTimeout(pasteTimer);
+  window.clearTimeout(findTimer);
+  dropHeldSend();
+  stopWatchingPage();
+  composers.disconnect();
+  edits.disconnect();
+  answerVisibility.dispose();
+  badge.destroy();
+  try {
+    chrome.runtime?.onMessage?.removeListener?.(onMessage);
+  } catch {
+    // Best effort: an orphaned copy's extension context may already be gone
+  }
+  try {
+    chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
+  } catch {
+    // Best effort: an orphaned copy's extension context may already be gone
+  }
+});

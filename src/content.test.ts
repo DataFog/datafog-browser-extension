@@ -2568,3 +2568,165 @@ test("without the vault, a paste isn't masked automatically", async () => {
   ).toBe(false);
   expect(box.value).toBe("my email is jane@example.com");
 });
+
+test("retiring clears timers and detaches Chrome listeners, and onMessage catches errors", async () => {
+  const removeMessage = vi.fn();
+  const removeStorage = vi.fn();
+  const seen: Request[] = [];
+  await start(
+    async (request) => {
+      seen.push(request);
+      return {};
+    },
+    "<div></div>",
+    true,
+    () => {
+      Object.assign(chrome.runtime.onMessage, {
+        removeListener: removeMessage,
+      });
+      Object.assign(chrome.storage.onChanged, {
+        removeListener: removeStorage,
+      });
+    },
+  );
+
+  // Trigger a thrown error inside answer() to verify onMessage catches it
+  const walker = vi
+    .spyOn(document, "createTreeWalker")
+    .mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+  const bad = await fromWorker({ type: "latest-answer" });
+  walker.mockRestore();
+  expect(bad).toEqual({ error: "content_failed" });
+
+  // Retire the copy before FIND_TIMEOUT_MS fires
+  document.dispatchEvent(new Event("datafog-content-hello"));
+  expect(removeMessage).toHaveBeenCalledWith(tabListener);
+  expect(removeStorage).toHaveBeenCalledWith(storageListener);
+  expect(tabListener({ type: "chat-text" }, {}, () => {})).toBe(false);
+
+  seen.length = 0;
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(seen).toEqual([]);
+  expect(document.querySelector("datafog-badge")).toBeNull();
+});
+
+test("retiring cancels a held-send timeout", async () => {
+  const { box } = await startBlocking(() => new Promise(() => {}));
+  const oldRoot = document.querySelector("datafog-badge")!.shadowRoot!;
+  box.value = "jane@example.com";
+  expect(pressEnter(box)).toBe(false);
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+  document.dispatchEvent(new Event("datafog-content-hello"));
+  expect(vi.getTimerCount()).toBe(0);
+
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(oldRoot.querySelector(".note")!.textContent).not.toContain(
+    "scan_timeout",
+  );
+  expect(document.querySelector("datafog-badge")).toBeNull();
+});
+
+test("the new content script still handles Enter, Escape, and paste after the old one retires", async () => {
+  const box = await start(
+    async (request) => replacementReply(request),
+    SEND_PAGE,
+  );
+  const sent = watchSent();
+  savedSettings.autoReplaceOnPaste = true;
+  await fromWorker({ type: "recheck" });
+  await vi.advanceTimersByTimeAsync(0);
+
+  // Open the old copy's popup via an intercepted Enter before retirement
+  await type(box, "jane@example.com");
+  expect(pressEnter(box)).toBe(false);
+  const oldRoot = document.querySelector("datafog-badge")!.shadowRoot!;
+  expect(oldRoot.querySelector<HTMLElement>(".panel")!.hidden).toBe(false);
+
+  // Simulate an update: load a fresh copy on the same DOM while the old one is orphaned
+  vi.resetModules();
+  const seen: Request[] = [];
+  const secondSend = vi.fn((request: Request) => {
+    if (request.type === "settings-get") return Promise.resolve(savedSettings);
+    seen.push(request);
+    return Promise.resolve(replacementReply(request));
+  });
+  Object.assign(globalThis, {
+    chrome: {
+      storage: {
+        local: { get: async () => ({ settings: { off: [] } }) },
+        onChanged: {
+          addListener: (added: StorageListener) => (storageListener = added),
+          removeListener: vi.fn(),
+        },
+      },
+      runtime: {
+        sendMessage: secondSend,
+        onMessage: {
+          addListener: (added: TabListener) => (tabListener = added),
+          removeListener: vi.fn(),
+        },
+      },
+    },
+  });
+  await import("./content");
+  await vi.advanceTimersByTimeAsync(0);
+
+  // Only the new copy's badge remains
+  expect(document.querySelectorAll("datafog-badge")).toHaveLength(1);
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const panel = root.querySelector<HTMLElement>(".panel")!;
+  expect(panel.hidden).toBe(true);
+  seen.length = 0;
+
+  // Enter is handled by the new copy: opens its popup rather than being swallowed by the old copy
+  expect(
+    box.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  ).toBe(false);
+  expect(panel.hidden).toBe(false);
+  expect(seen.filter((request) => request.type === "apply")).toHaveLength(0);
+
+  // Escape is handled by the new copy: closes its popup
+  expect(
+    box.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  ).toBe(false);
+  expect(panel.hidden).toBe(true);
+
+  // Enter again opens the popup, and a second Enter confirms replacement once via the new copy
+  expect(pressEnter(box)).toBe(false);
+  expect(panel.hidden).toBe(false);
+  expect(pressEnter(box)).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen.filter((request) => request.type === "apply")).toHaveLength(1);
+  expect(box.value).toBe("[[EMAIL_A]]");
+  expect(sent).toHaveBeenCalledOnce();
+
+  // Paste is handled solely by the new copy
+  await type(box, "");
+  seen.length = 0;
+  await pasteText(box, "jane@example.com");
+  expect(
+    seen.filter(
+      (request) =>
+        request.type === "scan" && request.text === "jane@example.com",
+    ),
+  ).toHaveLength(1);
+  expect(
+    seen.filter((request) => request.type === "pseudonymize"),
+  ).toHaveLength(1);
+  expect(box.value).toBe("[[EMAIL_A]]");
+});
