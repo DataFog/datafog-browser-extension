@@ -3,10 +3,10 @@ import { recordUsage } from "./usage-events";
 /** Classify locally. The error code and any Core detail never leave this call. */
 export function recordProcessingFailure(
   operation: "mask" | "pdf" | "restore",
-  error: unknown,
+  error?: string,
 ): void {
   // codeOf() may append a Core detail such as "vault.storage_failed (storage_failed)".
-  const code = typeof error === "string" ? error.split(" (", 1)[0] : "";
+  const code = error ? error.split(" (", 1)[0] : "";
   if (code === "vault.cancelled" || code === "model.cancelled") return;
   if (
     code.startsWith("vault_") ||
