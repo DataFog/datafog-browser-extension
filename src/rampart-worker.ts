@@ -17,14 +17,18 @@ env.localModelPath = new URL("./", import.meta.url).href;
 env.backends.onnx.wasm!.wasmPaths = new URL("./", import.meta.url).href;
 env.backends.onnx.wasm!.numThreads = 1;
 env.backends.onnx.wasm!.proxy = false;
-const classifier = loadNerClassifier({ model: "model", device: "wasm" });
+const classifier = loadNerClassifier({ model: "model", device: "wasm" }).then(
+  indexedClassifier,
+);
+// Surface load failures on scan requests rather than as unhandled rejections.
+classifier.catch(() => {});
 let queue = Promise.resolve();
 self.addEventListener(
   "message",
   ({ data }: MessageEvent<{ id: number; text: string }>) => {
     queue = queue.then(async () => {
       try {
-        const loaded = indexedClassifier(await classifier);
+        const loaded = await classifier;
         // Normalize before heuristic premasking so a UUID cannot first become
         // disjoint fragments. All replacements preserve original UTF-16 length.
         const input = rampartModelInput(data.text);

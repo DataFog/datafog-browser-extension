@@ -1,6 +1,14 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Span } from "@nationaldesignstudio/rampart";
-import { rampartFindings } from "./rampart";
+import { rampartFindings, RampartSession } from "./rampart";
+
+vi.mock("./detect", () => ({
+  scanRules: vi.fn(async () => []),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 const span = (text: string, value: string, label: Span["label"]): Span => ({
   start: text.indexOf(value),
   end: text.indexOf(value) + value.length,
@@ -96,4 +104,70 @@ test("SDK name particle repair cannot turn a heading suffix into a name", () => 
     rampartFindings(name, [span(name, name, "SURNAME")], ["PERSON"])[0]
       .matchedText,
   ).toBe(name);
+});
+
+test("terminates the worker on error and rejects subsequent scans immediately", async () => {
+  const posted: { id: number; text: string }[] = [];
+  let terminated = 0;
+  class FakeWorker extends EventTarget {
+    postMessage(data: { id: number; text: string }) {
+      posted.push(data);
+      const reply =
+        data.id === 0
+          ? { id: data.id, spans: [] }
+          : { id: data.id, error: "rampart_failed" };
+      queueMicrotask(() =>
+        this.dispatchEvent(new MessageEvent("message", { data: reply })),
+      );
+    }
+    terminate() {
+      terminated++;
+    }
+  }
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("chrome", {
+    runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
+  });
+
+  const session = await RampartSession.open();
+  await expect(session.scan("Ann", { entities: ["PERSON"] })).rejects.toThrow(
+    "rampart_failed",
+  );
+  expect(session.status).toBe("error");
+  expect(terminated).toBe(1);
+
+  const countBefore = posted.length;
+  await expect(session.scan("Ann", { entities: ["PERSON"] })).rejects.toThrow(
+    "rampart_failed",
+  );
+  expect(posted.length).toBe(countBefore);
+});
+
+test("rejects immediately when scanning a closed RampartSession", async () => {
+  let posted = 0;
+  class FakeWorker extends EventTarget {
+    postMessage(data: { id: number; text: string }) {
+      posted++;
+      queueMicrotask(() =>
+        this.dispatchEvent(
+          new MessageEvent("message", { data: { id: data.id, spans: [] } }),
+        ),
+      );
+    }
+    terminate() {}
+  }
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("chrome", {
+    runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
+  });
+
+  const session = await RampartSession.open();
+  session.close();
+  expect(session.status).toBe("closed");
+
+  const countBefore = posted;
+  await expect(session.scan("Ann", { entities: ["PERSON"] })).rejects.toThrow(
+    "rampart_failed",
+  );
+  expect(posted).toBe(countBefore);
 });
