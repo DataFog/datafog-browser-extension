@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Check drafts for names and addresses about twice as fast. Each check ran the detection model twice on the same text.
+
 ## [1.4.0] - 2026-12-15
 
 - Mask selected text from the right-click menu. This replaces the button that appeared beside a selection.

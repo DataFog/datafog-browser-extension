@@ -1,8 +1,8 @@
 /** The offscreen boundary serializes encrypted state and fails closed. */
 import { beforeEach, expect, test, vi } from "vitest";
-import { checkFindings, redact } from "./detect";
+import { checkFindings, redact, workspaceFindings } from "./detect";
 import type { OffscreenRequest, PdfFinding, Request } from "./messages";
-import { DEFAULT_SETTINGS } from "./settings";
+import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
 const state = vi.hoisted(() => ({
   route: { recordId: "record", namespace: "namespace" },
@@ -23,6 +23,9 @@ const state = vi.hoisted(() => ({
   select: vi.fn(async () => ({ findings: [], previewId: "selected" })),
   unresolvedIn: vi.fn((_text: string): unknown[] => []),
   modelDown: false,
+  modelScan: vi.fn(async () => []),
+  findings: undefined as
+    ((text: string, settings: Settings) => Promise<unknown>) | undefined,
   forget: vi.fn(async () => {}),
   preview: vi.fn(async () => ({
     findings: [
@@ -58,7 +61,7 @@ vi.mock("./detect", () => ({
 vi.mock("@datafog/wasm/cnn", () => ({ CnnSession: { open: vi.fn() } }));
 vi.mock("./model", () => ({
   ModelScanner: class {
-    scan = vi.fn(async () => []);
+    scan = state.modelScan;
     selectModel = vi.fn(async () => {});
     get unavailable() {
       return state.modelDown;
@@ -82,6 +85,9 @@ vi.mock("./device", () => ({
 }));
 vi.mock("./vault", () => ({
   VaultHost: class {
+    constructor(deps: { findings: typeof state.findings }) {
+      state.findings = deps.findings;
+    }
     automaticAccess = state.access;
     create = state.create;
     replace = state.replace;
@@ -676,6 +682,32 @@ test("reports values set aside by detection and by the review, alongside the res
     },
   );
   expect(state.unresolvedIn).toHaveBeenCalledWith("a@b.co");
+});
+
+test("scans a draft once for both its review and its counts", async () => {
+  const text = "Ann";
+  for (const scans of [1, 2]) {
+    vi.mocked(workspaceFindings).mockImplementationOnce(
+      async (draft, { entities, denylist }, scanner) => {
+        await scanner(draft, entities, denylist);
+        return [];
+      },
+    );
+    vi.mocked(checkFindings).mockImplementationOnce(
+      async (draft, { entities, denylist }, scanner) => {
+        await scanner(draft, entities, denylist);
+        return { counts: {}, unresolved: [] };
+      },
+    );
+    state.preview.mockImplementationOnce(async () => {
+      await state.findings?.(text, DEFAULT_SETTINGS);
+      return { findings: [], previewId: "preview-a" };
+    });
+    await forward({ type: "scan", seq: scans, text });
+    expect(workspaceFindings).toHaveBeenCalledTimes(scans);
+    // Nothing is kept for the next request, even for the same text
+    expect(state.modelScan).toHaveBeenCalledTimes(scans);
+  }
 });
 
 test("says when names and addresses weren't checked because the model is down", async () => {
