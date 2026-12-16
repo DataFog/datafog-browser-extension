@@ -23,12 +23,16 @@ export interface PageEvents {
  * @param findComposer Finds the current chat box.
  * @param events Called as things happen.
  * @param site The chat site.
+ * @returns Stop watching and remove all document listeners.
  */
 export function watchPage(
   findComposer: () => HTMLElement | null,
   events: PageEvents,
   site: Site = siteFor(location.hostname),
-): void {
+): () => void {
+  const controller = new AbortController();
+  const capture = { capture: true, signal: controller.signal };
+
   const inForm = (target: EventTarget | null): boolean => {
     const composer = findComposer();
     return (
@@ -60,7 +64,7 @@ export function watchPage(
       if (event.key === "Enter" && !newline && inForm(event.target))
         ask(event, event.repeat);
     },
-    true,
+    capture,
   );
   document.addEventListener(
     "click",
@@ -70,14 +74,14 @@ export function watchPage(
         target instanceof Element ? target.closest(site.sendButtons) : null;
       if (button && inForm(button)) ask(event);
     },
-    true,
+    capture,
   );
   document.addEventListener(
     "submit",
     (event) => {
       if (inForm(event.target)) ask(event);
     },
-    true,
+    capture,
   );
 
   document.addEventListener(
@@ -86,14 +90,14 @@ export function watchPage(
       if (target instanceof HTMLInputElement && target.type === "file")
         events.files();
     },
-    true,
+    capture,
   );
   document.addEventListener(
     "paste",
     ({ clipboardData }) => {
       if (clipboardData?.files.length) events.files();
     },
-    true,
+    capture,
   );
   // Chat sites take a dropped file anywhere on the page
   document.addEventListener(
@@ -101,8 +105,10 @@ export function watchPage(
     ({ dataTransfer }) => {
       if (dataTransfer?.types.includes("Files")) events.files();
     },
-    true,
+    capture,
   );
+
+  return () => controller.abort();
 }
 
 /**
