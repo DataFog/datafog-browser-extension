@@ -851,3 +851,32 @@ test("does not shortcut access when the vault is closed or deleted", async () =>
   expect(state.access).toHaveBeenCalledTimes(3);
   expect(state.readRouting).toHaveBeenCalledTimes(3);
 });
+
+test("forget-original prunes the marker from preferences without failing on index errors", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: DEFAULT_SETTINGS,
+    markers: ["[[EMAIL_111111]]", "[[EMAIL_222222]]"],
+  };
+
+  expect(
+    await sendMessage({
+      request: { type: "forget-original", marker: "[[EMAIL_111111]]" },
+      routing,
+    }),
+  ).toEqual({ result: { saved: true } });
+  expect(state.preferences).toMatchObject({
+    markers: ["[[EMAIL_222222]]"],
+  });
+
+  // A failed index write must not misreport a committed retirement as failed.
+  state.write.mockRejectedValueOnce(new Error("disk"));
+  expect(
+    await sendMessage({
+      request: { type: "forget-original", marker: "[[EMAIL_222222]]" },
+      routing,
+    }),
+  ).toEqual({ result: { saved: true } });
+});

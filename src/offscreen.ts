@@ -770,6 +770,18 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       break;
     case "forget-original":
       await host.forget(request.marker);
+      if (stored.markers.includes(request.marker)) {
+        try {
+          await commitPreferences({
+            ...stored,
+            markers: stored.markers.filter(
+              (marker) => marker !== request.marker,
+            ),
+          });
+        } catch {
+          // The mapping retirement already succeeded; keep the response truthful.
+        }
+      }
       result = { saved: true };
       break;
     case "vault-status":
