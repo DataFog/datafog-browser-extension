@@ -32,6 +32,7 @@ let workspace: Workspace;
 let owner: FakeOwner;
 let vault: Vault;
 let notify: ReturnType<typeof vi.fn<() => void>>;
+let storePresent: boolean;
 let deleteStore: ReturnType<typeof vi.fn<(name: string) => Promise<void>>>;
 let host: VaultHost;
 let devices: FakeDevices;
@@ -201,8 +202,10 @@ beforeEach(() => {
   now = 1_000_000;
   slots = [];
   profile = "password-or-device";
+  storePresent = false;
   vault = {
     create: vi.fn(async (_name, _password, options) => {
+      storePresent = true;
       slots = (options?.devices ?? []).map(keyIdOf);
       return { created: true as const, receipt: RECEIPT };
     }),
@@ -234,7 +237,9 @@ beforeEach(() => {
   };
   scanning = Promise.resolve();
   notify = vi.fn<() => void>();
-  deleteStore = vi.fn(async () => {});
+  deleteStore = vi.fn(async () => {
+    storePresent = false;
+  });
   host = new VaultHost({
     newVault: () => vault,
     devices,
@@ -253,6 +258,7 @@ beforeEach(() => {
       return workspaceFindings(text, settings, scanRules);
     },
     randomId: () => randomBytes(16),
+    storeExists: async () => storePresent,
     deleteStore,
     notify,
   });
@@ -1703,4 +1709,175 @@ test("localOriginal reads a marker in one restoreReport call and isOpen tracks w
 
   await host.lock(routing);
   expect(host.isOpen()).toBe(false);
+});
+
+test("discards the prepared plan if plan.preview throws in preview or select", async () => {
+  await host.create("correct horse", null, true);
+  let previewDiscard!: ReturnType<typeof vi.spyOn>;
+  const originalPrepareReview = owner.prepareReview.bind(owner);
+  vi.spyOn(owner, "prepareReview").mockImplementationOnce((...args) => {
+    const plan = originalPrepareReview(...args);
+    previewDiscard = vi.spyOn(plan, "discard");
+    vi.spyOn(plan, "preview").mockImplementationOnce(() => {
+      throw Object.assign(new Error("preview_failed"), {
+        code: "preview_failed",
+      });
+    });
+    return plan;
+  });
+
+  await expect(
+    host.preview(TEXT, DEFAULT_SETTINGS, 1, 1, "v1"),
+  ).rejects.toMatchObject({ code: "preview_failed" });
+  expect(previewDiscard).toHaveBeenCalledTimes(1);
+
+  // Core's single plan slot is free, so a follow-up preview succeeds.
+  const shown = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 2, "v1");
+  expect(shown.findings).toHaveLength(2);
+
+  let selectDiscard!: ReturnType<typeof vi.spyOn>;
+  const originalPrepare = owner.prepare.bind(owner);
+  vi.spyOn(owner, "prepare").mockImplementationOnce((...args) => {
+    const plan = originalPrepare(...args);
+    selectDiscard = vi.spyOn(plan, "discard");
+    vi.spyOn(plan, "preview").mockImplementationOnce(() => {
+      throw Object.assign(new Error("select_preview_failed"), {
+        code: "select_preview_failed",
+      });
+    });
+    return plan;
+  });
+
+  await expect(
+    host.select(TEXT, DEFAULT_SETTINGS, 1, shown.previewId!, "v1", [
+      { start: shown.findings[0].start!, end: shown.findings[0].end! },
+    ]),
+  ).rejects.toMatchObject({ code: "select_preview_failed" });
+  expect(selectDiscard).toHaveBeenCalledTimes(1);
+
+  // Core's single plan slot is still free after the failed select.
+  const recovered = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 3, "v1");
+  expect(recovered.findings).toHaveLength(2);
+});
+
+test("removes a newly created database if vault.create fails partway during key setup", async () => {
+  vi.mocked(vault.create).mockImplementationOnce(async () => {
+    // Database is created before key setup fails.
+    storePresent = true;
+    throw Object.assign(new Error("key_setup_failed"), {
+      code: "key_setup_failed",
+    });
+  });
+
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "key_setup_failed",
+  });
+  expect(vault.close).toHaveBeenCalledTimes(1);
+  expect(deleteStore).toHaveBeenCalledWith("datafog");
+  expect(storePresent).toBe(false);
+  expect(devices.records).toEqual([]);
+
+  const retried = await host.create("correct horse", null, true);
+  expect(retried.status.state).toBe("unlocked");
+  expect(host.isOpen()).toBe(true);
+});
+
+test("cleans up a brand-new vault if createOwner fails, so retry succeeds", async () => {
+  const createOwner = vi
+    .fn()
+    .mockRejectedValueOnce(
+      Object.assign(new Error("owner_failed"), { code: "owner_failed" }),
+    )
+    .mockImplementation(async () => owner);
+  host = new VaultHost({
+    newVault: () => vault,
+    devices,
+    now: () => now,
+    createOwner,
+    openOwner: async () => owner,
+    findings: (text, settings) => workspaceFindings(text, settings, scanRules),
+    randomId: () => randomBytes(16),
+    storeExists: async () => storePresent,
+    deleteStore,
+    notify,
+  });
+
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "owner_failed",
+  });
+  expect(vault.close).toHaveBeenCalledTimes(1);
+  expect(deleteStore).toHaveBeenCalledWith("datafog");
+  expect(storePresent).toBe(false);
+  expect(devices.records).toEqual([]);
+  expect(host.isOpen()).toBe(false);
+
+  const retried = await host.create("correct horse", null, true);
+  expect(retried.status.state).toBe("unlocked");
+  expect(host.isOpen()).toBe(true);
+});
+
+test("create failure keeps an existing database regardless of error code", async () => {
+  storePresent = true;
+  vi.mocked(vault.create).mockRejectedValueOnce(
+    Object.assign(new Error("key_setup_failed"), { code: "key_setup_failed" }),
+  );
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "key_setup_failed",
+  });
+  expect(vault.close).toHaveBeenCalledTimes(1);
+  expect(deleteStore).not.toHaveBeenCalled();
+  expect(storePresent).toBe(true);
+
+  await devices.create(now);
+  const existingKeys = devices.records.map((record) => record.keyId);
+  const clear = vi.spyOn(devices, "clear");
+  host = new VaultHost({
+    newVault: () => vault,
+    devices,
+    now: () => now,
+    createOwner: async () => {
+      throw Object.assign(new Error("owner_failed"), { code: "owner_failed" });
+    },
+    openOwner: async () => owner,
+    findings: (text, settings) => workspaceFindings(text, settings, scanRules),
+    randomId: () => randomBytes(16),
+    storeExists: async () => storePresent,
+    deleteStore,
+    notify,
+  });
+
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "owner_failed",
+  });
+  expect(deleteStore).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+  expect(devices.records.map((record) => record.keyId)).toContain(
+    existingKeys[0],
+  );
+});
+
+test("preview preserves overlapping outdated redact choices and ignores vanished ones", async () => {
+  await host.create("correct horse", null, true);
+  const initial = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 1, "v1");
+  const [first, second] = initial.findings;
+  expect(first.start).toBeDefined();
+  expect(second.start).toBeDefined();
+
+  // Overlaps the first finding with shifted bounds; second range matches nothing.
+  const overlapping = { start: first.start! + 2, end: first.end! + 2 };
+  const vanished = { start: TEXT.length + 10, end: TEXT.length + 20 };
+
+  const rescanned = await host.preview(
+    TEXT,
+    DEFAULT_SETTINGS,
+    1,
+    2,
+    "v2",
+    [{ start: second.start!, end: second.end! }],
+    [overlapping, vanished],
+  );
+  expect(rescanned.findings).toMatchObject([
+    { original: first.original, action: "redact" },
+    { original: second.original, action: "keep", kept: true },
+  ]);
 });

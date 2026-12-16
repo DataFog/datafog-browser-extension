@@ -102,6 +102,8 @@ const host = new VaultHost({
   pdfFindings: (text, settings) =>
     workspaceFindings(text, settings, scanDocument),
   randomId,
+  storeExists: async (name) =>
+    (await indexedDB.databases()).some((database) => database.name === name),
   deleteStore: (name) =>
     new Promise((resolve, reject) => {
       const request = indexedDB.deleteDatabase(name);

@@ -111,6 +111,8 @@ export interface VaultDeps<V extends Vault> {
     settings: Settings,
   ) => Promise<WorkspaceFinding[]>;
   randomId: () => Uint8Array;
+  /** Whether the vault's database already exists. */
+  storeExists?: (name: string) => Promise<boolean>;
   /** Delete the vault's database. */
   deleteStore: (name: string) => Promise<void>;
   /** Tell an open side panel to show the new status. */
@@ -670,20 +672,36 @@ export class VaultHost<V extends Vault = Vault> {
     if (!this.review) return { findings };
     const previewId = crypto.randomUUID();
     this.reservation = { id: previewId, tabId, revision, policyVersion };
-    if (keep || redactions)
+    if (keep || redactions) {
+      const kept = (keep ?? []).filter((place) =>
+        findings.some(
+          (item) => item.start === place.start && item.end === place.end,
+        ),
+      );
+      // Keep any finding overlapped by an outdated permanent-mask choice as
+      // redact rather than downgrading it to replace; ignore non-overlapping ones.
+      const nextRedactions = findings
+        .filter((item): item is ReviewItem & { start: number; end: number } => {
+          const { start, end } = item;
+          if (start === undefined || end === undefined) return false;
+          if (kept.some((place) => place.start === start && place.end === end))
+            return false;
+          return (redactions ?? []).some(
+            (place) =>
+              place.start < place.end && place.start < end && start < place.end,
+          );
+        })
+        .map(({ start, end }) => ({ start, end }));
       return this.select(
         text,
         settings,
         tabId,
         previewId,
         policyVersion,
-        (keep ?? []).filter((place) =>
-          findings.some(
-            (item) => item.start === place.start && item.end === place.end,
-          ),
-        ),
-        redactions,
+        kept,
+        nextRedactions,
       );
+    }
     return { findings, previewId };
   }
 
@@ -792,34 +810,34 @@ export class VaultHost<V extends Vault = Vault> {
         this.deps.randomId(),
       ),
     );
-    const preview = plan.preview();
-    if (preview.transformations.length !== chosen.length) {
-      plan.discard();
-      throw failure("preview_expired");
-    }
-    for (const change of preview.transformations) {
-      const item = items.find(
-        (candidate) =>
-          candidate.action === "replace" &&
-          candidate.start === change.sourceUtf16Range.start &&
-          candidate.end === change.sourceUtf16Range.end,
-      );
-      if (!item) {
-        plan.discard();
+    try {
+      const preview = plan.preview();
+      if (preview.transformations.length !== chosen.length)
         throw failure("preview_expired");
+      for (const change of preview.transformations) {
+        const item = items.find(
+          (candidate) =>
+            candidate.action === "replace" &&
+            candidate.start === change.sourceUtf16Range.start &&
+            candidate.end === change.sourceUtf16Range.end,
+        );
+        if (!item) throw failure("preview_expired");
+        item.marker = preview.text.slice(
+          change.outputUtf16Range.start,
+          change.outputUtf16Range.end,
+        );
       }
-      item.marker = preview.text.slice(
-        change.outputUtf16Range.start,
-        change.outputUtf16Range.end,
-      );
+      this.review = {
+        ...review,
+        plan,
+        items: chosen.map((index) => items[index]),
+        ranges: chosen.map((index) => all.ranges[index]),
+        all: { items, ranges: all.ranges },
+      };
+    } catch (error) {
+      plan.discard();
+      throw error;
     }
-    this.review = {
-      ...review,
-      plan,
-      items: chosen.map((index) => items[index]),
-      ranges: chosen.map((index) => all.ranges[index]),
-      all: { items, ranges: all.ranges },
-    };
     const next = crypto.randomUUID();
     this.reservation = { ...reservation, id: next };
     return { findings: items, previewId: next };
@@ -1159,6 +1177,14 @@ export class VaultHost<V extends Vault = Vault> {
     return identity;
   }
 
+  /** Check whether a database already exists; assume it does if unknown. */
+  private async storeExists(name: string): Promise<boolean> {
+    if (this.deps.storeExists) return this.deps.storeExists(name);
+    if (typeof indexedDB?.databases !== "function") return true;
+    const databases = await indexedDB.databases();
+    return databases.some((database) => database.name === name);
+  }
+
   /**
    * Create the vault and its workspace, leaving it unlocked.
    *
@@ -1177,21 +1203,35 @@ export class VaultHost<V extends Vault = Vault> {
     remember: boolean,
   ): Promise<CreatedVault> {
     if (routing) throw failure("vault_exists");
+    const hadDevice = Boolean(
+      this.deps.devices.existing?.() ||
+      this.deps.devices.active(this.deps.now()) ||
+      this.deps.devices.providers().length,
+    );
+    const existed = await this.storeExists(VAULT_NAME);
     const identity = await this.newDevice();
     const vault = this.ensureVault();
-    await vault.create(VAULT_NAME, password, {
-      recovery: false,
-      profile: "password-or-device",
-      devices: [identity],
-    });
-    this.opened = true;
-    if (!remember) await this.deps.devices.forget();
-    await this.deps.devices.setPaused(false);
     const route = {
       recordId: this.deps.randomId(),
       namespace: this.deps.randomId(),
     };
-    this.owner = await this.deps.createOwner(vault, route);
+    try {
+      await vault.create(VAULT_NAME, password, {
+        recovery: false,
+        profile: "password-or-device",
+        devices: [identity],
+      });
+      this.opened = true;
+      if (!remember) await this.deps.devices.forget();
+      await this.deps.devices.setPaused(false);
+      this.owner = await this.deps.createOwner(vault, route);
+    } catch (error) {
+      await this.dropVault().catch(() => {});
+      // Delete the database only if it did not exist before this attempt.
+      if (!existed) await this.deps.deleteStore(VAULT_NAME).catch(() => {});
+      if (!hadDevice) await this.deps.devices.clear().catch(() => {});
+      throw error;
+    }
     const made = {
       recordId: toBase64(route.recordId),
       namespace: toBase64(route.namespace),
@@ -1523,45 +1563,47 @@ export class VaultHost<V extends Vault = Vault> {
         waiting.text,
         found,
       );
-      if (turn !== this.turn) {
-        plan.discard();
-        return;
-      }
-      this.unresolved = { text: waiting.text, spans: unresolved };
-      const preview = plan.preview();
-      if (preview.transformations.length === 0) {
-        plan.discard();
-        this.error = "nothing_found";
-      } else {
-        this.review = {
-          tabId: waiting.tabId,
-          text: waiting.text,
-          settings: waiting.settings,
-          plan,
-          found,
-          ranges: preview.transformations.map(({ sourceByteRange }) => ({
-            start: sourceByteRange.start,
-            end: sourceByteRange.end,
-          })),
-          items: preview.transformations.map((item) => ({
-            start: item.sourceUtf16Range.start,
-            end: item.sourceUtf16Range.end,
-            entityType: labelOf(
-              preview.text.slice(
+      let retained = false;
+      try {
+        if (turn !== this.turn) return;
+        this.unresolved = { text: waiting.text, spans: unresolved };
+        const preview = plan.preview();
+        if (preview.transformations.length === 0) {
+          this.error = "nothing_found";
+        } else {
+          this.review = {
+            tabId: waiting.tabId,
+            text: waiting.text,
+            settings: waiting.settings,
+            plan,
+            found,
+            ranges: preview.transformations.map(({ sourceByteRange }) => ({
+              start: sourceByteRange.start,
+              end: sourceByteRange.end,
+            })),
+            items: preview.transformations.map((item) => ({
+              start: item.sourceUtf16Range.start,
+              end: item.sourceUtf16Range.end,
+              entityType: labelOf(
+                preview.text.slice(
+                  item.outputUtf16Range.start,
+                  item.outputUtf16Range.end,
+                ),
+              ),
+              original: waiting.text.slice(
+                item.sourceUtf16Range.start,
+                item.sourceUtf16Range.end,
+              ),
+              marker: preview.text.slice(
                 item.outputUtf16Range.start,
                 item.outputUtf16Range.end,
               ),
-            ),
-            original: waiting.text.slice(
-              item.sourceUtf16Range.start,
-              item.sourceUtf16Range.end,
-            ),
-            marker: preview.text.slice(
-              item.outputUtf16Range.start,
-              item.outputUtf16Range.end,
-            ),
-          })),
-        };
+            })),
+          };
+          retained = true;
+        }
+      } finally {
+        if (!retained) plan.discard();
       }
     } catch (error) {
       this.error = codeOf(error);

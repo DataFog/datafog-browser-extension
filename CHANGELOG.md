@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Retry vault setup cleanly after it fails partway, and keep permanent mask choices when a draft is checked again.
 - Keep warning that names and addresses can't be checked if those types are turned off and back on while the model is still down.
 - Check drafts for names and addresses about twice as fast. Each check ran the detection model twice on the same text.
 
