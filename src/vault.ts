@@ -1177,21 +1177,43 @@ export class VaultHost<V extends Vault = Vault> {
     remember: boolean,
   ): Promise<CreatedVault> {
     if (routing) throw failure("vault_exists");
+    const hadDevice = Boolean(
+      this.deps.devices.existing?.() ||
+      this.deps.devices.active(this.deps.now()) ||
+      this.deps.devices.providers().length,
+    );
     const identity = await this.newDevice();
     const vault = this.ensureVault();
-    await vault.create(VAULT_NAME, password, {
-      recovery: false,
-      profile: "password-or-device",
-      devices: [identity],
-    });
+    try {
+      await vault.create(VAULT_NAME, password, {
+        recovery: false,
+        profile: "password-or-device",
+        devices: [identity],
+      });
+    } catch (error) {
+      // Never delete an existing vault; only clear a key minted by this call.
+      await this.dropVault().catch(() => {});
+      if (!hadDevice) await this.deps.devices.clear().catch(() => {});
+      throw error;
+    }
     this.opened = true;
-    if (!remember) await this.deps.devices.forget();
-    await this.deps.devices.setPaused(false);
     const route = {
       recordId: this.deps.randomId(),
       namespace: this.deps.randomId(),
     };
-    this.owner = await this.deps.createOwner(vault, route);
+    try {
+      if (!remember) await this.deps.devices.forget();
+      await this.deps.devices.setPaused(false);
+      this.owner = await this.deps.createOwner(vault, route);
+    } catch (error) {
+      await this.dropVault().catch(() => {});
+      // Only remove the empty store and key when this call created both fresh.
+      if (!hadDevice) {
+        await this.deps.deleteStore(VAULT_NAME).catch(() => {});
+        await this.deps.devices.clear().catch(() => {});
+      }
+      throw error;
+    }
     const made = {
       recordId: toBase64(route.recordId),
       namespace: toBase64(route.namespace),

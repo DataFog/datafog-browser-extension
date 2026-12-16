@@ -1747,3 +1747,71 @@ test("discards the prepared plan if plan.preview throws in preview or select", a
   const recovered = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 3, "v1");
   expect(recovered.findings).toHaveLength(2);
 });
+
+test("cleans up a brand-new vault if createOwner fails, so retry succeeds", async () => {
+  const createOwner = vi
+    .fn()
+    .mockRejectedValueOnce(
+      Object.assign(new Error("owner_failed"), { code: "owner_failed" }),
+    )
+    .mockImplementation(async () => owner);
+  host = new VaultHost({
+    newVault: () => vault,
+    devices,
+    now: () => now,
+    createOwner,
+    openOwner: async () => owner,
+    findings: (text, settings) => workspaceFindings(text, settings, scanRules),
+    randomId: () => randomBytes(16),
+    deleteStore,
+    notify,
+  });
+
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "owner_failed",
+  });
+  expect(vault.close).toHaveBeenCalledTimes(1);
+  expect(deleteStore).toHaveBeenCalledWith("datafog");
+  expect(devices.records).toEqual([]);
+  expect(host.isOpen()).toBe(false);
+
+  const retried = await host.create("correct horse", null, true);
+  expect(retried.status.state).toBe("unlocked");
+  expect(host.isOpen()).toBe(true);
+});
+
+test("create failure never deletes an existing vault or pre-existing device key", async () => {
+  vi.mocked(vault.create).mockRejectedValueOnce(
+    Object.assign(new Error("vault_exists"), { code: "vault_exists" }),
+  );
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "vault_exists",
+  });
+  expect(deleteStore).not.toHaveBeenCalled();
+
+  await devices.create(now);
+  const existingKeys = devices.records.map((record) => record.keyId);
+  const clear = vi.spyOn(devices, "clear");
+  host = new VaultHost({
+    newVault: () => vault,
+    devices,
+    now: () => now,
+    createOwner: async () => {
+      throw Object.assign(new Error("owner_failed"), { code: "owner_failed" });
+    },
+    openOwner: async () => owner,
+    findings: (text, settings) => workspaceFindings(text, settings, scanRules),
+    randomId: () => randomBytes(16),
+    deleteStore,
+    notify,
+  });
+
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "owner_failed",
+  });
+  expect(deleteStore).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+  expect(devices.records.map((record) => record.keyId)).toContain(
+    existingKeys[0],
+  );
+});
