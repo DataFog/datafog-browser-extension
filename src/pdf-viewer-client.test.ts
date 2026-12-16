@@ -4,6 +4,7 @@ import {
   closePdfViewer,
   copyPdfViewerText,
   rejectPdfViewerCopy,
+  updatePdfViewer,
 } from "./pdf-viewer-client";
 import type { PdfViewerSnapshot } from "./pdf-view";
 class Channel {
@@ -31,6 +32,13 @@ const snapshot: PdfViewerSnapshot = {
 function setup(activeTab = 5) {
   const update = vi.fn(async () => ({}));
   const remove = vi.fn(async () => {});
+  const onRemovedListeners = new Set<(windowId: number) => void>();
+  const addRemoved = vi.fn((listener: (windowId: number) => void) => {
+    onRemovedListeners.add(listener);
+  });
+  const removeRemoved = vi.fn((listener: (windowId: number) => void) => {
+    onRemovedListeners.delete(listener);
+  });
   vi.stubGlobal("BroadcastChannel", Channel);
   vi.stubGlobal("chrome", {
     runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
@@ -44,10 +52,22 @@ function setup(activeTab = 5) {
       create: vi.fn(async () => ({ id: 42 })),
       update,
       remove,
+      onRemoved: {
+        addListener: addRemoved,
+        removeListener: removeRemoved,
+      },
     },
     tabs: { query: vi.fn(async () => [{ id: activeTab }]) },
   });
-  return { update, remove };
+  return {
+    update,
+    remove,
+    addRemoved,
+    removeRemoved,
+    fireRemoved: (windowId: number) => {
+      for (const listener of onRemovedListeners) listener(windowId);
+    },
+  };
 }
 afterEach(() => {
   closePdfViewer();
@@ -123,6 +143,28 @@ describe("extension-owned PDF viewer bridge", () => {
     });
     closePdfViewer();
     await expect(copied).rejects.toThrow("closed");
+  });
+  it("closes the channel and stops broadcasting when the viewer window is removed", async () => {
+    const { remove, addRemoved, removeRemoved, fireRemoved } = setup();
+    await openPdfViewer(snapshot, () => {}, { windowId: 3, tabId: 5 });
+    expect(addRemoved).toHaveBeenCalledOnce();
+    const pending = copyPdfViewerText("Approved");
+
+    // An unrelated window closing leaves the viewer open
+    fireRemoved(99);
+    expect(Channel.latest.close).not.toHaveBeenCalled();
+
+    // Removing the viewer window closes the channel without calling windows.remove again
+    fireRemoved(42);
+    expect(Channel.latest.close).toHaveBeenCalledOnce();
+    expect(remove).not.toHaveBeenCalled();
+    expect(removeRemoved).toHaveBeenCalledWith(addRemoved.mock.calls[0][0]);
+    await expect(pending).rejects.toThrow("closed");
+
+    // Further snapshot updates do not post to the closed channel
+    Channel.latest.postMessage.mockClear();
+    updatePdfViewer({ ...snapshot, status: "After close" });
+    expect(Channel.latest.postMessage).not.toHaveBeenCalled();
   });
 });
 
