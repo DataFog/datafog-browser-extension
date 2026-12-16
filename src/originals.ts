@@ -720,8 +720,25 @@ export function watchAnswers(
     });
   }
 
+  function hideStaleReveals(): void {
+    for (const answer of Array.from(reveals.keys())) {
+      const control = controls.get(answer);
+      if (
+        !providerVisible(answer) ||
+        (control && textOf(answer) !== control.text)
+      ) {
+        flushOwn(() => hideOriginals(answer));
+        if (control && control.state === "shown") {
+          control.state = "hidden";
+          label(control.button, "Show originals");
+        }
+      }
+    }
+  }
+
   const observer = new MutationObserver((mutations) => {
     if (!mutations.some(isRelevantMutation)) return;
+    hideStaleReveals();
     scheduleUpdate();
   });
   observer.observe(document.documentElement, {

@@ -115,36 +115,31 @@ test("unknown-only answers have no offered reveal and partial answers explain un
   expect(overlay()).toContain("[[UNKNOWN_X]]");
 });
 test("streaming invalidates a pending read and removes shown plaintext", async () => {
-  vi.useFakeTimers();
-  try {
-    const content = answer("[[EMAIL_A]]");
-    let resolve!: (value: RestoredWithValues) => void;
-    let calls = 0;
-    const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
-      ++calls === 2
-        ? new Promise((done) => {
-            resolve = done;
-          })
-        : RESULT,
-    );
-    stop = watcher.dispose;
-    await vi.advanceTimersByTimeAsync(0);
-    toggle().click();
-    content.textContent = "new [[EMAIL_A]]";
-    await vi.advanceTimersByTimeAsync(0);
-    resolve(RESULT);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-    expect(toggle().textContent).toBe("Show originals");
-    toggle().click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
-    content.textContent = "stream finished";
-    await vi.advanceTimersByTimeAsync(250);
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-  } finally {
-    vi.useRealTimers();
-  }
+  const content = answer("[[EMAIL_A]]");
+  let resolve!: (value: RestoredWithValues) => void;
+  let calls = 0;
+  const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
+    ++calls === 2
+      ? new Promise((done) => {
+          resolve = done;
+        })
+      : RESULT,
+  );
+  stop = watcher.dispose;
+  await tick();
+  toggle().click();
+  content.textContent = "new [[EMAIL_A]]";
+  await tick();
+  resolve(RESULT);
+  await tick();
+  expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+  expect(toggle().textContent).toBe("Show originals");
+  toggle().click();
+  await tick();
+  expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
+  content.textContent = "stream finished";
+  await tick();
+  expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
 });
 test("redraw and removal never duplicate controls; policy recovery retries failed reads", async () => {
   vi.useFakeTimers();
@@ -223,10 +218,19 @@ test.each(["display", "visibility", "hidden"])(
       );
       show();
       await vi.advanceTimersByTimeAsync(250);
+      // Hiding a revealed answer during the throttle window removes it immediately
+      toggle().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
+      hide();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+      show();
+      await vi.advanceTimersByTimeAsync(250);
       delayed = true;
       toggle().click();
       hide();
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(0);
       resolve(RESULT);
       await vi.advanceTimersByTimeAsync(0);
       expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
