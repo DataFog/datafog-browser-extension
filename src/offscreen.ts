@@ -28,6 +28,7 @@ import {
 import { documentScanner } from "./document-scan";
 import { ModelScanner } from "./model";
 import { RampartSession } from "./rampart";
+import { ScanOnce } from "./scan-once";
 import {
   blockingSends,
   forSite,
@@ -48,6 +49,8 @@ const openCnn = () =>
   });
 const openRampart = () => RampartSession.open();
 const model = new ModelScanner(openRampart);
+// A draft's review and its counts use the same scan
+const draftScan = new ScanOnce(model.scan);
 const scanDocument = documentScanner(model.scan);
 const selectModel = (settings: Settings) =>
   model.selectModel(settings.detector === "cnn" ? openCnn : openRampart);
@@ -94,7 +97,8 @@ const host = new VaultHost({
       recordId,
       expectedNamespace: namespace,
     }),
-  findings: (text, settings) => workspaceFindings(text, settings, model.scan),
+  findings: (text, settings) =>
+    workspaceFindings(text, settings, draftScan.scan),
   pdfFindings: (text, settings) =>
     workspaceFindings(text, settings, scanDocument),
   randomId,
@@ -117,7 +121,7 @@ const host = new VaultHost({
 });
 
 // The badge and Redact skip values remembered as not sensitive, while unlocked
-const scanner = skipChoices(model.scan, () => host.notSensitive());
+const scanner = skipChoices(draftScan.scan, () => host.notSensitive());
 const pdfScanner = skipChoices(scanDocument, () => host.notSensitive());
 
 // Masking for good while the vault can't be reached
@@ -830,7 +834,9 @@ let queue: Promise<unknown> = Promise.resolve();
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
-    const pending = queue.then(() => handle(message));
+    const pending = queue
+      .then(() => handle(message))
+      .finally(() => draftScan.clear());
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
