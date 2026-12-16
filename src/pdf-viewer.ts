@@ -1,5 +1,7 @@
 import { icon } from "./icons";
 import { heading } from "./mask-controls";
+import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
+import { clearSelectionBar } from "./pdf-selection";
 import { followTheme } from "./theme";
 import { LABELS } from "./settings";
 /* BroadcastChannel is origin-scoped and does not take a targetOrigin argument. */
@@ -14,6 +16,15 @@ import {
   type PdfViewerCommand,
 } from "./pdf-view";
 const el = (id: string) => document.getElementById(id)!;
+function fillNotice(id: string, { title, body }: Notice): void {
+  const banner = document.getElementById(id);
+  if (!banner) return;
+  const headingEl = document.createElement("strong");
+  headingEl.textContent = title;
+  banner.replaceChildren(headingEl, body);
+}
+fillNotice("vault-down", VAULT_DOWN);
+fillNotice("model-down", MODEL_DOWN);
 followTheme(document.documentElement);
 const key = location.hash.slice(1);
 let snapshot: PdfViewerSnapshot | undefined;
@@ -135,8 +146,23 @@ function render(): void {
     row.append(entity, actions);
     list.append(row);
   }
+  const vaultDown = document.getElementById("vault-down");
+  if (vaultDown) vaultDown.hidden = !state.maskOnly;
+  const modelDown = document.getElementById("model-down");
+  if (modelDown) modelDown.hidden = !state.modelDown;
+  const hold = document.getElementById("hold");
+  if (hold) hold.hidden = !state.holding;
+  const insertAnyway =
+    document.querySelector<HTMLButtonElement>("#insert-anyway");
+  if (insertAnyway) insertAnyway.disabled = state.working;
+  const blocked =
+    state.working || state.holding === true || state.previewReady === false;
   for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#insert,#copy,#original,#as-sent",
+    "#insert,#copy",
+  ))
+    button.disabled = blocked;
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "#original,#as-sent",
   ))
     button.disabled = state.working;
   const previous = document.querySelector<HTMLButtonElement>("#previous")!;
@@ -182,6 +208,9 @@ el("next").addEventListener("click", () => {
   if (snapshot) command({ type: "page", pageIndex: snapshot.pageIndex + 1 });
 });
 el("insert").addEventListener("click", () => command({ type: "insert" }));
+document
+  .getElementById("insert-anyway")
+  ?.addEventListener("click", () => command({ type: "insert-anyway" }));
 el("copy").addEventListener("click", startCopy);
 for (const id of ["back", "close"])
   el(id).addEventListener("click", () => window.close());
@@ -189,6 +218,7 @@ window.addEventListener("keydown", (event) => {
   if (!event.defaultPrevented && event.key === "Escape") window.close();
 });
 window.addEventListener("pagehide", () => {
+  clearSelectionBar(el("document-text"));
   if (clipboard) {
     clearTimeout(clipboard.timer);
     clipboard.reject(new Error("Viewer closed."));

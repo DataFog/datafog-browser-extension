@@ -5,6 +5,13 @@ let channel: BroadcastChannel | undefined;
 let viewerWindow: number | undefined;
 let latest: PdfViewerSnapshot | undefined;
 let version = 0;
+
+function onWindowRemoved(windowId: number): void {
+  if (viewerWindow !== undefined && windowId === viewerWindow) {
+    viewerWindow = undefined;
+    closePdfViewer();
+  }
+}
 const pendingCopies = new Map<
   string,
   {
@@ -39,6 +46,11 @@ export function updatePdfViewer(snapshot: PdfViewerSnapshot): void {
 }
 export function closePdfViewer(): void {
   version++;
+  try {
+    chrome.windows?.onRemoved?.removeListener?.(onWindowRemoved);
+  } catch {
+    // Best effort during shutdown or in minimal mocks
+  }
   for (const pending of pendingCopies.values()) {
     clearTimeout(pending.timer);
     pending.reject(new Error("PDF viewer closed before copy completed."));
@@ -56,6 +68,7 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
   if (!value || typeof value !== "object" || !("type" in value)) return false;
   switch (value.type) {
     case "insert":
+    case "insert-anyway":
     case "cancel":
     case "copy":
       return true;
@@ -162,7 +175,10 @@ export async function openPdfViewer(
       if (command.type === "copy") rejectPdfViewerCopy();
       return;
     }
-    if (command.type === "insert" && origin) {
+    if (
+      (command.type === "insert" || command.type === "insert-anyway") &&
+      origin
+    ) {
       void (async () => {
         try {
           const [active] = await chrome.tabs.query({
@@ -245,6 +261,7 @@ export async function openPdfViewer(
       return;
     }
     viewerWindow = popup.id;
+    chrome.windows?.onRemoved?.addListener?.(onWindowRemoved);
   } catch (error) {
     closePdfViewer();
     throw error;

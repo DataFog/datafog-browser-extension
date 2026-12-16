@@ -44,6 +44,12 @@ export interface PdfViewerSnapshot {
   selectedId?: string;
   /** Whether the vault can't be opened, so values can only be masked. */
   maskOnly?: boolean;
+  /** Whether Insert and Copy wait until unchecked text is acknowledged. */
+  holding?: boolean;
+  /** Whether an exact preview is ready for Insert and Copy. */
+  previewReady?: boolean;
+  /** Whether names and addresses weren't checked in this document. */
+  modelDown?: boolean;
 }
 export type PdfViewerCommand =
   | {
@@ -60,7 +66,7 @@ export type PdfViewerCommand =
   | { type: "page"; pageIndex: number }
   | { type: "mode"; mode: PdfViewMode }
   | { type: "select"; id: string }
-  | { type: "insert" | "cancel" | "copy" };
+  | { type: "insert" | "insert-anyway" | "cancel" | "copy" };
 export function findingDisplay(
   finding: PdfViewFinding,
   mode: PdfViewMode,

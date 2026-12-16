@@ -213,6 +213,9 @@ function snapshot(): PdfViewerSnapshot {
     mode,
     selectedId,
     maskOnly,
+    holding: holding(),
+    previewReady: Boolean(preview),
+    modelDown,
     status: el("pdf-status").textContent ?? "",
     pages: pages.map((entry, pageIndex) => ({
       pageNumber: entry.page.pageNumber,
@@ -487,7 +490,10 @@ async function refreshPreview(): Promise<void> {
       edits.length !== masks.filter((m) => m.action !== "keep").length ||
       edits.includes(false)
     ) {
-      void ask({ type: "pdf-preview-cancel", previewId: response.previewId });
+      void ask({
+        type: "pdf-preview-cancel",
+        previewId: response.previewId,
+      }).catch(() => {});
       throw new Error("Manual mask failed. Undo and retry.");
     }
     for (const [key, value] of markers) approvedMarkers.set(key, value);
@@ -580,6 +586,12 @@ function command(action: PdfViewerCommand): void {
     return;
   }
   if (action.type === "insert") {
+    void finish("insert");
+    return;
+  }
+  if (action.type === "insert-anyway") {
+    insertAnyway = true;
+    render();
     void finish("insert");
     return;
   }
@@ -1080,6 +1092,7 @@ insert.addEventListener("click", () => void finish("insert"));
 copy.addEventListener("click", () => void finish("copy"));
 anyway.addEventListener("click", () => {
   insertAnyway = true;
+  render();
   void finish("insert");
 });
 el("pdf-larger").addEventListener("click", () => {

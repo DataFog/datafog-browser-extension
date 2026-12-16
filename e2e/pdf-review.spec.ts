@@ -354,7 +354,12 @@ test("All pages controls change every value in the PDF from the sidebar or the l
   ).toHaveAttribute("aria-pressed", "true");
   await expect(popup.locator("#insert")).toBeEnabled();
   await popup.screenshot({ path: testInfo.outputPath("larger-view-all.png") });
-  await popup.locator("#back").click();
+  const closed = popup.waitForEvent("close");
+  await popup
+    .locator("#back")
+    .click()
+    .catch(() => {});
+  await closed;
   await panel.locator('#pdf-all [data-mode="redact"]').click();
   await expect(panel.locator('#pdf-all [data-mode="redact"]')).toHaveAttribute(
     "aria-pressed",
