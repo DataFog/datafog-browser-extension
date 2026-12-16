@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Show originals keeps merged table cells and list numbering.
 - Enter and Escape keep working in chat tabs that were open during an extension update. An older copy could swallow them.
 - Retry vault setup cleanly after it fails partway, and keep permanent mask choices when a draft is checked again.
 - Keep warning that names and addresses can't be checked if those types are turned off and back on while the model is still down.
