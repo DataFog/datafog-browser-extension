@@ -87,6 +87,17 @@ const ALLOWED_ATTRIBUTES = new Set([
   "d",
 ]);
 
+function hasStyle(
+  element: Element,
+): element is Element & ElementCSSInlineStyle {
+  return (
+    "style" in element &&
+    typeof element.style === "object" &&
+    element.style !== null &&
+    "setProperty" in element.style
+  );
+}
+
 function copyDisplayTree(source: Element, copy: Element): void {
   const styles = getComputedStyle(source);
   // A display copy must not activate provider handlers or reload remote media.
@@ -94,10 +105,7 @@ function copyDisplayTree(source: Element, copy: Element): void {
     if (!ALLOWED_ATTRIBUTES.has(attribute.name.toLowerCase()))
       copy.removeAttribute(attribute.name);
   }
-  if (
-    copy instanceof HTMLElement ||
-    (typeof SVGElement !== "undefined" && copy instanceof SVGElement)
-  ) {
+  if (hasStyle(copy)) {
     for (const property of Array.from(styles)) {
       const value = styles.getPropertyValue(property);
       if (!/url\s*\(/i.test(value)) copy.style.setProperty(property, value);

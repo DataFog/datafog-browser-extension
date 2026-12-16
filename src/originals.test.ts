@@ -698,6 +698,7 @@ test("displayClone removes active tags without misaligning styles and keeps only
     '<table><tr><td colspan="2" rowspan="3" onclick="x()">cell</td></tr></table>',
     '<ol start="4"><li>item</li></ol>',
     '<svg viewBox="0 0 24 24" onload="alert(1)"><path d="M0 0h24" onclick="x()"></path></svg>',
+    '<math style="color: rgb(9, 8, 7)"><mi>x</mi></math>',
   ].join("");
 
   expect(showOriginals(content, VALUES)).toBe(1);
@@ -728,6 +729,8 @@ test("displayClone removes active tags without misaligning styles and keeps only
   const path = root.querySelector("path")!;
   expect(path.getAttribute("d")).toBe("M0 0h24");
   expect(path.hasAttribute("onclick")).toBe(false);
+  const math = root.querySelector("math")!;
+  expect(math.getAttribute("style")).toContain("color: rgb(9, 8, 7)");
 });
 
 test("clicking Show originals or Copy during the throttle window flushes the updated text", async () => {
