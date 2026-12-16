@@ -670,20 +670,36 @@ export class VaultHost<V extends Vault = Vault> {
     if (!this.review) return { findings };
     const previewId = crypto.randomUUID();
     this.reservation = { id: previewId, tabId, revision, policyVersion };
-    if (keep || redactions)
+    if (keep || redactions) {
+      const kept = (keep ?? []).filter((place) =>
+        findings.some(
+          (item) => item.start === place.start && item.end === place.end,
+        ),
+      );
+      // Keep any finding overlapped by an outdated permanent-mask choice as
+      // redact rather than downgrading it to replace; ignore non-overlapping ones.
+      const nextRedactions = findings
+        .filter((item): item is ReviewItem & { start: number; end: number } => {
+          const { start, end } = item;
+          if (start === undefined || end === undefined) return false;
+          if (kept.some((place) => place.start === start && place.end === end))
+            return false;
+          return (redactions ?? []).some(
+            (place) =>
+              place.start < place.end && place.start < end && start < place.end,
+          );
+        })
+        .map(({ start, end }) => ({ start, end }));
       return this.select(
         text,
         settings,
         tabId,
         previewId,
         policyVersion,
-        (keep ?? []).filter((place) =>
-          findings.some(
-            (item) => item.start === place.start && item.end === place.end,
-          ),
-        ),
-        redactions,
+        kept,
+        nextRedactions,
       );
+    }
     return { findings, previewId };
   }
 

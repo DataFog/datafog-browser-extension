@@ -1815,3 +1815,29 @@ test("create failure never deletes an existing vault or pre-existing device key"
     existingKeys[0],
   );
 });
+
+test("preview preserves overlapping outdated redact choices and ignores vanished ones", async () => {
+  await host.create("correct horse", null, true);
+  const initial = await host.preview(TEXT, DEFAULT_SETTINGS, 1, 1, "v1");
+  const [first, second] = initial.findings;
+  expect(first.start).toBeDefined();
+  expect(second.start).toBeDefined();
+
+  // Overlaps the first finding with shifted bounds; second range matches nothing.
+  const overlapping = { start: first.start! + 2, end: first.end! + 2 };
+  const vanished = { start: TEXT.length + 10, end: TEXT.length + 20 };
+
+  const rescanned = await host.preview(
+    TEXT,
+    DEFAULT_SETTINGS,
+    1,
+    2,
+    "v2",
+    [{ start: second.start!, end: second.end! }],
+    [overlapping, vanished],
+  );
+  expect(rescanned.findings).toMatchObject([
+    { original: first.original, action: "redact" },
+    { original: second.original, action: "keep", kept: true },
+  ]);
+});
