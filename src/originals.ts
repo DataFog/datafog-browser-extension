@@ -25,6 +25,8 @@ const CONTROL_ICONS: Record<string, IconName> = {
 
 /** An icon-only toggle; its label stays its accessible name and tooltip. */
 function label(button: HTMLButtonElement, text: keyof typeof CONTROL_ICONS) {
+  // Replacing the icon between a mouse press and release cancels the click
+  if (button.title === text) return;
   button.innerHTML = iconLabel(CONTROL_ICONS[text], text, 16);
   if (text === "Reading originals…")
     button.firstElementChild?.classList.add("spin");
@@ -690,7 +692,8 @@ export function watchAnswers(
         control.copying = false;
         control.copy.disabled = false;
         control.state = "probing";
-        control.host.hidden = true;
+        // Left in place, since hiding it mid-click would lose the click. The
+        // probe hides it if the new text has nothing to restore.
         control.button.disabled = false;
         label(control.button, "Show originals");
         void probe(answer, control);
