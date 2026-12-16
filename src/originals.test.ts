@@ -765,3 +765,13 @@ test("clicking Show originals or Copy during the throttle window flushes the upd
     vi.useRealTimers();
   }
 });
+
+test("a recheck keeps the same icon, so a press on it still becomes a click", async () => {
+  const content = answer("first [[EMAIL_A]]");
+  stop = watchAnswers(siteFor("chatgpt.com"), async () => RESULT).dispose;
+  await tick();
+  const pressed = toggle().firstElementChild;
+  content.textContent = "second [[EMAIL_A]]";
+  await tick();
+  expect(toggle().firstElementChild).toBe(pressed);
+});

@@ -25,6 +25,8 @@ const CONTROL_ICONS: Record<string, IconName> = {
 
 /** An icon-only toggle; its label stays its accessible name and tooltip. */
 function label(button: HTMLButtonElement, text: keyof typeof CONTROL_ICONS) {
+  // Replacing the icon between a mouse press and release cancels the click
+  if (button.title === text) return;
   button.innerHTML = iconLabel(CONTROL_ICONS[text], text, 16);
   if (text === "Reading originals…")
     button.firstElementChild?.classList.add("spin");
