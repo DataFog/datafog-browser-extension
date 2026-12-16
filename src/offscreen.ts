@@ -182,7 +182,26 @@ type AccessState =
   | { phase: "unavailable"; error: string };
 let accessState: AccessState = { phase: "unloaded" };
 
+function sameRouting(
+  a: VaultRouting | null | undefined,
+  b: VaultRouting | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return (
+    a.recordId === b.recordId &&
+    a.namespace === b.namespace &&
+    Boolean(a.automatic) === Boolean(b.automatic) &&
+    a.preferences === b.preferences
+  );
+}
+
 async function access(routing: VaultRouting | null): Promise<VaultRouting> {
+  if (
+    accessState.phase === "ready" &&
+    host.isOpen() &&
+    (!routing || sameRouting(routing, accessState.routing))
+  )
+    return accessState.routing;
   accessState = { phase: "initializing" };
   try {
     const backup = await devices.readRouting();
@@ -504,24 +523,29 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
   await engine;
   await loaded;
   const { request } = message;
-  let routing = message.routing ?? (await devices.readRouting());
+  const incomingRouting = message.routing ?? null;
   if (request.type === "vault-delete") {
+    const routing = incomingRouting ?? (await devices.readRouting());
     const result = await host.deleteVault(routing);
     policyState = { phase: "unloaded" };
     accessState = { phase: "unloaded" };
     return { result, storage: { deleted: true } };
   }
+  let routing: VaultRouting;
   try {
-    routing = await access(routing);
+    routing = await access(incomingRouting);
   } catch (error) {
-    if (request.type === "vault-status")
+    if (request.type === "vault-status") {
+      const known =
+        incomingRouting ?? (await devices.readRouting().catch(() => null));
       return {
         result: {
-          ...host.status(routing),
+          ...host.status(known),
           access: "unavailable",
           reviewError: toError(error).error,
         },
       };
+    }
     // No storage changes: nothing was read or migrated through the vault
     if (WITHOUT_VAULT.has(request.type))
       return { result: await handleWithoutVault(message) };
@@ -824,7 +848,13 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
     default:
       throw Object.assign(new Error(), { code: "obsolete_request" });
   }
-  return { result, storage: { routing, migrated: true } };
+  const needsRoutingWrite = !sameRouting(incomingRouting, routing);
+  const migrated = message.legacySettings !== undefined;
+  if (!needsRoutingWrite && !migrated) return { result };
+  return {
+    result,
+    storage: { routing, ...(migrated ? { migrated: true } : {}) },
+  };
 }
 
 // Serialize ownership of Core's single prepared-change slot and policy commits.

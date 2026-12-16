@@ -6,10 +6,14 @@ import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
 const state = vi.hoisted(() => ({
   route: { recordId: "record", namespace: "namespace" },
+  open: false,
+  readRouting:
+    vi.fn<() => Promise<{ recordId: string; namespace: string } | null>>(),
   preferences: null as unknown,
   read: vi.fn<() => Promise<unknown>>(),
   write: vi.fn<(value: unknown) => Promise<void>>(),
   access: vi.fn<() => Promise<void>>(),
+  deleteVault: vi.fn(async () => ({ state: "none", notSensitive: [] })),
   create: vi.fn(),
   replace: vi.fn(async () => ({ text: "[[EMAIL_A]]", edits: [], saved: true })),
   apply: vi.fn(async () => ({
@@ -72,7 +76,7 @@ vi.mock("./device", () => ({
   DeviceKeys: class {
     async load() {}
     async readRouting() {
-      return state.route;
+      return state.readRouting();
     }
     async writeRouting() {}
     async readPreferences() {
@@ -89,6 +93,7 @@ vi.mock("./vault", () => ({
       state.findings = deps.findings;
     }
     automaticAccess = state.access;
+    deleteVault = state.deleteVault;
     create = state.create;
     replace = state.replace;
     apply = state.apply;
@@ -96,6 +101,7 @@ vi.mock("./vault", () => ({
     select = state.select;
     forget = state.forget;
     unresolvedIn = state.unresolvedIn;
+    isOpen = () => state.open;
     manualAvailable = () => false;
     pdfReview = vi.fn(async () => ({ findings: [], unresolved: [] }));
     status() {
@@ -113,29 +119,42 @@ type Listener = (
   respond: (response: unknown) => void,
 ) => boolean;
 let listener: Listener;
-function forward(
-  request: OffscreenRequest["request"],
+function sendMessage(
+  message: Omit<OffscreenRequest, "target" | "settings">,
   settings = DEFAULT_SETTINGS,
 ): Promise<unknown> {
   return new Promise((resolve) =>
     listener(
       {
         target: "offscreen",
-        request,
         settings,
-        legacySettings: settings,
         host: "chatgpt.com",
+        ...message,
       },
       {},
       resolve,
     ),
   );
 }
+function forward(
+  request: OffscreenRequest["request"],
+  settings = DEFAULT_SETTINGS,
+): Promise<unknown> {
+  return sendMessage({ request, legacySettings: settings }, settings);
+}
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
+  state.open = false;
+  state.readRouting.mockImplementation(async () => state.route);
   state.preferences = null;
-  state.access.mockResolvedValue();
+  state.access.mockImplementation(async () => {
+    state.open = true;
+  });
+  state.deleteVault.mockImplementation(async () => {
+    state.open = false;
+    return { state: "none", notSensitive: [] };
+  });
   state.read.mockImplementation(async () => state.preferences);
   state.write.mockImplementation(async (value) => {
     state.preferences = value;
@@ -745,4 +764,90 @@ test("says when a PDF part was checked without the model", async () => {
   expect(
     await forward({ type: "pdf-scan", text: "Ann on Elm St", draft }),
   ).toMatchObject({ result: { modelUnavailable: false } });
+});
+
+test("skips access and storage writes on repeat checks with the vault open", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: DEFAULT_SETTINGS,
+    markers: [],
+  };
+
+  const first = await sendMessage({
+    request: { type: "scan", seq: 1, text: "a@b.co" },
+    routing,
+  });
+  expect(first).not.toHaveProperty("storage");
+  expect(state.readRouting).toHaveBeenCalledTimes(1);
+  expect(state.access).toHaveBeenCalledTimes(1);
+
+  const second = await sendMessage({
+    request: { type: "scan", seq: 2, text: "a@b.co" },
+    routing,
+  });
+  expect(second).not.toHaveProperty("storage");
+  expect(state.readRouting).toHaveBeenCalledTimes(1);
+  expect(state.access).toHaveBeenCalledTimes(1);
+});
+
+test("still returns routing when the service worker's copy is missing", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  state.readRouting.mockResolvedValue(routing);
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: DEFAULT_SETTINGS,
+    markers: [],
+  };
+
+  await sendMessage({
+    request: { type: "scan", seq: 1, text: "a@b.co" },
+    routing,
+  });
+  state.readRouting.mockClear();
+  state.access.mockClear();
+
+  const missing = await sendMessage({
+    request: { type: "scan", seq: 2, text: "a@b.co" },
+    routing: null,
+  });
+  expect(missing).toMatchObject({ storage: { routing } });
+  expect(state.readRouting).not.toHaveBeenCalled();
+  expect(state.access).not.toHaveBeenCalled();
+});
+
+test("does not shortcut access when the vault is closed or deleted", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: DEFAULT_SETTINGS,
+    markers: [],
+  };
+
+  await sendMessage({
+    request: { type: "scan", seq: 1, text: "a@b.co" },
+    routing,
+  });
+  expect(state.access).toHaveBeenCalledTimes(1);
+
+  // A closed workspace must re-run access instead of using the ready cache.
+  state.open = false;
+  await sendMessage({
+    request: { type: "scan", seq: 2, text: "a@b.co" },
+    routing,
+  });
+  expect(state.access).toHaveBeenCalledTimes(2);
+  expect(state.readRouting).toHaveBeenCalledTimes(2);
+
+  // Deleting the vault also clears accessState so the next request runs access.
+  await sendMessage({ request: { type: "vault-delete" }, routing });
+  await sendMessage({
+    request: { type: "scan", seq: 3, text: "a@b.co" },
+    routing,
+  });
+  expect(state.access).toHaveBeenCalledTimes(3);
+  expect(state.readRouting).toHaveBeenCalledTimes(3);
 });
