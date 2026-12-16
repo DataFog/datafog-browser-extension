@@ -2,6 +2,9 @@ import { SCOPED_RESTORATION } from "./scoped-restoration";
 import { VAULT_DOWN_REASON } from "./notices";
 import type { PdfPreviewChunk } from "./messages";
 import type { PdfRange } from "./pdf-review";
+const graphemeSegmenter = new Intl.Segmenter();
+const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
 export interface Manual extends PdfRange {
   action?: "redact" | "replace";
   id: string;
@@ -32,7 +35,7 @@ export function validateRange(
       text.split("\n").some((line) => /\S {3,}\S/.test(line)))
   )
     throw new Error(shorter);
-  const segments = new Intl.Segmenter().segment(text);
+  const segments = graphemeSegmenter.segment(text);
   if (
     segments.containing(start)?.index !== start ||
     (end !== text.length && segments.containing(end)?.index !== end)
@@ -101,16 +104,14 @@ export function snapRange(
   range: PdfRange,
   findings: readonly PdfRange[],
 ): PdfRange {
-  const words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(
-    text,
-  );
+  const words = wordSegmenter.segment(text);
   const first = words.containing(range.start);
   const last = words.containing(range.end - 1);
   const result = {
     start: first?.isWordLike ? first.index : range.start,
     end: last?.isWordLike ? last.index + last.segment.length : range.end,
   };
-  const chars = new Intl.Segmenter().segment(text);
+  const chars = graphemeSegmenter.segment(text);
   const tail = chars.containing(result.end - 1);
   result.start = chars.containing(result.start)?.index ?? result.start;
   if (tail) result.end = tail.index + tail.segment.length;

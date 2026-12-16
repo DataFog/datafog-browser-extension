@@ -6,28 +6,50 @@ import {
   snapRange,
   selectionDisabledReason,
 } from "./pdf-manual";
-const listeners = new WeakMap<HTMLElement, AbortController>();
+interface SelectionBinding {
+  controller: AbortController;
+  update: (
+    state: PdfViewerSnapshot,
+    send: (c: PdfViewerCommand) => void,
+  ) => void;
+}
+const bindings = new WeakMap<HTMLElement, SelectionBinding>();
 export function clearSelectionBar(container: HTMLElement) {
-  listeners.get(container)?.abort();
+  bindings.get(container)?.controller.abort();
 }
 export function selectionBar(
   container: HTMLElement,
   state: PdfViewerSnapshot,
   send: (c: PdfViewerCommand) => void,
 ) {
-  clearSelectionBar(container);
-  if (!state.reviewId || state.sealed || state.working) return;
+  if (!state.reviewId || state.sealed || state.working) {
+    clearSelectionBar(container);
+    return;
+  }
+  const existing = bindings.get(container);
+  if (existing) {
+    existing.update(state, send);
+    return;
+  }
   const controller = new AbortController();
-  listeners.set(container, controller);
   const options = { signal: controller.signal };
   const bar = document.createElement("div");
   bar.className = "manual-bar";
   bar.setAttribute("aria-live", "polite");
   bar.hidden = true;
   container.before(bar);
-  controller.signal.addEventListener("abort", () => bar.remove());
+  let frame = 0;
+  controller.signal.addEventListener("abort", () => {
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    bar.remove();
+    bindings.delete(container);
+  });
   bar.addEventListener("mousedown", (e) => e.preventDefault());
-  const page = state.pages[state.pageIndex];
+  let currentState = state;
+  let currentSend = send;
   const button = (title: string, fn?: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -40,7 +62,7 @@ export function selectionBar(
     bar.hidden = true;
     bar.replaceChildren();
   }
-  const positions = new WeakMap<Node, number>();
+  let positions = new WeakMap<Node, number>();
   let at = 0;
   function visit(node: Node) {
     positions.set(node, at);
@@ -53,7 +75,25 @@ export function selectionBar(
     if (node instanceof Text) at += node.length;
     else for (const child of node.childNodes) visit(child);
   }
+  function reindex(
+    nextState: PdfViewerSnapshot,
+    nextSend: (c: PdfViewerCommand) => void,
+  ) {
+    currentState = nextState;
+    currentSend = nextSend;
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    if (bar.nextSibling !== container && container.parentNode)
+      container.before(bar);
+    positions = new WeakMap<Node, number>();
+    at = 0;
+    visit(container);
+    reset();
+  }
   visit(container);
+  bindings.set(container, { controller, update: reindex });
   function offset(n: Node, i: number): number {
     if (n instanceof Text) return (positions.get(n) ?? NaN) + i;
     if (i === 0) return positions.get(n) ?? NaN;
@@ -74,6 +114,8 @@ export function selectionBar(
     reset();
   }
   function capture() {
+    const page = currentState.pages[currentState.pageIndex];
+    if (!page) return;
     const selection = window.getSelection();
     if (bar.contains(document.activeElement)) return;
     reset();
@@ -100,7 +142,7 @@ export function selectionBar(
         throw new Error("Select text outside placeholders and controls.");
       const r = snapRange(page.text, { start, end }, page.findings);
       if (
-        state.mode === "as-sent" &&
+        currentState.mode === "as-sent" &&
         page.findings.some((f) => f.action !== "keep" && overlaps(f, r))
       )
         throw new Error("Select text outside placeholders.");
@@ -111,15 +153,15 @@ export function selectionBar(
         page.findings.filter((f) => f.manual && !covers(r, f)),
       );
       const reason = selectionDisabledReason(
-        state.reversibleManual,
-        state.maskOnly,
+        currentState.reversibleManual,
+        currentState.maskOnly,
       );
       const reversible = button("Reversible mask", () => {
         if (reason) return;
         cancel();
-        send({
+        currentSend({
           type: "manual",
-          pageIndex: state.pageIndex,
+          pageIndex: currentState.pageIndex,
           ...r,
           choice: "replace",
         });
@@ -133,7 +175,11 @@ export function selectionBar(
       }
       const mask = button("Mask", () => {
         cancel();
-        send({ type: "manual", pageIndex: state.pageIndex, ...r });
+        currentSend({
+          type: "manual",
+          pageIndex: currentState.pageIndex,
+          ...r,
+        });
       });
       (reason ? mask : reversible).className = "primary";
       mask.title = "Mask " + page.text.slice(r.start, r.end);
@@ -155,8 +201,18 @@ export function selectionBar(
           : rect.top - bar.offsetHeight - 8,
       ) + "px";
   }
-  window.addEventListener("scroll", capture, { ...options, capture: true });
-  window.addEventListener("resize", capture, options);
+  function scheduleCapture() {
+    if (frame || controller.signal.aborted) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!controller.signal.aborted) capture();
+    });
+  }
+  window.addEventListener("scroll", scheduleCapture, {
+    ...options,
+    capture: true,
+  });
+  window.addEventListener("resize", scheduleCapture, options);
   let dragging = false;
   container.addEventListener(
     "pointerdown",

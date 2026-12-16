@@ -6,7 +6,7 @@ import {
   phraseMatches,
 } from "./mask-controls";
 import { MANUAL_REASON, selectionDisabledReason } from "./pdf-manual";
-import { selectionBar } from "./pdf-selection";
+import { clearSelectionBar, selectionBar } from "./pdf-selection";
 /** Shared document view; only mounted inside extension-owned pages. */
 import { VAULT_DOWN_REASON } from "./notices";
 
@@ -153,7 +153,10 @@ export function renderPdfView(
   const page = snapshot.pages[snapshot.pageIndex];
   container.replaceChildren();
   container.classList.add("pdf-document-text");
-  if (!page) return;
+  if (!page) {
+    clearSelectionBar(container);
+    return;
+  }
   const mode = options?.mode ?? snapshot.mode ?? "original";
   const selectedId = options?.selectedId ?? snapshot.selectedId;
   let cursor = 0;

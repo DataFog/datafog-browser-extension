@@ -78,28 +78,58 @@ function refreshAppearance(answer: HTMLElement, force = false): void {
     showOriginals(answer, reveal.values, false);
 }
 
-/** Copy presentation into an extension-owned closed shadow tree. */
-function displayClone(source: HTMLElement): HTMLElement {
-  const clone = source.cloneNode(true);
-  if (!(clone instanceof HTMLElement)) throw new Error("display_clone_failed");
-  const originals = [source, ...source.querySelectorAll<HTMLElement>("*")];
-  const copies = [clone, ...clone.querySelectorAll<HTMLElement>("*")];
-  originals.forEach((element, index) => {
-    const copy = copies[index];
-    const styles = getComputedStyle(element);
-    // A display copy must not activate provider handlers or reload remote media.
-    for (const attribute of Array.from(copy.attributes))
+const ACTIVE_TAGS = "script, style, link, meta, iframe, object, embed, source";
+const ALLOWED_ATTRIBUTES = new Set([
+  "colspan",
+  "rowspan",
+  "start",
+  "viewbox",
+  "d",
+]);
+
+function hasStyle(
+  element: Element,
+): element is Element & ElementCSSInlineStyle {
+  return (
+    "style" in element &&
+    typeof element.style === "object" &&
+    element.style !== null &&
+    "setProperty" in element.style
+  );
+}
+
+function copyDisplayTree(source: Element, copy: Element): void {
+  const styles = getComputedStyle(source);
+  // A display copy must not activate provider handlers or reload remote media.
+  for (const attribute of Array.from(copy.attributes)) {
+    if (!ALLOWED_ATTRIBUTES.has(attribute.name.toLowerCase()))
       copy.removeAttribute(attribute.name);
+  }
+  if (hasStyle(copy)) {
     for (const property of Array.from(styles)) {
       const value = styles.getPropertyValue(property);
       if (!/url\s*\(/i.test(value)) copy.style.setProperty(property, value);
     }
     copy.style.pointerEvents = "none";
-  });
-  for (const active of clone.querySelectorAll(
-    "script, style, link, meta, iframe, object, embed, source",
-  ))
-    active.remove();
+  }
+  const sourceChildren = Array.from(source.children);
+  const copyChildren = Array.from(copy.children);
+  for (let i = 0; i < sourceChildren.length && i < copyChildren.length; i++) {
+    const childSource = sourceChildren[i];
+    const childCopy = copyChildren[i];
+    if (childCopy.matches(ACTIVE_TAGS)) {
+      childCopy.remove();
+      continue;
+    }
+    copyDisplayTree(childSource, childCopy);
+  }
+}
+
+/** Copy presentation into an extension-owned closed shadow tree. */
+function displayClone(source: HTMLElement): HTMLElement {
+  const clone = source.cloneNode(true);
+  if (!(clone instanceof HTMLElement)) throw new Error("display_clone_failed");
+  copyDisplayTree(source, clone);
   clone.style.position = "static";
   clone.style.margin = "0";
   clone.style.width = "100%";
@@ -240,13 +270,25 @@ function reposition(): void {
   }
 }
 let revealListeners: AbortController | null = null;
+let repositionFrame = 0;
+
+function scheduleReposition(): void {
+  if (repositionFrame || !reveals.size) return;
+  repositionFrame = requestAnimationFrame(() => {
+    repositionFrame = 0;
+    reposition();
+  });
+}
 
 function watchReveals(): void {
   if (revealListeners) return;
   revealListeners = new AbortController();
   const { signal } = revealListeners;
-  window.addEventListener("scroll", reposition, { capture: true, signal });
-  window.addEventListener("resize", reposition, { signal });
+  window.addEventListener("scroll", scheduleReposition, {
+    capture: true,
+    signal,
+  });
+  window.addEventListener("resize", scheduleReposition, { signal });
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener(
     "change",
     () => {
@@ -261,6 +303,10 @@ function unwatchReveals(): void {
   if (reveals.size > 0 || !revealListeners) return;
   revealListeners.abort();
   revealListeners = null;
+  if (repositionFrame) {
+    cancelAnimationFrame(repositionFrame);
+    repositionFrame = 0;
+  }
 }
 
 /** Explicit per-answer read and visibility states. */
@@ -303,14 +349,30 @@ async function writeClipboard(
 /** How long an answer stays unchanged before its missing row is given up on. */
 const ROW_WAIT_MS = 2000;
 
+/** Minimum gap between observer-driven answer scans during streaming. */
+const UPDATE_INTERVAL_MS = 200;
+
+function isRelevantMutation(mutation: MutationRecord): boolean {
+  return (
+    mutation.type !== "attributes" ||
+    (mutation.target instanceof HTMLElement &&
+      !mutation.target.closest(
+        "datafog-original, datafog-answer-control, datafog-badge",
+      ))
+  );
+}
+
 /** One control in each answer's action row, invalidated by streaming and redraws. */
 export function watchAnswers(
   site: Site,
   read: (text: string) => Promise<RestoredWithValues | ErrorResponse>,
 ): { dispose: () => void; refresh: () => void } {
   const controls = new Map<HTMLElement, AnswerControl>();
+  const answerSelector = site.answers.join(",");
   let stopped = false;
   let scheduled = false;
+  let dirty = false;
+  let throttleTimer: ReturnType<typeof setTimeout> | undefined;
   const valid = (
     answer: HTMLElement,
     control: AnswerControl,
@@ -337,8 +399,7 @@ export function watchAnswers(
       if (row) return row;
       if (scope === boundary) break;
       if (
-        scope.parentElement?.querySelectorAll(site.answers.join(",")).length &&
-        scope.parentElement.querySelectorAll(site.answers.join(",")).length > 1
+        (scope.parentElement?.querySelectorAll(answerSelector).length ?? 0) > 1
       )
         break;
     }
@@ -388,7 +449,7 @@ export function watchAnswers(
         timer: setTimeout(() => {
           settlingTimers.delete(entry.timer);
           entry.ready = true;
-          update();
+          flushOwn(update);
         }, ROW_WAIT_MS),
       };
       settlingTimers.add(entry.timer);
@@ -418,7 +479,7 @@ export function watchAnswers(
     }
     const version = control.version;
     const response = await read(control.text);
-    if (!valid(answer, control, version)) return;
+    if (!valid(answer, control, version) || control.state !== "probing") return;
     if ("error" in response) {
       control.state = "failed";
       control.host.hidden = true;
@@ -426,10 +487,11 @@ export function watchAnswers(
     }
     control.state = "hidden";
     control.host.hidden = response.values.length === 0;
-    notice(
-      control.note,
-      response.unrestored ? " Some placeholders are unavailable." : "",
-    );
+    if (!control.copying)
+      notice(
+        control.note,
+        response.unrestored ? " Some placeholders are unavailable." : "",
+      );
   }
 
   async function toggle(
@@ -437,8 +499,12 @@ export function watchAnswers(
     control: AnswerControl,
   ): Promise<void> {
     if (SCOPED_RESTORATION || control.state === "reading") return;
+    if (textOf(answer) !== control.text) {
+      flushOwn(update);
+      if (controls.get(answer) !== control) return;
+    }
     if (control.state === "shown") {
-      hideOriginals(answer);
+      flushOwn(() => hideOriginals(answer));
       control.state = "hidden";
       label(control.button, "Show originals");
       return;
@@ -460,7 +526,10 @@ export function watchAnswers(
       );
       return;
     }
-    const shown = showOriginals(answer, response.values);
+    let shown = 0;
+    flushOwn(() => {
+      shown = showOriginals(answer, response.values);
+    });
     if (shown) recordUsage("restoration_completed");
     control.state = shown ? "shown" : "hidden";
     label(control.button, shown ? "Show placeholders" : "Show originals");
@@ -476,6 +545,10 @@ export function watchAnswers(
     control: AnswerControl,
   ): Promise<void> {
     if (SCOPED_RESTORATION || control.copying) return;
+    if (textOf(answer) !== control.text) {
+      flushOwn(update);
+      if (controls.get(answer) !== control) return;
+    }
     control.copying = true;
     control.copy.disabled = true;
     const version = control.version;
@@ -624,18 +697,57 @@ export function watchAnswers(
       }
     }
   }
-  const observer = new MutationObserver((mutations) => {
-    const relevant = mutations.some(
-      (mutation) =>
-        mutation.type !== "attributes" ||
-        (mutation.target instanceof HTMLElement &&
-          !mutation.target.closest(
-            "datafog-original, datafog-answer-control, datafog-badge",
-          )),
-    );
-    if (!relevant || scheduled) return;
+  function flushOwn(run: () => void): void {
+    const before = observer.takeRecords();
+    run();
+    observer.takeRecords();
+    if (before.some(isRelevantMutation)) scheduleUpdate();
+  }
+
+  function runThrottled(): void {
+    if (stopped) return;
+    dirty = false;
+    flushOwn(update);
+    throttleTimer = setTimeout(() => {
+      throttleTimer = undefined;
+      if (!stopped && dirty) runThrottled();
+    }, UPDATE_INTERVAL_MS);
+  }
+
+  function scheduleUpdate(): void {
+    if (stopped) return;
+    if (throttleTimer !== undefined) {
+      dirty = true;
+      return;
+    }
+    if (scheduled) return;
     scheduled = true;
-    queueMicrotask(update);
+    queueMicrotask(() => {
+      scheduled = false;
+      runThrottled();
+    });
+  }
+
+  function hideStaleReveals(): void {
+    for (const answer of Array.from(reveals.keys())) {
+      const control = controls.get(answer);
+      if (
+        !providerVisible(answer) ||
+        (control && textOf(answer) !== control.text)
+      ) {
+        flushOwn(() => hideOriginals(answer));
+        if (control && control.state === "shown") {
+          control.state = "hidden";
+          label(control.button, "Show originals");
+        }
+      }
+    }
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    if (!mutations.some(isRelevantMutation)) return;
+    hideStaleReveals();
+    scheduleUpdate();
   });
   observer.observe(document.documentElement, {
     childList: true,
@@ -644,7 +756,7 @@ export function watchAnswers(
     attributeFilter: ["class", "style", "hidden"],
     subtree: true,
   });
-  update();
+  flushOwn(update);
   return {
     refresh: () => {
       for (const [answer, control] of controls) {
@@ -658,10 +770,15 @@ export function watchAnswers(
         label(control.button, "Show originals");
         void probe(answer, control);
       }
-      update();
+      flushOwn(update);
     },
     dispose: () => {
       stopped = true;
+      dirty = false;
+      if (throttleTimer !== undefined) {
+        clearTimeout(throttleTimer);
+        throttleTimer = undefined;
+      }
       observer.disconnect();
       for (const timer of settlingTimers) clearTimeout(timer);
       settlingTimers.clear();

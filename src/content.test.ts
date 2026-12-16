@@ -2730,3 +2730,91 @@ test("the new content script still handles Enter, Escape, and paste after the ol
   ).toHaveLength(1);
   expect(box.value).toBe("[[EMAIL_A]]");
 });
+
+test("throttles composer lookup to at most once per animation frame while visible", async () => {
+  const callbacks: FrameRequestCallback[] = [];
+  const raf = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockImplementation((cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
+  try {
+    const box = await start(async (request) =>
+      request.type === "scan"
+        ? { seq: request.seq, enabled: true, counts: {} }
+        : {},
+    );
+    expect(box.isConnected).toBe(true);
+    const query = vi.spyOn(document, "querySelectorAll");
+    const composerLookups = () =>
+      query.mock.calls.filter(([selector]) =>
+        selector.includes("prompt-textarea"),
+      ).length;
+
+    const stream = document.createElement("div");
+    document.body.append(stream);
+    for (let i = 0; i < 10; i++) {
+      const chunk = document.createElement("span");
+      chunk.textContent = `token ${i} `;
+      stream.append(chunk);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    // Mutations while the composer stays visible wait for the next animation frame
+    expect(composerLookups()).toBe(0);
+
+    for (const cb of callbacks.splice(0)) cb(16);
+    expect(composerLookups()).toBe(1);
+  } finally {
+    raf.mockRestore();
+  }
+});
+
+test("rebinds to a preferred composer that appears while a fallback stays visible and holds Enter", async () => {
+  const fallbackPage =
+    '<form><textarea id="fallback"></textarea><button id="go" type="submit"></button></form>';
+  const fallbackBox = await start(
+    async (request) => replacementReply(request),
+    fallbackPage,
+  );
+  expect(fallbackBox.checkVisibility()).toBe(true);
+
+  const preferredWrap = document.createElement("div");
+  preferredWrap.innerHTML = SEND_PAGE;
+  document.body.append(preferredWrap);
+  const preferredBox =
+    preferredWrap.querySelector<HTMLTextAreaElement>("#prompt-textarea")!;
+
+  // Fallback stays visible while preferred appears; rebind within one frame
+  expect(fallbackBox.checkVisibility()).toBe(true);
+  await vi.advanceTimersByTimeAsync(20);
+  await type(preferredBox, "jane@example.com");
+  expect(pressEnter(preferredBox)).toBe(false);
+});
+
+test("rebinds within one frame when the old composer stays in the DOM but becomes hidden", async () => {
+  const seen: Request[] = [];
+  const oldBox = await start(async (request) => {
+    seen.push(request);
+    return replacementReply(request);
+  }, `<div id="old">${SEND_PAGE}</div>`);
+  const oldWrap = document.querySelector<HTMLElement>("#old")!;
+  oldWrap.style.display = "none";
+  expect(oldBox.isConnected).toBe(true);
+  expect(oldBox.checkVisibility()).toBe(false);
+
+  const nextWrap = document.createElement("div");
+  nextWrap.id = "next";
+  nextWrap.innerHTML = SEND_PAGE;
+  document.body.append(nextWrap);
+  const nextBox = nextWrap.querySelector<HTMLTextAreaElement>("textarea")!;
+
+  // One animation frame is enough to bind the new visible composer
+  await vi.advanceTimersByTimeAsync(20);
+  seen.length = 0;
+  await type(nextBox, "jane@example.com");
+  expect(seen).toContainEqual(
+    expect.objectContaining({ type: "scan", text: "jane@example.com" }),
+  );
+  expect(pressEnter(nextBox)).toBe(false);
+});

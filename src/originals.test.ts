@@ -142,81 +142,102 @@ test("streaming invalidates a pending read and removes shown plaintext", async (
   expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
 });
 test("redraw and removal never duplicate controls; policy recovery retries failed reads", async () => {
-  const content = answer("[[EMAIL_A]]");
-  let failed = true;
-  const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
-    failed ? { error: "storage_unavailable" } : RESULT,
-  );
-  stop = watcher.dispose;
-  await tick();
-  expect(
-    document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
-  ).toBe(true);
-  failed = false;
-  expect(recordUsage).not.toHaveBeenCalled();
-  watcher.refresh();
-  await tick();
-  expect(
-    document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
-  ).toBe(false);
-  const row = content.parentElement!.querySelector("[data-actions]")!;
-  row.replaceChildren();
-  await tick();
-  expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(1);
-  toggle().click();
-  await tick();
-  content.parentElement!.remove();
-  await tick();
-  expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-  expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(0);
+  vi.useFakeTimers();
+  try {
+    const content = answer("[[EMAIL_A]]");
+    let failed = true;
+    const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
+      failed ? { error: "storage_unavailable" } : RESULT,
+    );
+    stop = watcher.dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
+    ).toBe(true);
+    failed = false;
+    expect(recordUsage).not.toHaveBeenCalled();
+    watcher.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
+    ).toBe(false);
+    const row = content.parentElement!.querySelector("[data-actions]")!;
+    row.replaceChildren();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(1);
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    content.parentElement!.remove();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+    expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test.each(["display", "visibility", "hidden"])(
   "hiding a connected conversation with %s removes its reveal and invalidates reads",
   async (kind) => {
-    const content = answer("[[EMAIL_A]]");
-    const conversation = content.parentElement!;
-    let delayed = false;
-    let resolve!: (value: RestoredWithValues) => void;
-    const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
-      delayed
-        ? new Promise((done) => {
-            resolve = done;
-          })
-        : RESULT,
-    );
-    stop = watcher.dispose;
-    await tick();
-    toggle().click();
-    await tick();
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
-    const hide = () => {
-      if (kind === "hidden") conversation.hidden = true;
-      else
-        conversation.style.setProperty(
-          kind,
-          kind === "display" ? "none" : "hidden",
-        );
-    };
-    const show = () => {
-      conversation.hidden = false;
-      conversation.style.removeProperty(kind);
-    };
-    hide();
-    await tick();
-    expect(content.isConnected).toBe(true);
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-    expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(0);
-    show();
-    await tick();
-    delayed = true;
-    toggle().click();
-    hide();
-    await tick();
-    resolve(RESULT);
-    await tick();
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-    expect(content.textContent).toBe("[[EMAIL_A]]");
+    vi.useFakeTimers();
+    try {
+      const content = answer("[[EMAIL_A]]");
+      const conversation = content.parentElement!;
+      let delayed = false;
+      let resolve!: (value: RestoredWithValues) => void;
+      const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
+        delayed
+          ? new Promise((done) => {
+              resolve = done;
+            })
+          : RESULT,
+      );
+      stop = watcher.dispose;
+      await vi.advanceTimersByTimeAsync(0);
+      toggle().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
+      const hide = () => {
+        if (kind === "hidden") conversation.hidden = true;
+        else
+          conversation.style.setProperty(
+            kind,
+            kind === "display" ? "none" : "hidden",
+          );
+      };
+      const show = () => {
+        conversation.hidden = false;
+        conversation.style.removeProperty(kind);
+      };
+      hide();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(content.isConnected).toBe(true);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+      expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(
+        0,
+      );
+      show();
+      await vi.advanceTimersByTimeAsync(250);
+      // Hiding a revealed answer during the throttle window removes it immediately
+      toggle().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
+      hide();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+      show();
+      await vi.advanceTimersByTimeAsync(250);
+      delayed = true;
+      toggle().click();
+      hide();
+      await vi.advanceTimersByTimeAsync(0);
+      resolve(RESULT);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+      expect(content.textContent).toBe("[[EMAIL_A]]");
+    } finally {
+      vi.useRealTimers();
+    }
   },
 );
 
@@ -443,28 +464,33 @@ test("copy failure is visible and retry reads current originals again", async ()
 });
 
 test("shown originals track provider palette changes in both directions without editing provider text", async () => {
-  const content = answer("[[EMAIL_A]]");
-  const node = content.firstChild;
-  content.style.color = "rgb(14, 19, 22)";
-  const watcher = watchAnswers(siteFor("chatgpt.com"), async () => RESULT);
-  stop = watcher.dispose;
-  await tick();
-  toggle().click();
-  await tick();
-  const color = () =>
-    content.ownerDocument
-      .querySelector("datafog-original")!
-      .shadowRoot!.firstElementChild!.getAttribute("style");
-  expect(color()).toContain("color: rgb(14, 19, 22)");
-  content.style.color = "rgb(238, 240, 239)";
-  await tick();
-  expect(color()).toContain("color: rgb(238, 240, 239)");
-  expect(toggle().textContent).toBe("Show placeholders");
-  content.style.color = "rgb(14, 19, 22)";
-  await tick();
-  expect(color()).toContain("color: rgb(14, 19, 22)");
-  expect(content.firstChild).toBe(node);
-  expect(content.textContent).toBe("[[EMAIL_A]]");
+  vi.useFakeTimers();
+  try {
+    const content = answer("[[EMAIL_A]]");
+    const node = content.firstChild;
+    content.style.color = "rgb(14, 19, 22)";
+    const watcher = watchAnswers(siteFor("chatgpt.com"), async () => RESULT);
+    stop = watcher.dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    const color = () =>
+      content.ownerDocument
+        .querySelector("datafog-original")!
+        .shadowRoot!.firstElementChild!.getAttribute("style");
+    expect(color()).toContain("color: rgb(14, 19, 22)");
+    content.style.color = "rgb(238, 240, 239)";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(color()).toContain("color: rgb(238, 240, 239)");
+    expect(toggle().textContent).toBe("Show placeholders");
+    content.style.color = "rgb(14, 19, 22)";
+    await vi.advanceTimersByTimeAsync(250);
+    expect(color()).toContain("color: rgb(14, 19, 22)");
+    expect(content.firstChild).toBe(node);
+    expect(content.textContent).toBe("[[EMAIL_A]]");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("only explicitly revealed value spans fade; theme refresh does not replay motion", async () => {
@@ -596,6 +622,146 @@ test("dispose cancels pending settling timers and detaches global reveal listene
     expect(read).not.toHaveBeenCalled();
   } finally {
     windowSpy.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+test("throttles streaming updates and runs one final trailing check when streaming stops", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("starting");
+    const read = vi.fn(async () => RESULT);
+    stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).not.toHaveBeenCalled();
+
+    // Stream 10 rapid chunks over 150ms, finishing with a marker
+    for (let i = 1; i <= 10; i++) {
+      content.textContent =
+        i === 10 ? "done [[EMAIL_A]]" : `chunk ${i} [[EMAIL_A]]`;
+      await vi.advanceTimersByTimeAsync(15);
+    }
+    // Throttled: only the leading edge ran during the 150ms burst
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // Trailing check fires once the throttle interval completes
+    await vi.advanceTimersByTimeAsync(100);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith("done [[EMAIL_A]]");
+    expect(control()!.hidden).toBe(false);
+    expect(toggle().textContent).toBe("Show originals");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("throttles reveal scroll and resize repositioning to one animation frame", () => {
+  const callbacks: FrameRequestCallback[] = [];
+  const raf = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockImplementation((cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
+  const cancel = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation(() => {});
+  const content = answer("[[EMAIL_A]]");
+  showOriginals(content, VALUES);
+  const rect = vi.spyOn(content, "getBoundingClientRect");
+  rect.mockClear();
+
+  for (let i = 0; i < 5; i++) {
+    window.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("resize"));
+  }
+  expect(raf).toHaveBeenCalledOnce();
+  expect(rect).not.toHaveBeenCalled();
+
+  callbacks[0](16);
+  expect(rect).toHaveBeenCalledOnce();
+
+  // Hiding cancels any queued frame
+  window.dispatchEvent(new Event("scroll"));
+  expect(raf).toHaveBeenCalledTimes(2);
+  hideOriginals(content);
+  expect(cancel).toHaveBeenCalledWith(2);
+});
+
+test("displayClone removes active tags without misaligning styles and keeps only allowlisted attributes", () => {
+  const content = answer("");
+  content.innerHTML = [
+    "<script>window.__ran = true;</script>",
+    '<iframe src="https://evil.example" srcdoc="<p>x</p>"><p>fallback</p></iframe>',
+    '<p style="color: rgb(12, 34, 56)" onclick="alert(1)"><a href="https://evil.example">[[EMAIL_A]]</a></p>',
+    '<img src="https://evil.example/a.png" onerror="alert(1)" />',
+    '<table><tr><td colspan="2" rowspan="3" onclick="x()">cell</td></tr></table>',
+    '<ol start="4"><li>item</li></ol>',
+    '<svg viewBox="0 0 24 24" onload="alert(1)"><path d="M0 0h24" onclick="x()"></path></svg>',
+    '<math style="color: rgb(9, 8, 7)"><mi>x</mi></math>',
+  ].join("");
+
+  expect(showOriginals(content, VALUES)).toBe(1);
+  const root = document.querySelector("datafog-original")!.shadowRoot!;
+  expect(root.querySelector("script")).toBeNull();
+  expect(root.querySelector("iframe")).toBeNull();
+
+  // Element after active tags still receives its own computed styles
+  const paragraph = root.querySelector("p")!;
+  expect(paragraph.getAttribute("style")).toContain("color: rgb(12, 34, 56)");
+  expect(paragraph.hasAttribute("onclick")).toBe(false);
+
+  // Unsafe attributes are stripped
+  expect(root.querySelector("a")!.hasAttribute("href")).toBe(false);
+  const img = root.querySelector("img")!;
+  expect(img.hasAttribute("src")).toBe(false);
+  expect(img.hasAttribute("onerror")).toBe(false);
+
+  // Allowlisted structural and SVG attributes are kept
+  const td = root.querySelector("td")!;
+  expect(td.getAttribute("colspan")).toBe("2");
+  expect(td.getAttribute("rowspan")).toBe("3");
+  expect(td.hasAttribute("onclick")).toBe(false);
+  expect(root.querySelector("ol")!.getAttribute("start")).toBe("4");
+  const svg = root.querySelector("svg")!;
+  expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+  expect(svg.hasAttribute("onload")).toBe(false);
+  const path = root.querySelector("path")!;
+  expect(path.getAttribute("d")).toBe("M0 0h24");
+  expect(path.hasAttribute("onclick")).toBe(false);
+  const math = root.querySelector("math")!;
+  expect(math.getAttribute("style")).toContain("color: rgb(9, 8, 7)");
+});
+
+test("clicking Show originals or Copy during the throttle window flushes the updated text", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("first [[EMAIL_A]]");
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    const read = vi.fn(async (text: string) => ({
+      ...RESULT,
+      text: text.replace("[[EMAIL_A]]", "jane@example.com"),
+    }));
+    stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Arm the throttle window with a first change
+    content.textContent = "second [[EMAIL_A]]";
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Change again inside the throttle window, then immediately click Show originals
+    content.textContent = "third [[EMAIL_A]]";
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toggle().textContent).toBe("Show placeholders");
+    expect(overlay()).toContain("third <b>jane@example.com</b>");
+
+    // Change again inside the throttle window, then immediately click Copy with originals
+    content.textContent = "fourth [[EMAIL_A]]";
+    copyButton().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await written(write)).toEqual(["fourth <b>jane@example.com</b>"]);
+  } finally {
     vi.useRealTimers();
   }
 });
