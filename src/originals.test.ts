@@ -561,3 +561,41 @@ test("without a known action row, the control goes below the answer once it sett
     vi.useRealTimers();
   }
 });
+
+test("dispose cancels pending settling timers and detaches global reveal listeners", async () => {
+  vi.useFakeTimers();
+  const signals: AbortSignal[] = [];
+  const addWindow = window.addEventListener.bind(window);
+  const windowSpy = vi
+    .spyOn(window, "addEventListener")
+    .mockImplementation((type, listener, options) => {
+      if (
+        (type === "scroll" || type === "resize") &&
+        typeof options === "object" &&
+        options?.signal
+      )
+        signals.push(options.signal);
+      addWindow(type, listener, options);
+    });
+  try {
+    const content = answer("[[EMAIL_A]] settling");
+    document.querySelector("[data-actions]")!.remove();
+    const read = vi.fn(async () => RESULT);
+    const watcher = watchAnswers(siteFor("chatgpt.com"), read);
+    showOriginals(content, VALUES);
+    expect(signals.length).toBeGreaterThanOrEqual(2);
+    expect(signals.every((signal) => !signal.aborted)).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+
+    watcher.dispose();
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(control()).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    windowSpy.mockRestore();
+    vi.useRealTimers();
+  }
+});

@@ -187,6 +187,7 @@ export function showOriginals(
     values: restored.map((value) => ({ ...value })),
     appearance: appearanceOf(answer),
   });
+  watchReveals();
   answer.style.setProperty("visibility", "hidden", "important");
   document.documentElement.append(host);
   position(answer, host);
@@ -208,6 +209,7 @@ export function hideOriginals(answer?: Element): void {
     reveal.host.remove();
     reveals.delete(element);
   }
+  unwatchReveals();
 }
 
 /** Provider-hidden conversations must not retain an extension-owned reveal. */
@@ -237,14 +239,29 @@ function reposition(): void {
     else position(answer, reveal.host);
   }
 }
-window.addEventListener("scroll", reposition, true);
-window.addEventListener("resize", reposition);
-window
-  .matchMedia?.("(prefers-color-scheme: dark)")
-  .addEventListener("change", () => {
-    for (const answer of Array.from(reveals.keys()))
-      refreshAppearance(answer, true);
-  });
+let revealListeners: AbortController | null = null;
+
+function watchReveals(): void {
+  if (revealListeners) return;
+  revealListeners = new AbortController();
+  const { signal } = revealListeners;
+  window.addEventListener("scroll", reposition, { capture: true, signal });
+  window.addEventListener("resize", reposition, { signal });
+  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener(
+    "change",
+    () => {
+      for (const answer of Array.from(reveals.keys()))
+        refreshAppearance(answer, true);
+    },
+    { signal },
+  );
+}
+
+function unwatchReveals(): void {
+  if (reveals.size > 0 || !revealListeners) return;
+  revealListeners.abort();
+  revealListeners = null;
+}
 
 /** Explicit per-answer read and visibility states. */
 type AnswerState = "probing" | "hidden" | "reading" | "shown" | "failed";
@@ -332,6 +349,7 @@ export function watchAnswers(
     HTMLElement,
     { text: string; ready: boolean; timer: ReturnType<typeof setTimeout> }
   >();
+  const settlingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   /**
    * Put a control in its answer's action row. A site that changed its markup
@@ -347,21 +365,33 @@ export function watchAnswers(
     text: string,
   ): ((host: HTMLElement) => void) | null {
     const row = actionRow(answer);
-    if (row)
+    if (row) {
+      const seen = settling.get(answer);
+      if (seen) {
+        clearTimeout(seen.timer);
+        settlingTimers.delete(seen.timer);
+        settling.delete(answer);
+      }
       return (host) => {
         if (host.parentElement !== row) row.append(host);
       };
+    }
     const seen = settling.get(answer);
     if (seen?.text !== text) {
-      clearTimeout(seen?.timer);
+      if (seen) {
+        clearTimeout(seen.timer);
+        settlingTimers.delete(seen.timer);
+      }
       const entry = {
         text,
         ready: false,
         timer: setTimeout(() => {
+          settlingTimers.delete(entry.timer);
           entry.ready = true;
           update();
         }, ROW_WAIT_MS),
       };
+      settlingTimers.add(entry.timer);
       settling.set(answer, entry);
       return null;
     }
@@ -633,8 +663,10 @@ export function watchAnswers(
     dispose: () => {
       stopped = true;
       observer.disconnect();
-      for (const [answer, control] of controls) {
-        hideOriginals(answer);
+      for (const timer of settlingTimers) clearTimeout(timer);
+      settlingTimers.clear();
+      hideOriginals();
+      for (const [, control] of controls) {
         control.host.remove();
         unfollowTheme(control.host);
       }
