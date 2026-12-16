@@ -119,7 +119,8 @@ export class MaskOnly {
         start: item.start!,
         end: item.end!,
         replacement: item.marker,
-      }));
+      }))
+      .toSorted((a, b) => a.start - b.start);
     if (!edits.length)
       throw Object.assign(new Error(), { code: "nothing_found" });
     this.held = null;
