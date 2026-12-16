@@ -2730,3 +2730,54 @@ test("the new content script still handles Enter, Escape, and paste after the ol
   ).toHaveLength(1);
   expect(box.value).toBe("[[EMAIL_A]]");
 });
+
+test("skips composer lookup on DOM mutations while the current composer stays visible", async () => {
+  const box = await start(async (request) =>
+    request.type === "scan"
+      ? { seq: request.seq, enabled: true, counts: {} }
+      : {},
+  );
+  expect(box.isConnected).toBe(true);
+  const query = vi.spyOn(document, "querySelectorAll");
+  const stream = document.createElement("div");
+  document.body.append(stream);
+  for (let i = 0; i < 10; i++) {
+    const chunk = document.createElement("span");
+    chunk.textContent = `token ${i} `;
+    stream.append(chunk);
+  }
+  await vi.advanceTimersByTimeAsync(20);
+  expect(
+    query.mock.calls.some(
+      ([selector]) =>
+        selector.includes("prompt-textarea") || selector.includes("textarea"),
+    ),
+  ).toBe(false);
+});
+
+test("rebinds within one frame when the old composer stays in the DOM but becomes hidden", async () => {
+  const seen: Request[] = [];
+  const oldBox = await start(async (request) => {
+    seen.push(request);
+    return replacementReply(request);
+  }, `<div id="old">${SEND_PAGE}</div>`);
+  const oldWrap = document.querySelector<HTMLElement>("#old")!;
+  oldWrap.style.display = "none";
+  expect(oldBox.isConnected).toBe(true);
+  expect(oldBox.checkVisibility()).toBe(false);
+
+  const nextWrap = document.createElement("div");
+  nextWrap.id = "next";
+  nextWrap.innerHTML = SEND_PAGE;
+  document.body.append(nextWrap);
+  const nextBox = nextWrap.querySelector<HTMLTextAreaElement>("textarea")!;
+
+  // One animation frame is enough to bind the new visible composer
+  await vi.advanceTimersByTimeAsync(20);
+  seen.length = 0;
+  await type(nextBox, "jane@example.com");
+  expect(seen).toContainEqual(
+    expect.objectContaining({ type: "scan", text: "jane@example.com" }),
+  );
+  expect(pressEnter(nextBox)).toBe(false);
+});

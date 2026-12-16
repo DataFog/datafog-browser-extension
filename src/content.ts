@@ -1496,11 +1496,25 @@ function bind(element: HTMLElement): void {
 
 // ChatGPT re-renders the chat box when switching conversations, and moves it
 // between layouts, such as to the middle of a new chat, without resizing it
-const composers = new MutationObserver(() => {
+let composerFrame = 0;
+function checkComposer(): void {
+  composerFrame = 0;
   if (isRetired()) return;
+  if (composer?.isConnected && composer.checkVisibility()) {
+    badge.reposition();
+    return;
+  }
   const element = findComposer();
   if (element && element !== composer) bind(element);
   else badge.reposition();
+}
+const composers = new MutationObserver(() => {
+  if (isRetired()) return;
+  if (composer?.isConnected && composer.checkVisibility()) {
+    badge.reposition();
+    return;
+  }
+  if (!composerFrame) composerFrame = requestAnimationFrame(checkComposer);
 });
 composers.observe(document.documentElement, { childList: true, subtree: true });
 
@@ -1593,6 +1607,10 @@ onRetire(() => {
   window.clearTimeout(retryTimer);
   window.clearTimeout(pasteTimer);
   window.clearTimeout(findTimer);
+  if (composerFrame) {
+    cancelAnimationFrame(composerFrame);
+    composerFrame = 0;
+  }
   dropHeldSend();
   stopWatchingPage();
   composers.disconnect();
