@@ -2614,10 +2614,18 @@ test("retiring clears timers and detaches Chrome listeners, and onMessage catche
 
 test("retiring cancels a held-send timeout", async () => {
   const { box } = await startBlocking(() => new Promise(() => {}));
+  const oldRoot = document.querySelector("datafog-badge")!.shadowRoot!;
   box.value = "jane@example.com";
   expect(pressEnter(box)).toBe(false);
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+
   document.dispatchEvent(new Event("datafog-content-hello"));
+  expect(vi.getTimerCount()).toBe(0);
+
   await vi.advanceTimersByTimeAsync(5_000);
+  expect(oldRoot.querySelector(".note")!.textContent).not.toContain(
+    "scan_timeout",
+  );
   expect(document.querySelector("datafog-badge")).toBeNull();
 });
 
