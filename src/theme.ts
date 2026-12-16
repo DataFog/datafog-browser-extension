@@ -20,6 +20,12 @@ const isTheme = (value: unknown): value is Theme =>
 let current: Theme = "system";
 const targets = new Set<Element>();
 let watching = false;
+let onChanged:
+  | ((
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => void)
+  | undefined;
 
 function paint(target: Element): void {
   if (current === "system") target.removeAttribute("data-theme");
@@ -59,16 +65,26 @@ export function followTheme(target: Element): void {
       if (isTheme(value)) set(value);
     })
     .catch(() => {});
-  api.onChanged.addListener((changes, area) => {
+  onChanged = (changes, area) => {
     if (area !== "local" || !(THEME_KEY in changes)) return;
     const value: unknown = changes[THEME_KEY].newValue;
     set(isTheme(value) ? value : "system");
-  });
+  };
+  api.onChanged.addListener(onChanged);
 }
 
 /** Stop following, for an element that's gone. */
 export function unfollowTheme(target: Element): void {
   targets.delete(target);
+  if (targets.size > 0 || !watching) return;
+  watching = false;
+  if (!onChanged) return;
+  try {
+    storage()?.onChanged?.removeListener?.(onChanged);
+  } catch {
+    // Best effort: an orphaned copy's extension context may already be gone
+  }
+  onChanged = undefined;
 }
 
 /** The theme now in effect. */

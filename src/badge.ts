@@ -19,7 +19,7 @@ import {
 import { MARK } from "./logo";
 import { LABELS } from "./settings";
 import { siteFor, type BadgeShape, type Site } from "./site";
-import { followTheme } from "./theme";
+import { followTheme, unfollowTheme } from "./theme";
 import { HOST_TOKENS } from "./tokens";
 import { VAULT_DOWN_REASON, type Notice } from "./notices";
 
@@ -374,6 +374,7 @@ export class Badge {
   private maskable = 0;
   private readonly unresolvedBox: HTMLDivElement;
   private resize = new ResizeObserver(() => this.reposition());
+  private readonly controller = new AbortController();
   private frame = 0;
   private busy = false;
   private readonly toast: HTMLDivElement;
@@ -493,6 +494,7 @@ export class Badge {
     this.previewList.after(this.field.form);
     // Chat sites move stray keystrokes into their composer. Keep keys typed
     // in the add field from reaching page handlers. Text still goes in.
+    const { signal } = this.controller;
     for (const type of ["keydown", "keypress", "keyup", "paste"])
       window.addEventListener(
         type,
@@ -506,7 +508,7 @@ export class Badge {
             return;
           event.stopImmediatePropagation();
         },
-        true,
+        { capture: true, signal },
       );
     root.addEventListener("keydown", (event) => {
       if (
@@ -578,17 +580,32 @@ export class Badge {
     }
 
     // Close the panel on a click anywhere else, as Grammarly does
-    document.addEventListener("pointerdown", (event) => {
-      if (!event.composedPath().includes(this.host)) this.close();
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!event.composedPath().includes(this.host)) this.close();
+      },
+      { signal },
+    );
+    window.addEventListener("resize", () => this.reposition(), { signal });
+    window.addEventListener("scroll", () => this.reposition(), {
+      capture: true,
+      signal,
     });
-    window.addEventListener("resize", () => this.reposition());
-    window.addEventListener("scroll", () => this.reposition(), true);
     document.documentElement.append(this.host);
   }
 
   /** Remove the circle and popup for good, for a retired copy. */
   destroy(): void {
+    this.controller.abort();
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+    this.close();
     this.resize.disconnect();
+    this.anchor = null;
+    unfollowTheme(this.host);
     this.host.remove();
   }
 
@@ -1125,7 +1142,7 @@ export class Badge {
    * Many calls in one frame cost one layout.
    */
   reposition(): void {
-    if (this.frame) return;
+    if (this.frame || this.controller.signal.aborted) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.place();

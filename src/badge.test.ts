@@ -34,6 +34,8 @@ function setBox(
  *
  * @returns The chat box, its container, and the badge's positioned wrapper.
  */
+const mounted: Badge[] = [];
+
 function mount(site?: Site): {
   badge: Badge;
   box: HTMLElement;
@@ -53,6 +55,7 @@ function mount(site?: Site): {
     },
     site,
   );
+  mounted.push(badge);
   badge.attach(box);
   const wrap = document
     .querySelector("datafog-badge")!
@@ -73,6 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const badge of mounted.splice(0)) badge.destroy();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.documentElement.replaceChildren(
@@ -380,4 +384,46 @@ test("transparent space around the circle and Undo toast lets provider controls 
     expect(getComputedStyle(wrap.querySelector(selector)!).pointerEvents).toBe(
       "auto",
     );
+});
+
+test("destroy removes global listeners, cancels pending frames, closes popup, and unfollows theme", () => {
+  const removeListener = vi.fn();
+  const addListener = vi.fn();
+  vi.stubGlobal("chrome", {
+    storage: {
+      local: { get: vi.fn(async () => ({})) },
+      onChanged: { addListener, removeListener },
+    },
+  });
+  const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockReturnValue(42);
+  const cancel = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation(() => {});
+  const { badge, wrap } = mount();
+  badge.show({ kind: "found", counts: { EMAIL: 1 } });
+  wrap.querySelector<HTMLButtonElement>(".dot")!.click();
+  expect(badge.surface).toBe("popup");
+
+  badge.reposition();
+  expect(raf).toHaveBeenCalledOnce();
+  raf.mockClear();
+
+  badge.destroy();
+
+  expect(cancel).toHaveBeenCalledWith(42);
+  expect(document.querySelector("datafog-badge")).toBeNull();
+  expect(badge.keyboard(new KeyboardEvent("keydown", { key: "Escape" }))).toBe(
+    false,
+  );
+  expect(badge.keyboard(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(
+    false,
+  );
+
+  window.dispatchEvent(new Event("resize"));
+  window.dispatchEvent(new Event("scroll"));
+  badge.reposition();
+  expect(raf).not.toHaveBeenCalled();
+
+  expect(addListener).toHaveBeenCalledOnce();
+  expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0][0]);
 });
