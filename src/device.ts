@@ -171,19 +171,28 @@ export class DeviceKeys implements Devices {
    *
    * @returns The database.
    */
-  private async open(): Promise<IDBDatabase> {
-    const request = indexedDB.open(DATABASE, 1);
-    request.addEventListener("upgradeneeded", () => {
-      request.result.createObjectStore(STORE, { keyPath: "keyId" });
-      request.result.createObjectStore(SETTINGS);
+  private open(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(DATABASE, 1);
+      request.addEventListener("upgradeneeded", () => {
+        request.result.createObjectStore(STORE, { keyPath: "keyId" });
+        request.result.createObjectStore(SETTINGS);
+      });
+      request.addEventListener("success", () => resolve(request.result));
+      request.addEventListener("error", () =>
+        reject(failure("device_storage")),
+      );
+      request.addEventListener("blocked", () =>
+        reject(failure("device_storage")),
+      );
     });
-    return settle(request);
   }
 
   /**
    * Run one transaction, then close the database.
    *
    * @param work What to do in it.
+   * @param mode Whether the transaction reads or writes.
    * @returns Its result.
    */
   private async run<T>(
@@ -191,10 +200,11 @@ export class DeviceKeys implements Devices {
       devices: IDBObjectStore;
       settings: IDBObjectStore;
     }) => Promise<T>,
+    mode: IDBTransactionMode = "readwrite",
   ): Promise<T> {
     const database = await this.open();
     try {
-      const transaction = database.transaction([STORE, SETTINGS], "readwrite");
+      const transaction = database.transaction([STORE, SETTINGS], mode);
       // Listen before working, so a quick commit isn't missed
       const done = new Promise((resolve, reject) => {
         transaction.addEventListener("complete", resolve);
@@ -220,7 +230,7 @@ export class DeviceKeys implements Devices {
     await this.run(async ({ devices, settings }) => {
       this.records = await settle<DeviceRecord[]>(devices.getAll());
       this.pausedNow = (await settle(settings.get("paused"))) === true;
-    });
+    }, "readonly");
   }
 
   existing(): DeviceRecord | null {
@@ -229,8 +239,9 @@ export class DeviceKeys implements Devices {
 
   async readRouting(): Promise<import("./messages").VaultRouting | null> {
     return (
-      (await this.run(async ({ settings }) =>
-        settle(settings.get("routing")),
+      (await this.run(
+        async ({ settings }) => settle(settings.get("routing")),
+        "readonly",
       )) ?? null
     );
   }
@@ -314,10 +325,12 @@ export class DeviceKeys implements Devices {
 
   /** Read authenticated ciphertext using the same non-exportable local key. */
   async readPreferences(): Promise<unknown> {
-    const envelope = await this.run(async ({ settings }) =>
-      settle<
-        { keyId: string; iv: Uint8Array; ciphertext: ArrayBuffer } | undefined
-      >(settings.get("preferences")),
+    const envelope = await this.run(
+      async ({ settings }) =>
+        settle<
+          { keyId: string; iv: Uint8Array; ciphertext: ArrayBuffer } | undefined
+        >(settings.get("preferences")),
+      "readonly",
     );
     if (!envelope) return null;
     const key = this.records.find(

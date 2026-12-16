@@ -1684,3 +1684,23 @@ test("unsupported scopes reject a manual reversible preview before preparing any
   expect(batch).not.toHaveBeenCalled();
   expect(workspace.recall(text).findings).toEqual([]);
 });
+
+test("localOriginal reads a marker in one restoreReport call and isOpen tracks workspace state", async () => {
+  expect(host.isOpen()).toBe(false);
+  const { routing } = await host.create("correct horse", null, true);
+  expect(host.isOpen()).toBe(true);
+  const saved = await host.replace("a@b.co", 1, DEFAULT_SETTINGS);
+  const marker = saved.text;
+
+  const restore = vi.spyOn(owner, "restoreReport");
+  expect(host.localOriginal(marker)).toEqual({ marker, original: "a@b.co" });
+  expect(restore).toHaveBeenCalledTimes(1);
+
+  await host.forget(marker);
+  restore.mockClear();
+  expect(host.localOriginal(marker)).toBeUndefined();
+  expect(restore).toHaveBeenCalledTimes(1);
+
+  await host.lock(routing);
+  expect(host.isOpen()).toBe(false);
+});

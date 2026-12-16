@@ -735,6 +735,26 @@ test("removes legacy plaintext only after verified encrypted migration", async (
   expect(removeStorage).toHaveBeenCalledWith("settings");
 });
 
+test("reads bootstrap state in one get and skips storage writes on steady-state responses", async () => {
+  stored = { vault: ROUTING };
+  const getStorage = vi.mocked(chrome.storage.local.get);
+  getStorage.mockClear();
+  sendMessage.mockResolvedValueOnce({ result: { counts: {}, enabled: true } });
+
+  expect(await send({ type: "scan", seq: 1, text: "hello" })).toEqual({
+    counts: {},
+    enabled: true,
+  });
+  expect(getStorage).toHaveBeenCalledTimes(1);
+  expect(getStorage).toHaveBeenCalledWith([
+    "settings",
+    "vaultDeleting",
+    "vault",
+  ]);
+  expect(setStorage).not.toHaveBeenCalled();
+  expect(removeStorage).not.toHaveBeenCalled();
+});
+
 test("failed migration keeps plaintext for retry and does not claim a clean scan", async () => {
   stored = { settings: { allowlist: ["private@example.com"] } };
   sendMessage.mockResolvedValueOnce({
