@@ -240,13 +240,25 @@ function reposition(): void {
   }
 }
 let revealListeners: AbortController | null = null;
+let repositionFrame = 0;
+
+function scheduleReposition(): void {
+  if (repositionFrame || !reveals.size) return;
+  repositionFrame = requestAnimationFrame(() => {
+    repositionFrame = 0;
+    reposition();
+  });
+}
 
 function watchReveals(): void {
   if (revealListeners) return;
   revealListeners = new AbortController();
   const { signal } = revealListeners;
-  window.addEventListener("scroll", reposition, { capture: true, signal });
-  window.addEventListener("resize", reposition, { signal });
+  window.addEventListener("scroll", scheduleReposition, {
+    capture: true,
+    signal,
+  });
+  window.addEventListener("resize", scheduleReposition, { signal });
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener(
     "change",
     () => {
@@ -261,6 +273,10 @@ function unwatchReveals(): void {
   if (reveals.size > 0 || !revealListeners) return;
   revealListeners.abort();
   revealListeners = null;
+  if (repositionFrame) {
+    cancelAnimationFrame(repositionFrame);
+    repositionFrame = 0;
+  }
 }
 
 /** Explicit per-answer read and visibility states. */
@@ -303,14 +319,30 @@ async function writeClipboard(
 /** How long an answer stays unchanged before its missing row is given up on. */
 const ROW_WAIT_MS = 2000;
 
+/** Minimum gap between observer-driven answer scans during streaming. */
+const UPDATE_INTERVAL_MS = 200;
+
+function isRelevantMutation(mutation: MutationRecord): boolean {
+  return (
+    mutation.type !== "attributes" ||
+    (mutation.target instanceof HTMLElement &&
+      !mutation.target.closest(
+        "datafog-original, datafog-answer-control, datafog-badge",
+      ))
+  );
+}
+
 /** One control in each answer's action row, invalidated by streaming and redraws. */
 export function watchAnswers(
   site: Site,
   read: (text: string) => Promise<RestoredWithValues | ErrorResponse>,
 ): { dispose: () => void; refresh: () => void } {
   const controls = new Map<HTMLElement, AnswerControl>();
+  const answerSelector = site.answers.join(",");
   let stopped = false;
   let scheduled = false;
+  let dirty = false;
+  let throttleTimer: ReturnType<typeof setTimeout> | undefined;
   const valid = (
     answer: HTMLElement,
     control: AnswerControl,
@@ -337,8 +369,7 @@ export function watchAnswers(
       if (row) return row;
       if (scope === boundary) break;
       if (
-        scope.parentElement?.querySelectorAll(site.answers.join(",")).length &&
-        scope.parentElement.querySelectorAll(site.answers.join(",")).length > 1
+        (scope.parentElement?.querySelectorAll(answerSelector).length ?? 0) > 1
       )
         break;
     }
@@ -388,7 +419,7 @@ export function watchAnswers(
         timer: setTimeout(() => {
           settlingTimers.delete(entry.timer);
           entry.ready = true;
-          update();
+          flushOwn(update);
         }, ROW_WAIT_MS),
       };
       settlingTimers.add(entry.timer);
@@ -438,7 +469,7 @@ export function watchAnswers(
   ): Promise<void> {
     if (SCOPED_RESTORATION || control.state === "reading") return;
     if (control.state === "shown") {
-      hideOriginals(answer);
+      flushOwn(() => hideOriginals(answer));
       control.state = "hidden";
       label(control.button, "Show originals");
       return;
@@ -460,7 +491,10 @@ export function watchAnswers(
       );
       return;
     }
-    const shown = showOriginals(answer, response.values);
+    let shown = 0;
+    flushOwn(() => {
+      shown = showOriginals(answer, response.values);
+    });
     if (shown) recordUsage("restoration_completed");
     control.state = shown ? "shown" : "hidden";
     label(control.button, shown ? "Show placeholders" : "Show originals");
@@ -624,18 +658,40 @@ export function watchAnswers(
       }
     }
   }
-  const observer = new MutationObserver((mutations) => {
-    const relevant = mutations.some(
-      (mutation) =>
-        mutation.type !== "attributes" ||
-        (mutation.target instanceof HTMLElement &&
-          !mutation.target.closest(
-            "datafog-original, datafog-answer-control, datafog-badge",
-          )),
-    );
-    if (!relevant || scheduled) return;
+  function flushOwn(run: () => void): void {
+    const before = observer.takeRecords();
+    run();
+    observer.takeRecords();
+    if (before.some(isRelevantMutation)) scheduleUpdate();
+  }
+
+  function runThrottled(): void {
+    if (stopped) return;
+    dirty = false;
+    flushOwn(update);
+    throttleTimer = setTimeout(() => {
+      throttleTimer = undefined;
+      if (!stopped && dirty) runThrottled();
+    }, UPDATE_INTERVAL_MS);
+  }
+
+  function scheduleUpdate(): void {
+    if (stopped) return;
+    if (throttleTimer !== undefined) {
+      dirty = true;
+      return;
+    }
+    if (scheduled) return;
     scheduled = true;
-    queueMicrotask(update);
+    queueMicrotask(() => {
+      scheduled = false;
+      runThrottled();
+    });
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    if (!mutations.some(isRelevantMutation)) return;
+    scheduleUpdate();
   });
   observer.observe(document.documentElement, {
     childList: true,
@@ -644,7 +700,7 @@ export function watchAnswers(
     attributeFilter: ["class", "style", "hidden"],
     subtree: true,
   });
-  update();
+  flushOwn(update);
   return {
     refresh: () => {
       for (const [answer, control] of controls) {
@@ -658,10 +714,15 @@ export function watchAnswers(
         label(control.button, "Show originals");
         void probe(answer, control);
       }
-      update();
+      flushOwn(update);
     },
     dispose: () => {
       stopped = true;
+      dirty = false;
+      if (throttleTimer !== undefined) {
+        clearTimeout(throttleTimer);
+        throttleTimer = undefined;
+      }
       observer.disconnect();
       for (const timer of settlingTimers) clearTimeout(timer);
       settlingTimers.clear();

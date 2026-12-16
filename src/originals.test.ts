@@ -115,108 +115,125 @@ test("unknown-only answers have no offered reveal and partial answers explain un
   expect(overlay()).toContain("[[UNKNOWN_X]]");
 });
 test("streaming invalidates a pending read and removes shown plaintext", async () => {
-  const content = answer("[[EMAIL_A]]");
-  let resolve!: (value: RestoredWithValues) => void;
-  let calls = 0;
-  const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
-    ++calls === 2
-      ? new Promise((done) => {
-          resolve = done;
-        })
-      : RESULT,
-  );
-  stop = watcher.dispose;
-  await tick();
-  toggle().click();
-  content.textContent = "new [[EMAIL_A]]";
-  await tick();
-  resolve(RESULT);
-  await tick();
-  expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-  expect(toggle().textContent).toBe("Show originals");
-  toggle().click();
-  await tick();
-  expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
-  content.textContent = "stream finished";
-  await tick();
-  expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-});
-test("redraw and removal never duplicate controls; policy recovery retries failed reads", async () => {
-  const content = answer("[[EMAIL_A]]");
-  let failed = true;
-  const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
-    failed ? { error: "storage_unavailable" } : RESULT,
-  );
-  stop = watcher.dispose;
-  await tick();
-  expect(
-    document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
-  ).toBe(true);
-  failed = false;
-  expect(recordUsage).not.toHaveBeenCalled();
-  watcher.refresh();
-  await tick();
-  expect(
-    document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
-  ).toBe(false);
-  const row = content.parentElement!.querySelector("[data-actions]")!;
-  row.replaceChildren();
-  await tick();
-  expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(1);
-  toggle().click();
-  await tick();
-  content.parentElement!.remove();
-  await tick();
-  expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-  expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(0);
-});
-
-test.each(["display", "visibility", "hidden"])(
-  "hiding a connected conversation with %s removes its reveal and invalidates reads",
-  async (kind) => {
+  vi.useFakeTimers();
+  try {
     const content = answer("[[EMAIL_A]]");
-    const conversation = content.parentElement!;
-    let delayed = false;
     let resolve!: (value: RestoredWithValues) => void;
+    let calls = 0;
     const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
-      delayed
+      ++calls === 2
         ? new Promise((done) => {
             resolve = done;
           })
         : RESULT,
     );
     stop = watcher.dispose;
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
     toggle().click();
-    await tick();
+    content.textContent = "new [[EMAIL_A]]";
+    await vi.advanceTimersByTimeAsync(0);
+    resolve(RESULT);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+    expect(toggle().textContent).toBe("Show originals");
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
     expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
-    const hide = () => {
-      if (kind === "hidden") conversation.hidden = true;
-      else
-        conversation.style.setProperty(
-          kind,
-          kind === "display" ? "none" : "hidden",
-        );
-    };
-    const show = () => {
-      conversation.hidden = false;
-      conversation.style.removeProperty(kind);
-    };
-    hide();
-    await tick();
-    expect(content.isConnected).toBe(true);
+    content.textContent = "stream finished";
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+test("redraw and removal never duplicate controls; policy recovery retries failed reads", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("[[EMAIL_A]]");
+    let failed = true;
+    const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
+      failed ? { error: "storage_unavailable" } : RESULT,
+    );
+    stop = watcher.dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
+    ).toBe(true);
+    failed = false;
+    expect(recordUsage).not.toHaveBeenCalled();
+    watcher.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      document.querySelector<HTMLElement>("datafog-answer-control")!.hidden,
+    ).toBe(false);
+    const row = content.parentElement!.querySelector("[data-actions]")!;
+    row.replaceChildren();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(1);
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    content.parentElement!.remove();
+    await vi.advanceTimersByTimeAsync(250);
     expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
     expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(0);
-    show();
-    await tick();
-    delayed = true;
-    toggle().click();
-    hide();
-    await tick();
-    resolve(RESULT);
-    await tick();
-    expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
-    expect(content.textContent).toBe("[[EMAIL_A]]");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each(["display", "visibility", "hidden"])(
+  "hiding a connected conversation with %s removes its reveal and invalidates reads",
+  async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const content = answer("[[EMAIL_A]]");
+      const conversation = content.parentElement!;
+      let delayed = false;
+      let resolve!: (value: RestoredWithValues) => void;
+      const watcher = watchAnswers(siteFor("chatgpt.com"), async () =>
+        delayed
+          ? new Promise((done) => {
+              resolve = done;
+            })
+          : RESULT,
+      );
+      stop = watcher.dispose;
+      await vi.advanceTimersByTimeAsync(0);
+      toggle().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(1);
+      const hide = () => {
+        if (kind === "hidden") conversation.hidden = true;
+        else
+          conversation.style.setProperty(
+            kind,
+            kind === "display" ? "none" : "hidden",
+          );
+      };
+      const show = () => {
+        conversation.hidden = false;
+        conversation.style.removeProperty(kind);
+      };
+      hide();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(content.isConnected).toBe(true);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+      expect(document.querySelectorAll("datafog-answer-control")).toHaveLength(
+        0,
+      );
+      show();
+      await vi.advanceTimersByTimeAsync(250);
+      delayed = true;
+      toggle().click();
+      hide();
+      await vi.advanceTimersByTimeAsync(250);
+      resolve(RESULT);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelectorAll("datafog-original")).toHaveLength(0);
+      expect(content.textContent).toBe("[[EMAIL_A]]");
+    } finally {
+      vi.useRealTimers();
+    }
   },
 );
 
@@ -443,28 +460,33 @@ test("copy failure is visible and retry reads current originals again", async ()
 });
 
 test("shown originals track provider palette changes in both directions without editing provider text", async () => {
-  const content = answer("[[EMAIL_A]]");
-  const node = content.firstChild;
-  content.style.color = "rgb(14, 19, 22)";
-  const watcher = watchAnswers(siteFor("chatgpt.com"), async () => RESULT);
-  stop = watcher.dispose;
-  await tick();
-  toggle().click();
-  await tick();
-  const color = () =>
-    content.ownerDocument
-      .querySelector("datafog-original")!
-      .shadowRoot!.firstElementChild!.getAttribute("style");
-  expect(color()).toContain("color: rgb(14, 19, 22)");
-  content.style.color = "rgb(238, 240, 239)";
-  await tick();
-  expect(color()).toContain("color: rgb(238, 240, 239)");
-  expect(toggle().textContent).toBe("Show placeholders");
-  content.style.color = "rgb(14, 19, 22)";
-  await tick();
-  expect(color()).toContain("color: rgb(14, 19, 22)");
-  expect(content.firstChild).toBe(node);
-  expect(content.textContent).toBe("[[EMAIL_A]]");
+  vi.useFakeTimers();
+  try {
+    const content = answer("[[EMAIL_A]]");
+    const node = content.firstChild;
+    content.style.color = "rgb(14, 19, 22)";
+    const watcher = watchAnswers(siteFor("chatgpt.com"), async () => RESULT);
+    stop = watcher.dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    const color = () =>
+      content.ownerDocument
+        .querySelector("datafog-original")!
+        .shadowRoot!.firstElementChild!.getAttribute("style");
+    expect(color()).toContain("color: rgb(14, 19, 22)");
+    content.style.color = "rgb(238, 240, 239)";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(color()).toContain("color: rgb(238, 240, 239)");
+    expect(toggle().textContent).toBe("Show placeholders");
+    content.style.color = "rgb(14, 19, 22)";
+    await vi.advanceTimersByTimeAsync(250);
+    expect(color()).toContain("color: rgb(14, 19, 22)");
+    expect(content.firstChild).toBe(node);
+    expect(content.textContent).toBe("[[EMAIL_A]]");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("only explicitly revealed value spans fade; theme refresh does not replay motion", async () => {
@@ -598,4 +620,66 @@ test("dispose cancels pending settling timers and detaches global reveal listene
     windowSpy.mockRestore();
     vi.useRealTimers();
   }
+});
+
+test("throttles streaming updates and runs one final trailing check when streaming stops", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("starting");
+    const read = vi.fn(async () => RESULT);
+    stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).not.toHaveBeenCalled();
+
+    // Stream 10 rapid chunks over 150ms, finishing with a marker
+    for (let i = 1; i <= 10; i++) {
+      content.textContent =
+        i === 10 ? "done [[EMAIL_A]]" : `chunk ${i} [[EMAIL_A]]`;
+      await vi.advanceTimersByTimeAsync(15);
+    }
+    // Throttled: only the leading edge ran during the 150ms burst
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // Trailing check fires once the throttle interval completes
+    await vi.advanceTimersByTimeAsync(100);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith("done [[EMAIL_A]]");
+    expect(control()!.hidden).toBe(false);
+    expect(toggle().textContent).toBe("Show originals");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("throttles reveal scroll and resize repositioning to one animation frame", () => {
+  const callbacks: FrameRequestCallback[] = [];
+  const raf = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockImplementation((cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
+  const cancel = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation(() => {});
+  const content = answer("[[EMAIL_A]]");
+  showOriginals(content, VALUES);
+  const rect = vi.spyOn(content, "getBoundingClientRect");
+  rect.mockClear();
+
+  for (let i = 0; i < 5; i++) {
+    window.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("resize"));
+  }
+  expect(raf).toHaveBeenCalledOnce();
+  expect(rect).not.toHaveBeenCalled();
+
+  callbacks[0](16);
+  expect(rect).toHaveBeenCalledOnce();
+
+  // Hiding cancels any queued frame
+  window.dispatchEvent(new Event("scroll"));
+  expect(raf).toHaveBeenCalledTimes(2);
+  hideOriginals(content);
+  expect(cancel).toHaveBeenCalledWith(2);
 });
