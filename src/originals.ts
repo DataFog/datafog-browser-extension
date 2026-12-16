@@ -78,28 +78,50 @@ function refreshAppearance(answer: HTMLElement, force = false): void {
     showOriginals(answer, reveal.values, false);
 }
 
-/** Copy presentation into an extension-owned closed shadow tree. */
-function displayClone(source: HTMLElement): HTMLElement {
-  const clone = source.cloneNode(true);
-  if (!(clone instanceof HTMLElement)) throw new Error("display_clone_failed");
-  const originals = [source, ...source.querySelectorAll<HTMLElement>("*")];
-  const copies = [clone, ...clone.querySelectorAll<HTMLElement>("*")];
-  originals.forEach((element, index) => {
-    const copy = copies[index];
-    const styles = getComputedStyle(element);
-    // A display copy must not activate provider handlers or reload remote media.
-    for (const attribute of Array.from(copy.attributes))
+const ACTIVE_TAGS = "script, style, link, meta, iframe, object, embed, source";
+const ALLOWED_ATTRIBUTES = new Set([
+  "colspan",
+  "rowspan",
+  "start",
+  "viewbox",
+  "d",
+]);
+
+function copyDisplayTree(source: Element, copy: Element): void {
+  const styles = getComputedStyle(source);
+  // A display copy must not activate provider handlers or reload remote media.
+  for (const attribute of Array.from(copy.attributes)) {
+    if (!ALLOWED_ATTRIBUTES.has(attribute.name.toLowerCase()))
       copy.removeAttribute(attribute.name);
+  }
+  if (
+    copy instanceof HTMLElement ||
+    (typeof SVGElement !== "undefined" && copy instanceof SVGElement)
+  ) {
     for (const property of Array.from(styles)) {
       const value = styles.getPropertyValue(property);
       if (!/url\s*\(/i.test(value)) copy.style.setProperty(property, value);
     }
     copy.style.pointerEvents = "none";
-  });
-  for (const active of clone.querySelectorAll(
-    "script, style, link, meta, iframe, object, embed, source",
-  ))
-    active.remove();
+  }
+  const sourceChildren = Array.from(source.children);
+  const copyChildren = Array.from(copy.children);
+  for (let i = 0; i < sourceChildren.length && i < copyChildren.length; i++) {
+    const childSource = sourceChildren[i];
+    const childCopy = copyChildren[i];
+    if (childCopy.matches(ACTIVE_TAGS)) {
+      childCopy.remove();
+      continue;
+    }
+    copyDisplayTree(childSource, childCopy);
+  }
+}
+
+/** Copy presentation into an extension-owned closed shadow tree. */
+function displayClone(source: HTMLElement): HTMLElement {
+  const clone = source.cloneNode(true);
+  if (!(clone instanceof HTMLElement)) throw new Error("display_clone_failed");
+  copyDisplayTree(source, clone);
   clone.style.position = "static";
   clone.style.margin = "0";
   clone.style.width = "100%";

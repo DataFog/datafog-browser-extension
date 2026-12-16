@@ -683,3 +683,45 @@ test("throttles reveal scroll and resize repositioning to one animation frame", 
   hideOriginals(content);
   expect(cancel).toHaveBeenCalledWith(2);
 });
+
+test("displayClone removes active tags without misaligning styles and keeps only allowlisted attributes", () => {
+  const content = answer("");
+  content.innerHTML = [
+    "<script>window.__ran = true;</script>",
+    '<iframe src="https://evil.example" srcdoc="<p>x</p>"><p>fallback</p></iframe>',
+    '<p style="color: rgb(12, 34, 56)" onclick="alert(1)"><a href="https://evil.example">[[EMAIL_A]]</a></p>',
+    '<img src="https://evil.example/a.png" onerror="alert(1)" />',
+    '<table><tr><td colspan="2" rowspan="3" onclick="x()">cell</td></tr></table>',
+    '<ol start="4"><li>item</li></ol>',
+    '<svg viewBox="0 0 24 24" onload="alert(1)"><path d="M0 0h24" onclick="x()"></path></svg>',
+  ].join("");
+
+  expect(showOriginals(content, VALUES)).toBe(1);
+  const root = document.querySelector("datafog-original")!.shadowRoot!;
+  expect(root.querySelector("script")).toBeNull();
+  expect(root.querySelector("iframe")).toBeNull();
+
+  // Element after active tags still receives its own computed styles
+  const paragraph = root.querySelector("p")!;
+  expect(paragraph.getAttribute("style")).toContain("color: rgb(12, 34, 56)");
+  expect(paragraph.hasAttribute("onclick")).toBe(false);
+
+  // Unsafe attributes are stripped
+  expect(root.querySelector("a")!.hasAttribute("href")).toBe(false);
+  const img = root.querySelector("img")!;
+  expect(img.hasAttribute("src")).toBe(false);
+  expect(img.hasAttribute("onerror")).toBe(false);
+
+  // Allowlisted structural and SVG attributes are kept
+  const td = root.querySelector("td")!;
+  expect(td.getAttribute("colspan")).toBe("2");
+  expect(td.getAttribute("rowspan")).toBe("3");
+  expect(td.hasAttribute("onclick")).toBe(false);
+  expect(root.querySelector("ol")!.getAttribute("start")).toBe("4");
+  const svg = root.querySelector("svg")!;
+  expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+  expect(svg.hasAttribute("onload")).toBe(false);
+  const path = root.querySelector("path")!;
+  expect(path.getAttribute("d")).toBe("M0 0h24");
+  expect(path.hasAttribute("onclick")).toBe(false);
+});
