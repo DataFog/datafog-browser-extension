@@ -32,6 +32,7 @@ let workspace: Workspace;
 let owner: FakeOwner;
 let vault: Vault;
 let notify: ReturnType<typeof vi.fn<() => void>>;
+let storePresent: boolean;
 let deleteStore: ReturnType<typeof vi.fn<(name: string) => Promise<void>>>;
 let host: VaultHost;
 let devices: FakeDevices;
@@ -201,8 +202,10 @@ beforeEach(() => {
   now = 1_000_000;
   slots = [];
   profile = "password-or-device";
+  storePresent = false;
   vault = {
     create: vi.fn(async (_name, _password, options) => {
+      storePresent = true;
       slots = (options?.devices ?? []).map(keyIdOf);
       return { created: true as const, receipt: RECEIPT };
     }),
@@ -234,7 +237,9 @@ beforeEach(() => {
   };
   scanning = Promise.resolve();
   notify = vi.fn<() => void>();
-  deleteStore = vi.fn(async () => {});
+  deleteStore = vi.fn(async () => {
+    storePresent = false;
+  });
   host = new VaultHost({
     newVault: () => vault,
     devices,
@@ -253,6 +258,7 @@ beforeEach(() => {
       return workspaceFindings(text, settings, scanRules);
     },
     randomId: () => randomBytes(16),
+    storeExists: async () => storePresent,
     deleteStore,
     notify,
   });
@@ -1748,6 +1754,28 @@ test("discards the prepared plan if plan.preview throws in preview or select", a
   expect(recovered.findings).toHaveLength(2);
 });
 
+test("removes a newly created database if vault.create fails partway during key setup", async () => {
+  vi.mocked(vault.create).mockImplementationOnce(async () => {
+    // Database is created before key setup fails.
+    storePresent = true;
+    throw Object.assign(new Error("key_setup_failed"), {
+      code: "key_setup_failed",
+    });
+  });
+
+  await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
+    code: "key_setup_failed",
+  });
+  expect(vault.close).toHaveBeenCalledTimes(1);
+  expect(deleteStore).toHaveBeenCalledWith("datafog");
+  expect(storePresent).toBe(false);
+  expect(devices.records).toEqual([]);
+
+  const retried = await host.create("correct horse", null, true);
+  expect(retried.status.state).toBe("unlocked");
+  expect(host.isOpen()).toBe(true);
+});
+
 test("cleans up a brand-new vault if createOwner fails, so retry succeeds", async () => {
   const createOwner = vi
     .fn()
@@ -1763,6 +1791,7 @@ test("cleans up a brand-new vault if createOwner fails, so retry succeeds", asyn
     openOwner: async () => owner,
     findings: (text, settings) => workspaceFindings(text, settings, scanRules),
     randomId: () => randomBytes(16),
+    storeExists: async () => storePresent,
     deleteStore,
     notify,
   });
@@ -1772,6 +1801,7 @@ test("cleans up a brand-new vault if createOwner fails, so retry succeeds", asyn
   });
   expect(vault.close).toHaveBeenCalledTimes(1);
   expect(deleteStore).toHaveBeenCalledWith("datafog");
+  expect(storePresent).toBe(false);
   expect(devices.records).toEqual([]);
   expect(host.isOpen()).toBe(false);
 
@@ -1780,14 +1810,17 @@ test("cleans up a brand-new vault if createOwner fails, so retry succeeds", asyn
   expect(host.isOpen()).toBe(true);
 });
 
-test("create failure never deletes an existing vault or pre-existing device key", async () => {
+test("create failure keeps an existing database regardless of error code", async () => {
+  storePresent = true;
   vi.mocked(vault.create).mockRejectedValueOnce(
-    Object.assign(new Error("vault_exists"), { code: "vault_exists" }),
+    Object.assign(new Error("key_setup_failed"), { code: "key_setup_failed" }),
   );
   await expect(host.create("correct horse", null, true)).rejects.toMatchObject({
-    code: "vault_exists",
+    code: "key_setup_failed",
   });
+  expect(vault.close).toHaveBeenCalledTimes(1);
   expect(deleteStore).not.toHaveBeenCalled();
+  expect(storePresent).toBe(true);
 
   await devices.create(now);
   const existingKeys = devices.records.map((record) => record.keyId);
@@ -1802,6 +1835,7 @@ test("create failure never deletes an existing vault or pre-existing device key"
     openOwner: async () => owner,
     findings: (text, settings) => workspaceFindings(text, settings, scanRules),
     randomId: () => randomBytes(16),
+    storeExists: async () => storePresent,
     deleteStore,
     notify,
   });

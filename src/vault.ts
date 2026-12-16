@@ -111,6 +111,8 @@ export interface VaultDeps<V extends Vault> {
     settings: Settings,
   ) => Promise<WorkspaceFinding[]>;
   randomId: () => Uint8Array;
+  /** Whether the vault's database already exists. */
+  storeExists?: (name: string) => Promise<boolean>;
   /** Delete the vault's database. */
   deleteStore: (name: string) => Promise<void>;
   /** Tell an open side panel to show the new status. */
@@ -1175,6 +1177,14 @@ export class VaultHost<V extends Vault = Vault> {
     return identity;
   }
 
+  /** Check whether a database already exists; assume it does if unknown. */
+  private async storeExists(name: string): Promise<boolean> {
+    if (this.deps.storeExists) return this.deps.storeExists(name);
+    if (typeof indexedDB?.databases !== "function") return true;
+    const databases = await indexedDB.databases();
+    return databases.some((database) => database.name === name);
+  }
+
   /**
    * Create the vault and its workspace, leaving it unlocked.
    *
@@ -1198,36 +1208,28 @@ export class VaultHost<V extends Vault = Vault> {
       this.deps.devices.active(this.deps.now()) ||
       this.deps.devices.providers().length,
     );
+    const existed = await this.storeExists(VAULT_NAME);
     const identity = await this.newDevice();
     const vault = this.ensureVault();
+    const route = {
+      recordId: this.deps.randomId(),
+      namespace: this.deps.randomId(),
+    };
     try {
       await vault.create(VAULT_NAME, password, {
         recovery: false,
         profile: "password-or-device",
         devices: [identity],
       });
-    } catch (error) {
-      // Never delete an existing vault; only clear a key minted by this call.
-      await this.dropVault().catch(() => {});
-      if (!hadDevice) await this.deps.devices.clear().catch(() => {});
-      throw error;
-    }
-    this.opened = true;
-    const route = {
-      recordId: this.deps.randomId(),
-      namespace: this.deps.randomId(),
-    };
-    try {
+      this.opened = true;
       if (!remember) await this.deps.devices.forget();
       await this.deps.devices.setPaused(false);
       this.owner = await this.deps.createOwner(vault, route);
     } catch (error) {
       await this.dropVault().catch(() => {});
-      // Only remove the empty store and key when this call created both fresh.
-      if (!hadDevice) {
-        await this.deps.deleteStore(VAULT_NAME).catch(() => {});
-        await this.deps.devices.clear().catch(() => {});
-      }
+      // Delete the database only if it did not exist before this attempt.
+      if (!existed) await this.deps.deleteStore(VAULT_NAME).catch(() => {});
+      if (!hadDevice) await this.deps.devices.clear().catch(() => {});
       throw error;
     }
     const made = {
