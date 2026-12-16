@@ -29,13 +29,13 @@ function setBox(
   );
 }
 
+const mounted: Badge[] = [];
+
 /**
  * Show a badge on a chat box inside a scrolling container.
  *
  * @returns The chat box, its container, and the badge's positioned wrapper.
  */
-const mounted: Badge[] = [];
-
 function mount(site?: Site): {
   badge: Badge;
   box: HTMLElement;
