@@ -1498,20 +1498,19 @@ function bind(element: HTMLElement): void {
 // between layouts, such as to the middle of a new chat, without resizing it
 let composerFrame = 0;
 function checkComposer(): void {
-  composerFrame = 0;
-  if (isRetired()) return;
-  if (composer?.isConnected && composer.checkVisibility()) {
-    badge.reposition();
-    return;
+  if (composerFrame) {
+    cancelAnimationFrame(composerFrame);
+    composerFrame = 0;
   }
+  if (isRetired()) return;
   const element = findComposer();
   if (element && element !== composer) bind(element);
   else badge.reposition();
 }
 const composers = new MutationObserver(() => {
   if (isRetired()) return;
-  if (composer?.isConnected && composer.checkVisibility()) {
-    badge.reposition();
+  if (!composer?.isConnected || !composer.checkVisibility()) {
+    checkComposer();
     return;
   }
   if (!composerFrame) composerFrame = requestAnimationFrame(checkComposer);
