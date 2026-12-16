@@ -775,3 +775,26 @@ test("a recheck keeps the same icon, so a press on it still becomes a click", as
   await tick();
   expect(toggle().firstElementChild).toBe(pressed);
 });
+
+test("an answer's button stays in place during a recheck, then hides if nothing can be restored", async () => {
+  const content = answer("first [[EMAIL_A]]");
+  let resolve!: (value: RestoredWithValues) => void;
+  let calls = 0;
+  stop = watchAnswers(siteFor("chatgpt.com"), async () =>
+    ++calls === 1
+      ? RESULT
+      : new Promise((done) => {
+          resolve = done;
+        }),
+  ).dispose;
+  await tick();
+  const host = document.querySelector<HTMLElement>("datafog-answer-control")!;
+  expect(host.hidden).toBe(false);
+  content.textContent = "second [[UNKNOWN_X]]";
+  await tick();
+  expect(calls).toBe(2);
+  expect(host.hidden).toBe(false);
+  resolve({ ...RESULT, restored: 0, unrestored: 1, values: [] });
+  await tick();
+  expect(host.hidden).toBe(true);
+});

@@ -692,7 +692,8 @@ export function watchAnswers(
         control.copying = false;
         control.copy.disabled = false;
         control.state = "probing";
-        control.host.hidden = true;
+        // Left in place, since hiding it mid-click would lose the click. The
+        // probe hides it if the new text has nothing to restore.
         control.button.disabled = false;
         label(control.button, "Show originals");
         void probe(answer, control);
