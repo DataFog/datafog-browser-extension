@@ -75,8 +75,9 @@ it, those tests skip.
 
 Pull requests run them in Chrome on Linux. The merge queue adds Windows,
 macOS, and Edge, and a nightly run repeats them all on `main`.
-Documentation-only changes skip them. `npm run test:e2e:report` opens the
-last local report.
+Documentation-only PRs and merge groups skip browser tests. Release tags
+always run the full suite, even after a documentation-only change.
+`npm run test:e2e:report` opens the last local report.
 
 ## Changelog
 
