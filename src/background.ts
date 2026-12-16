@@ -76,18 +76,6 @@ function coded(code: string): Error {
 }
 
 /**
- * Read where the workspace lives.
- *
- * @returns The stored routing, or null if there's no vault yet.
- */
-async function loadRouting(): Promise<VaultRouting | null> {
-  const stored = await chrome.storage.local.get<{ vault?: VaultRouting }>(
-    "vault",
-  );
-  return stored.vault ?? null;
-}
-
-/**
  * Throw an error response's code, so failures reach the caller as errors.
  *
  * @param response A response that may be an error.
@@ -126,7 +114,8 @@ async function forwardVault<T>(
   const bootstrap = await chrome.storage.local.get<{
     settings?: Partial<Settings>;
     vaultDeleting?: boolean;
-  }>(["settings", "vaultDeleting"]);
+    vault?: VaultRouting;
+  }>(["settings", "vaultDeleting", "vault"]);
   if (bootstrap.vaultDeleting && request.type !== "vault-delete")
     throw coded("vault_deletion_incomplete");
   const forwarded: OffscreenRequest = {
@@ -134,7 +123,7 @@ async function forwardVault<T>(
     request,
     settings: DEFAULT_SETTINGS,
     legacySettings: bootstrap.settings,
-    routing: await loadRouting(),
+    routing: bootstrap.vault ?? null,
     host,
   };
   const response = settled<T | StorageResponse<T>>(
