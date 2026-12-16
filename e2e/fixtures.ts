@@ -749,18 +749,24 @@ export class Extension {
   /**
    * A new install opens the welcome page. Tests start without it; the
    * welcome tests open it themselves.
+   *
+   * The page opens last, once the extension has finished installing. Going
+   * on without it would let it open over a test's chat tab later.
+   *
+   * @throws If the page never opens.
    */
   private async closeWelcome(): Promise<void> {
     const url = `chrome-extension://${this.id}/welcome.html`;
-    for (let tries = 0; tries < 30; tries++) {
-      const welcome = this.context.pages().find((page) => page.url() === url);
-      if (welcome) {
-        await this.verifyPage(welcome);
-        await welcome.close();
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    const find = () => this.context.pages().find((page) => page.url() === url);
+    await expect
+      .poll(() => find() !== undefined, {
+        message: "The install should finish by opening the welcome page",
+        intervals: [100],
+      })
+      .toBe(true);
+    const welcome = find()!;
+    await this.verifyPage(welcome);
+    await welcome.close();
   }
 
   /**
