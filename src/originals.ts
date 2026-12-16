@@ -471,7 +471,7 @@ export function watchAnswers(
     }
     const version = control.version;
     const response = await read(control.text);
-    if (!valid(answer, control, version)) return;
+    if (!valid(answer, control, version) || control.state !== "probing") return;
     if ("error" in response) {
       control.state = "failed";
       control.host.hidden = true;
@@ -479,10 +479,11 @@ export function watchAnswers(
     }
     control.state = "hidden";
     control.host.hidden = response.values.length === 0;
-    notice(
-      control.note,
-      response.unrestored ? " Some placeholders are unavailable." : "",
-    );
+    if (!control.copying)
+      notice(
+        control.note,
+        response.unrestored ? " Some placeholders are unavailable." : "",
+      );
   }
 
   async function toggle(
@@ -490,6 +491,10 @@ export function watchAnswers(
     control: AnswerControl,
   ): Promise<void> {
     if (SCOPED_RESTORATION || control.state === "reading") return;
+    if (textOf(answer) !== control.text) {
+      flushOwn(update);
+      if (controls.get(answer) !== control) return;
+    }
     if (control.state === "shown") {
       flushOwn(() => hideOriginals(answer));
       control.state = "hidden";
@@ -532,6 +537,10 @@ export function watchAnswers(
     control: AnswerControl,
   ): Promise<void> {
     if (SCOPED_RESTORATION || control.copying) return;
+    if (textOf(answer) !== control.text) {
+      flushOwn(update);
+      if (controls.get(answer) !== control) return;
+    }
     control.copying = true;
     control.copy.disabled = true;
     const version = control.version;

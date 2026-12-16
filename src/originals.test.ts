@@ -725,3 +725,36 @@ test("displayClone removes active tags without misaligning styles and keeps only
   expect(path.getAttribute("d")).toBe("M0 0h24");
   expect(path.hasAttribute("onclick")).toBe(false);
 });
+
+test("clicking Show originals or Copy during the throttle window flushes the updated text", async () => {
+  vi.useFakeTimers();
+  try {
+    const content = answer("first [[EMAIL_A]]");
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    const read = vi.fn(async (text: string) => ({
+      ...RESULT,
+      text: text.replace("[[EMAIL_A]]", "jane@example.com"),
+    }));
+    stop = watchAnswers(siteFor("chatgpt.com"), read).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Arm the throttle window with a first change
+    content.textContent = "second [[EMAIL_A]]";
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Change again inside the throttle window, then immediately click Show originals
+    content.textContent = "third [[EMAIL_A]]";
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toggle().textContent).toBe("Show placeholders");
+    expect(overlay()).toContain("third <b>jane@example.com</b>");
+
+    // Change again inside the throttle window, then immediately click Copy with originals
+    content.textContent = "fourth [[EMAIL_A]]";
+    copyButton().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await written(write)).toEqual(["fourth <b>jane@example.com</b>"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
