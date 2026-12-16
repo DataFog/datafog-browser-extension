@@ -140,6 +140,56 @@ test("never publishes on a failed, mismatched or ambiguous upload or concurrent 
   }
 });
 
+test("a blocked publish reports only the warning reasons and descriptions", async () => {
+  const response = Response.json(
+    {
+      error: {
+        message: "sensitive",
+        details: [
+          { metadata: "sensitive" },
+          {
+            warnings: [
+              {
+                reason: "LISTING",
+                description: "Check the listing.",
+                extra: "sensitive",
+              },
+              { reason: "invalid", description: { data: "sensitive" } },
+            ],
+          },
+          {
+            warnings: [
+              { reason: "PERMISSIONS", description: "Review\r\npermissions." },
+            ],
+          },
+        ],
+      },
+    },
+    { status: 400 },
+  );
+  const { run, requests } = scenario(token, ready, uploaded, ready, response);
+  await assert.rejects(run(), {
+    message:
+      "publish failed (HTTP 400).\nWarning: LISTING: Check the listing.\nWarning: PERMISSIONS: Review permissions.",
+  });
+  assert.equal(requests.length, 5);
+});
+
+test("warning details stay private outside publish failures", async () => {
+  const response = Response.json(
+    {
+      error: {
+        details: [
+          { warnings: [{ reason: "private", description: "sensitive" }] },
+        ],
+      },
+    },
+    { status: 401 },
+  );
+  const { run } = scenario(response);
+  await assert.rejects(run(), { message: "OAuth failed (HTTP 401)." });
+});
+
 test("an uncertain publish fails once without logging server responses", async () => {
   for (const response of [
     new Response("sensitive", { status: 503 }),

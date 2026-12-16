@@ -5,7 +5,26 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { tagVersion } from "./check-release.mjs";
 
-// Tokens, server responses and request bodies must stay out of Actions logs.
+// Only expose documented publish warnings, each on one prefixed log line.
+async function publishWarnings(response) {
+  const { error } = (await response.json().catch(() => null)) ?? {};
+  if (!Array.isArray(error?.details)) return "";
+
+  const lines = [];
+  for (const detail of error.details) {
+    if (!Array.isArray(detail?.warnings)) continue;
+    for (const warning of detail.warnings) {
+      const { reason, description } = warning ?? {};
+      if (typeof reason !== "string" || typeof description !== "string")
+        continue;
+      const message = `${reason}: ${description}`.replace(/\s+/g, " ");
+      lines.push(`\nWarning: ${message}`);
+    }
+  }
+  return lines.join("");
+}
+
+// Tokens, raw server responses and request bodies must stay out of Actions logs.
 async function request(fetcher, operation, url, options) {
   let response;
   try {
@@ -17,8 +36,13 @@ async function request(fetcher, operation, url, options) {
   } catch {
     throw new Error(`${operation} request failed or timed out.`);
   }
-  if (!response.ok)
-    throw new Error(`${operation} failed (HTTP ${response.status}).`);
+  if (!response.ok) {
+    const warnings =
+      operation === "publish" ? await publishWarnings(response) : "";
+    throw new Error(
+      `${operation} failed (HTTP ${response.status}).${warnings}`,
+    );
+  }
   try {
     return await response.json();
   } catch {
