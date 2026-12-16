@@ -15,12 +15,7 @@ on:
 
 permissions:
   contents: read
-
-# Opening a PR with a label sends opened and labeled at once. Only the newest
-# run per PR matters.
-concurrency:
-  group: changelog-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  pull-requests: read
 
 jobs:
   changelog:
@@ -40,9 +35,17 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # The PR description is read from the event file, never interpolated
-      # into the shell
+      # Opening a PR with a label starts two runs at once. Both read the PR as
+      # it is now, since the first event can predate the label, so they agree
+      # and neither needs canceling. The PR description is read from a file,
+      # never interpolated into the shell.
       - name: Check for a changelog entry or exemption
         env:
           CHANGELOG_BASE: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/check-changelog.mjs --event "$GITHUB_EVENT_PATH"
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          event="$RUNNER_TEMP/pull-request.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" \
+            --jq '{pull_request: .}' > "$event"
+          node scripts/check-changelog.mjs --event "$event"
