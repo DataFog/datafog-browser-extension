@@ -354,6 +354,11 @@ export class VaultHost<V extends Vault = Vault> {
     };
   }
 
+  /** Whether the workspace is currently open and usable. */
+  isOpen(): boolean {
+    return Boolean(this.owner && !this.owner.closed);
+  }
+
   /** Access uses existing keys and never silently replaces inaccessible data. */
   async automaticAccess(routing: VaultRouting | null): Promise<void> {
     this.automatic = true;
@@ -1274,7 +1279,14 @@ export class VaultHost<V extends Vault = Vault> {
 
   /** Existing extension-only Originals list. No chat request may use this lookup. */
   localOriginal(marker: string): RestoredValue | undefined {
-    return this.readOriginals(marker).values[0];
+    const owner = this.owner;
+    if (!owner || owner.closed) throw failure("vault_locked");
+    this.touch();
+    if (!/^\[\[[A-Z0-9_]+\]\]$/.test(marker)) return undefined;
+    const original = owner.restoreReport(marker).text;
+    return original !== null && original !== marker
+      ? { marker, original }
+      : undefined;
   }
 
   restore(text: string): RestoredWithValues {
