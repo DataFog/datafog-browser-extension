@@ -16,18 +16,46 @@ declare const self: {
 };
 const send = self.postMessage.bind(self);
 const asset = (path: string) => new URL(path, self.location.href).href;
+
+/**
+ * Read one bundled OCRia model file.
+ *
+ * @param name The file's name in assets/ocria.
+ * @returns Its bytes.
+ */
+async function modelFile(name: string): Promise<Uint8Array> {
+  const response = await fetch(asset(`assets/ocria/${name}`));
+  if (!response.ok) throw new Error(`Missing OCRia model file: ${name}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/**
+ * Load the bundled OCRia 1.0 models. `OcriaNano.fromUrl` accepts only the
+ * release LiteParse pins, and 1.5 drops dollar signs from scanned amounts.
+ * build-pdf.mjs checks these files' hashes instead.
+ *
+ * @returns The text recognizer, for Latin scripts only.
+ */
+async function loadModel(): Promise<OcriaNano> {
+  const [det, detMeta, router, onnx, charset] = await Promise.all(
+    [
+      "det.onnx",
+      "det.meta.json",
+      "router.onnx",
+      "rec_latin.onnx",
+      "rec_latin.charset.json",
+    ].map(modelFile),
+  );
+  return OcriaNano.load({ det, detMeta, router, recLatin: { onnx, charset } });
+}
+
 self.addEventListener("message", async ({ data }) => {
   let parser: LiteParse | undefined;
   let model: OcriaNano | undefined;
   let session: ParseSession | undefined;
   try {
     await init({ module_or_path: asset("pdf/liteparse_wasm_bg.wasm") });
-    model = await OcriaNano.fromUrl({
-      baseUrl: asset("assets/ocria"),
-      scripts: ["latin"],
-      layout: false,
-      verify: true,
-    });
+    model = await loadModel();
     parser = LiteParse.withOcriaNano(
       {
         ocrEnabled: true,
