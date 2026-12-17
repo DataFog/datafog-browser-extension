@@ -1,14 +1,16 @@
 /**
  * Bundle the extension into dist/, ready for "Load unpacked", and the local
- * test page into harness/.
+ * test page into harness/. Pass --output-root <dir> to write into another
+ * directory without touching the local dist/.
  *
- * Usage: node build.mjs [--watch]
+ * Usage: node build.mjs [--watch] [--output-root <dir>]
  */
 
 import { context } from "esbuild";
 import { buildPdf } from "./build-pdf.mjs";
 import { buildRampart } from "./build-rampart.mjs";
 import { cpSync, mkdirSync } from "node:fs";
+import path from "node:path";
 
 const watch = process.argv.includes("--watch");
 const outputFlag = process.argv.indexOf("--output-root");
@@ -23,6 +25,8 @@ const fogvault = "node_modules/@datafog/fogvault-browser/dist";
 const core = "node_modules/@datafog/wasm";
 const coreFiles = ["index.js", "errors.js", "dist", "cnn"];
 
+const onboardingReadme = path.resolve("assets/onboarding/README.md");
+
 /**
  * Update output files without removing a possibly installed extension directory.
  *
@@ -33,7 +37,11 @@ function prepare(out, files) {
   mkdirSync(`${out}/dist`, { recursive: true });
   // @datafog/wasm loads ./dist/datafog_wasm_bg.wasm relative to the bundle
   cpSync(wasm, `${out}/dist/datafog_wasm_bg.wasm`);
-  for (const file of files) cpSync(file, `${out}/${file}`, { recursive: true });
+  for (const file of files)
+    cpSync(file, `${out}/${file}`, {
+      recursive: true,
+      filter: (source) => path.resolve(source) !== onboardingReadme,
+    });
 }
 
 // The extension's license ships with it; it also covers Core's own code
@@ -56,8 +64,11 @@ prepare(output("dist"), [
   "unavailable.html",
   "welcome.html",
 ]);
-// Its licenses, under third-party/, ship with it
-cpSync(fogvault, output("dist/fogvault"), { recursive: true });
+// Its licenses, under third-party/, ship with it; types aren't needed at run time
+cpSync(fogvault, output("dist/fogvault"), {
+  recursive: true,
+  filter: (source) => !source.endsWith(".d.ts"),
+});
 for (const file of coreFiles) {
   cpSync(`${core}/${file}`, output(`dist/datafog/wasm/${file}`), {
     recursive: true,
