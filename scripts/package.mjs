@@ -1,37 +1,107 @@
 /**
- * Zip the built extension in dist/ for the Chrome Web Store, as
- * release/datafog-<version>.zip. Run `npm run build` first; `npm run package`
- * does both. Needs the `zip` command, as on macOS and Linux.
+ * Build the extension into a fresh temporary directory, zip its dist/ for
+ * the Chrome Web Store as release/datafog-<version>.zip, verify the finished
+ * zip, and remove the temporary directory. Leaves any local dist/ untouched.
+ * Needs the `zip` and `unzip` commands, as on macOS and Linux.
  *
  * Usage: node scripts/package.mjs
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const { version } = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
-// Required notices must ship with every copy of the extension.
-for (const notice of [
+/** Required root manifest and legal notices that must ship in every zip. */
+export const REQUIRED_ENTRIES = [
+  "manifest.json",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "licenses/lucide-LICENSE.txt",
   "fonts/OFL.txt",
   "PDF_NOTICES.md",
   "licenses/rampart/LICENSE",
-]) {
-  if (!existsSync(`dist/${notice}`))
-    throw new Error(`dist/${notice} is missing.`);
-}
-const out = path.resolve("release", `datafog-${version}.zip`);
+  "licenses/liteparse/README.md",
+  "fogvault/third-party/README.md",
+];
 
-mkdirSync("release", { recursive: true });
-rmSync(out, { force: true });
-// From inside dist/, so manifest.json sits at the zip's root as the store
-// requires; -X leaves out file owners and other extra attributes
-execFileSync("zip", ["-r", "-X", "-q", out, "."], {
-  cwd: "dist",
-  stdio: "inherit",
-});
-if (!existsSync(out)) throw new Error(`Packaging didn't create ${out}.`);
-console.log(`Packaged ${path.relative(process.cwd(), out)}`);
+/**
+ * List the file paths inside a zip archive.
+ *
+ * @param archive Path to the zip file.
+ * @returns Normalized archive entry names.
+ */
+export function listArchiveEntries(archive) {
+  return execFileSync("unzip", ["-Z1", archive], { encoding: "utf8" })
+    .split(/\r?\n/)
+    .filter(Boolean);
+}
+
+/**
+ * Verify that the finished zip holds all required notices and omits dev files.
+ *
+ * @param entries File paths inside the finished zip.
+ */
+export function verifyArchiveEntries(entries) {
+  const present = new Set(entries);
+  for (const required of REQUIRED_ENTRIES) {
+    if (!present.has(required))
+      throw new Error(`Archive is missing required file: ${required}`);
+  }
+  const typeFiles = entries.filter((entry) => entry.endsWith(".d.ts"));
+  if (typeFiles.length)
+    throw new Error(
+      `Archive contains TypeScript declaration files: ${typeFiles.join(", ")}`,
+    );
+  if (present.has("assets/onboarding/README.md"))
+    throw new Error("Archive contains assets/onboarding/README.md.");
+}
+
+/**
+ * Build into an isolated temporary root, package release/datafog-<version>.zip,
+ * and verify the finished archive before removing the temporary root.
+ *
+ * @returns Absolute path to the created zip archive.
+ */
+export function packageExtension() {
+  const stage = mkdtempSync(path.join(tmpdir(), "datafog-package-"));
+  try {
+    execFileSync(process.execPath, ["build.mjs", "--output-root", stage], {
+      stdio: "inherit",
+    });
+    const dist = path.join(stage, "dist");
+    const { version } = JSON.parse(
+      readFileSync(path.join(dist, "manifest.json"), "utf8"),
+    );
+    const out = path.resolve("release", `datafog-${version}.zip`);
+
+    mkdirSync("release", { recursive: true });
+    rmSync(out, { force: true });
+    // From inside dist/, so manifest.json sits at the zip's root as the store
+    // requires; -X leaves out file owners and other extra attributes
+    execFileSync("zip", ["-r", "-X", "-q", out, "."], {
+      cwd: dist,
+      stdio: "inherit",
+    });
+    if (!existsSync(out)) throw new Error(`Packaging didn't create ${out}.`);
+    verifyArchiveEntries(listArchiveEntries(out));
+    console.log(`Packaged ${path.relative(process.cwd(), out)}`);
+    return out;
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  packageExtension();
+}
