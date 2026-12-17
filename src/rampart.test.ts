@@ -260,3 +260,14 @@ test("reads the text at most four times in one check", async () => {
   ]);
   expect(seen).toHaveLength(4);
 });
+
+test("finds a name again everywhere else it's written", async () => {
+  const text = "Driver Miller signed. Miller drove.";
+  // The model sees only the first one as a name
+  const { session, seen } = await sessionAnswering((input) =>
+    input.startsWith("Driver Miller") ? [span(input, "Miller", "SURNAME")] : [],
+  );
+  const { findings } = await session.scan(text, { entities: ["PERSON"] });
+  expect(findings.map((finding) => finding.utf16Range.start)).toEqual([7, 22]);
+  expect(seen).toHaveLength(2);
+});

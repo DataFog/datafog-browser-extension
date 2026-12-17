@@ -3,6 +3,7 @@ import type { Finding, ScanConfig } from "@datafog/wasm";
 import type { Span } from "@nationaldesignstudio/rampart";
 import { scanRules } from "./detect";
 import type { ModelSession } from "./model";
+import { repeatsOf } from "./repeats";
 
 export function rampartFindings(
   text: string,
@@ -224,7 +225,9 @@ export class RampartSession implements ModelSession {
             (range) => span.start < range.end && span.end > range.start,
           ),
       );
-      const more = rampartFindings(text, spans, entities);
+      const named = rampartFindings(text, spans, entities);
+      // Once saved, a value is recalled wherever else it's written
+      const more = [...named, ...repeatsOf(text, named, [...ruled, ...hidden])];
       found.push(...more);
       const newly = [
         ...(pass === 0 ? ruled : []),
