@@ -621,7 +621,9 @@ test("welcome walks a new install through an unsent review, PDF and setup", asyn
   ]) {
     const link = destinations.getByRole("link", { name, exact: true });
     await expect(link).toBeVisible();
-    const logo = link.getByRole("img", { name, exact: true });
+    await expect(link.getByText(name, { exact: true })).toBeVisible();
+    const logo = link.locator("img");
+    await expect(logo).toHaveAttribute("alt", "");
     await expect(logo).toHaveAttribute(
       "src",
       `icons/chats/${name.toLowerCase()}.svg`,
@@ -641,18 +643,26 @@ test("welcome walks a new install through an unsent review, PDF and setup", asyn
     const sizes = await logoLinks.evaluateAll((links) =>
       links.map((link) => {
         const { top, width, height } = link.getBoundingClientRect();
-        return [top, width, height];
+        const logo = link.querySelector("img")!.getBoundingClientRect();
+        const label = link.querySelector("span")!.getBoundingClientRect();
+        return {
+          top,
+          width,
+          height,
+          below: label.top >= logo.bottom,
+          fits: link.scrollWidth <= link.clientWidth,
+        };
       }),
     );
     expect(sizes).toHaveLength(5);
-    expect(
-      sizes.every(
-        ([top, w, h]) =>
-          top === sizes[0][0] &&
-          Math.abs(w - sizes[0][1]) <= 1 &&
-          Math.abs(h - sizes[0][2]) <= 1,
-      ),
-    ).toBe(true);
+    expect(new Set(sizes.map(({ top }) => top)).size).toBe(
+      viewportWidth === 320 ? 2 : 1,
+    );
+    for (const size of sizes) {
+      expect(size.below && size.fits).toBe(true);
+      expect(Math.abs(size.width - sizes[0].width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(size.height - sizes[0].height)).toBeLessThanOrEqual(1);
+    }
   }
   await checkWelcomeLayout(welcome, testInfo, "destinations");
   expect(

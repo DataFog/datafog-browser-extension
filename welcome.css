@@ -287,17 +287,32 @@ summary:focus-visible {
   margin-left: auto;
 }
 .destinations {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(6px, 1vw, 12px);
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 .destinations a {
-  display: grid;
-  place-items: center;
+  box-sizing: border-box;
+  width: calc((100% - 32px) / 5);
   aspect-ratio: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+@container (width < 400px) {
+  .destinations a {
+    width: min(96px, (100% - 16px) / 3);
+  }
 }
 .destinations a:is(:hover, :focus-visible) {
   border-color: var(--muted);
@@ -305,11 +320,10 @@ summary:focus-visible {
 }
 .destinations img {
   display: block;
-  width: 50%;
-  height: auto;
-  aspect-ratio: 1;
+  width: 34px;
+  height: 34px;
 }
-.destinations :is([alt="ChatGPT"], [alt="Grok"]) {
+.destinations .monochrome {
   filter: invert(var(--logo-invert, 0));
 }
 @media (prefers-color-scheme: dark) {
@@ -438,9 +452,6 @@ summary:focus-visible {
   }
   .destinations a {
     border-radius: var(--radius-control);
-  }
-  .destinations img {
-    width: 57%;
   }
 }
 

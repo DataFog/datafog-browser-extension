@@ -214,9 +214,11 @@ element("done-destinations").replaceChildren(
     link.rel = "noopener noreferrer";
     const logo = document.createElement("img");
     logo.src = `icons/chats/${name.toLowerCase()}.svg`;
-    logo.alt = name;
-    link.title = name;
-    link.append(logo);
+    logo.alt = "";
+    if (name === "ChatGPT" || name === "Grok") logo.className = "monochrome";
+    const label = document.createElement("span");
+    label.textContent = name;
+    link.append(logo, label);
     link.addEventListener("click", finish);
     return link;
   }),
