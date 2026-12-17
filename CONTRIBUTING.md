@@ -29,7 +29,8 @@ rebuild, click the extension's reload button there and reload the chat tab.
   answers and badge size. Adding a site means adding a profile there and its
   host to `manifest.json`.
 - `src/content.ts`: watches the chat box and scans 400 ms after typing stops,
-  or right away on paste. `src/badge.ts` draws the circle and draft popup in a shadow root. `src/page.ts` watches for sends and attached files.
+  or right away on paste. `src/editor-edits.ts` reads and edits rich-text and
+  textarea composers. `src/badge.ts` draws the circle and draft popup in a shadow root. `src/page.ts` watches for sends and attached files.
 - `src/background.ts`: the service worker. It opens the offscreen document and
   passes requests to it with the current settings.
 - `src/offscreen.ts`: runs DataFog Core. `src/detect.ts` builds Core's scan
