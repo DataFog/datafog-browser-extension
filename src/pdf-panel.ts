@@ -656,6 +656,7 @@ async function loadFile(file: File): Promise<void> {
           ask,
           () => mine === generation,
         );
+        if (mine !== generation) return;
         if (part.holdUnchecked !== undefined)
           holdUnchecked = part.holdUnchecked;
         modelDown ||= part.modelDown;
@@ -663,7 +664,6 @@ async function loadFile(file: File): Promise<void> {
           reversibleManual = part.reversibleManual;
         maskOnly ||= part.maskOnly;
         checked.push(...part.chunks);
-        if (mine !== generation) return;
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       entry.chunks = checked;

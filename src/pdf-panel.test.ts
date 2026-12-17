@@ -793,3 +793,37 @@ test("a scoped selection preserves its exact approved marker through Keep, Undo 
     expect.objectContaining({ type: "pdf-insert", text: "orchid " + marker }),
   );
 });
+
+test("a late result from a cancelled PDF doesn't affect the next one", async () => {
+  let finishFirst!: () => void;
+  let scans = 0;
+  send.mockImplementation((request: PdfRequest) => {
+    if (request.type !== "pdf-scan" || scans++) return answer(request);
+    return new Promise((resolve) => {
+      finishFirst = () =>
+        void answer(request).then((usual) =>
+          resolve({ ...usual, modelUnavailable: true, maskOnly: true }),
+        );
+    });
+  });
+  choose();
+  await vi.waitFor(() => expect(finishFirst).toBeDefined());
+  get("pdf-cancel").click();
+
+  const event = new DragEvent("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", {
+    value: {
+      files: [new File(["%PDF"], "next.pdf", { type: "application/pdf" })],
+    },
+  });
+  get("pdf-drop").dispatchEvent(event);
+  finishFirst();
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector<HTMLButtonElement>("#pdf-insert")!.disabled,
+    ).toBe(false),
+  );
+  expect(get("pdf-file-name").textContent).toBe("next.pdf");
+  expect(get("pdf-model-down").hidden).toBe(true);
+  expect(get("pdf-vault-down").hidden).toBe(true);
+});
