@@ -2128,7 +2128,7 @@ test("mixed row choices apply one saved batch and one Undo restores both occurre
   await vi.advanceTimersByTimeAsync(0);
   expect(box.value).toBe("[[EMAIL_NEW]] [EMAIL]");
   expect(root.querySelector(".progress")!.textContent).toContain(
-    "1 masked; 1 reversibly masked",
+    "1 redacted, 1 masked",
   );
   await press("undo");
   expect(box.value).toBe(original);
@@ -2386,7 +2386,7 @@ test("without the vault, the popup warns up front, Reversible mask says why it's
   );
   expect(box.value).toBe("my email is [EMAIL]");
   expect(root.querySelector(".progress")!.textContent).toBe(
-    "Applied. 1 masked; 0 reversibly masked.",
+    "Applied. 1 redacted, 0 masked.",
   );
 });
 
@@ -2700,3 +2700,117 @@ test("rebinds within one frame when the old composer stays in the DOM but become
   );
   expect(pressEnter(nextBox)).toBe(false);
 });
+
+function reviewKey(
+  box: HTMLElement,
+  key: string,
+  modifiers: KeyboardEventInit = {},
+) {
+  return box.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key,
+      cancelable: true,
+      bubbles: true,
+      ...modifiers,
+    }),
+  );
+}
+
+function startReview(box: HTMLTextAreaElement) {
+  box.focus();
+  box.setSelectionRange(0, 0);
+  expect(reviewKey(box, " ", { ctrlKey: true, shiftKey: true })).toBe(false);
+}
+test("inline review coalesces rapid decisions and never queues Enter on an unconfirmed preview", async () => {
+  const ids: string[] = [];
+  const commits: string[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const box = await start(async (request) => {
+    if (request.type === "select") {
+      ids.push(request.previewId);
+      if (ids.length === 1) await pending;
+      const kept = !!request.keep.length;
+      return {
+        enabled: true,
+        previewId: "revision-" + ids.length,
+        findings: [
+          {
+            start: 0,
+            end: 16,
+            entityType: "EMAIL",
+            original: "jane@example.com",
+            marker: kept ? "" : "[EMAIL]",
+            action: kept ? "keep" : "redact",
+            kept,
+          },
+        ],
+      };
+    }
+    if (request.type === "apply") commits.push(request.previewId);
+    return replacementReply(request);
+  }, SEND_PAGE);
+  const sent = watchSent();
+  await type(box, "jane@example.com");
+  startReview(box);
+  expect(reviewKey(box, "Tab", { ctrlKey: true })).toBe(true);
+  expect(reviewKey(box, "m", { altKey: true })).toBe(true);
+  expect(reviewKey(box, "Enter", { shiftKey: true })).toBe(true);
+  expect(reviewKey(box, "r")).toBe(false);
+  expect(reviewKey(box, " ")).toBe(false);
+  expect(pressEnter(box)).toBe(false);
+  expect(ids).toEqual(["exact"]);
+  finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ids).toEqual(["exact", "revision-1"]);
+  expect(commits).toEqual([]);
+  // Everything kept. Done cannot send or grant a later exemption.
+  expect(pressEnter(box)).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(box.value).toBe("jane@example.com");
+  expect(commits).toEqual([]);
+  expect(sent).not.toHaveBeenCalled();
+  expect(pressEnter(box)).toBe(false);
+  expect(sent).not.toHaveBeenCalled();
+});
+
+test.each(["expired", "different marker", "edited", "settings"])(
+  "inline Apply rejects a stale preview (%s) without sending",
+  async (outcome) => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    const box = await start(
+      async (request) =>
+        request.type === "apply" ? pending : replacementReply(request),
+      SEND_PAGE,
+    );
+    const sent = watchSent();
+    await type(box, "jane@example.com");
+    startReview(box);
+    expect(pressEnter(box)).toBe(false);
+    if (outcome === "edited") await type(box, "a later draft");
+    if (outcome === "settings") await setChecking(false);
+    const token =
+      outcome === "different marker" ? "[[EMAIL_B]]" : "[[EMAIL_A]]";
+    finish(
+      outcome === "expired"
+        ? { error: "preview_expired" }
+        : {
+            saved: true,
+            applied: true,
+            replaced: 1,
+            text: token,
+            edits: [{ start: 0, end: 16, replacement: token }],
+          },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.value).toBe(
+      outcome === "edited" ? "a later draft" : "jane@example.com",
+    );
+    expect(sent).not.toHaveBeenCalled();
+  },
+);

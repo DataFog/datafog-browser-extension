@@ -291,6 +291,8 @@ function isPreferences(value: unknown): value is Preferences {
     settings.denylist.every((item) => typeof item === "string") &&
     "blockSends" in settings &&
     typeof settings.blockSends === "boolean" &&
+    (!("keyboardShortcuts" in settings) ||
+      typeof settings.keyboardShortcuts === "boolean") &&
     (!("autoReplaceOnPaste" in settings) ||
       typeof settings.autoReplaceOnPaste === "boolean")
   );

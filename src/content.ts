@@ -5,6 +5,7 @@
  * user sends with ChatGPT's own button.
  */
 
+import { InlineReview, type InlineCommit } from "./inline-review";
 import { Badge } from "./badge";
 import { MODEL_DOWN, VAULT_DOWN } from "./notices";
 import {
@@ -138,6 +139,7 @@ async function retrySettings(): ReturnType<typeof loadSettings> {
 function applySettings(settings: Awaited<ReturnType<typeof loadSettings>>) {
   if (isRetired() || policyRefresh !== 0) return;
   enabled = settings.enabled;
+  inline.shortcuts = settings.keyboardShortcuts;
   autoReplaceOnPaste = settings.autoReplaceOnPaste;
   expectedPolicyVersion = settings.policyVersion ?? expectedPolicyVersion;
   blockSends = settings.enabled && settings.blockSends;
@@ -149,6 +151,8 @@ const settingsLoaded = loadSettings(location.hostname).then(applySettings, () =>
 );
 
 const badge = new Badge({
+  review: () => inline.start(),
+  blur: (on) => inline.setBlur(on),
   pseudonymize: applyComposer,
   undo: undoRedaction,
   redo: redoRedaction,
@@ -160,6 +164,55 @@ const badge = new Badge({
     !!composer && phraseMatches(readText(composer), phrase).length > 0,
   add: (phrase) => void addPhrase(phrase),
   retry: () => void refreshPolicy(),
+});
+
+const inline = new InlineReview({
+  current: () => {
+    if (
+      !composer?.isConnected ||
+      !enabled ||
+      settingsError ||
+      isRetired() ||
+      scanState.kind !== "checked" ||
+      actionState.kind === "working" ||
+      readText(composer) !== scanState.text
+    )
+      return undefined;
+    return {
+      editor: composer,
+      text: scanState.text,
+      items: findings,
+      previewId,
+      phrases: [...phrases],
+      maskOnly,
+      policyVersion: expectedPolicyVersion,
+    };
+  },
+  begin: () => {
+    // A voluntary review supersedes even a previously intercepted send.
+    dropHeldSend();
+    sendState = { kind: "ready" };
+    pasteIntent = null;
+    badge.holdSend(null);
+    updateAction({ kind: "idle" });
+    badge.reviewing(true);
+  },
+  preview: (request) => ask<ScanResponse>(request),
+  nextSeq: () => ++seq,
+  rescan: (error) => {
+    previewId = undefined;
+    const restored = scanNow(true, true);
+    if (error) {
+      if (actionState.kind !== "failed")
+        updateAction({ kind: "failed", message: error });
+      badge.showDetails();
+    }
+    return restored;
+  },
+  commit: (review) => transform(review),
+  undo: undoRedaction,
+  flag: (flags) => void saveFlags(flags),
+  end: () => badge.reviewing(false),
 });
 
 // ChatGPT's editor applies some edits itself, such as Backspace over a
@@ -253,7 +306,7 @@ async function ask<T extends object>(
  *
  * @param force Scan even if the text is unchanged.
  */
-async function scanNow(force = false): Promise<void> {
+async function scanNow(force = false, restoreChoices = false): Promise<void> {
   await settingsLoaded;
   if (isRetired() || !composer) return;
   if (settingsError) {
@@ -275,6 +328,7 @@ async function scanNow(force = false): Promise<void> {
   const text = readText(composer);
   if (!force && scanState.kind !== "dirty" && text === lastScanned) return;
   lastScanned = text;
+  if (!inline.active && !restoreChoices) inline.clear();
   if (choicesText !== text) {
     kept = [];
     redacted = [];
@@ -302,7 +356,7 @@ async function scanNow(force = false): Promise<void> {
     seq: mine,
     text,
     ...draftFlags(),
-    ...(kept.length ? { keep: kept } : {}),
+    ...(kept.length || restoreChoices ? { keep: kept } : {}),
     ...(redacted.length
       ? {
           redact: redacted.filter(
@@ -380,6 +434,11 @@ async function scanNow(force = false): Promise<void> {
         }))
       : [],
   );
+  badge.inlineMenu(
+    response.enabled && previewId ? findings.length : 0,
+    inline.shortcuts,
+  );
+  if (response.enabled) inline.sync();
   const pasted = pasteIntent;
   if (
     pasted &&
@@ -395,7 +454,7 @@ async function scanNow(force = false): Promise<void> {
   ) {
     pasteIntent = null;
     dropHeldSend();
-    void transform("pseudonymize", true);
+    void transform("paste");
   } else settleHeldSend(text);
 }
 
@@ -421,6 +480,7 @@ function allowSend(repeat: boolean): boolean {
   // A retired copy never holds a send; the newer copy decides
   if (isRetired()) return true;
   const text = composer ? readText(composer) : "";
+  if (inline.active) return false;
   if (sending) return sendGoesAhead();
   if (actionState.kind === "working") {
     badge.holdSend("Wait for the current change to finish.");
@@ -536,6 +596,8 @@ function schedule(delay: number): void {
   timer = window.setTimeout(() => void scanNow(), delay);
   const content = composer && newContent(composer);
   if (content === null) return;
+  inline.clear();
+  badge.inlineMenu(0, inline.shortcuts);
 
   // Text isn't checked until the scan answers, so show that from the keystroke.
   // Moving seq on drops any answer about the text from before this change
@@ -943,6 +1005,7 @@ async function select(
   badge.setMaskOnly(maskOnly);
   badge.preview(findings.map((f) => ({ ...f, added: addedPhrase(f) })));
   updateAction({ kind: "idle" });
+  inline.sync();
 }
 
 function keptAutomatic(item: ReviewItem): boolean {
@@ -950,16 +1013,19 @@ function keptAutomatic(item: ReviewItem): boolean {
 }
 
 async function transform(
-  kind: "pseudonymize" | "apply",
-  pasted = false,
-): Promise<void> {
-  if (!composer || actionState.kind === "working") return;
-  if (findings.length > 0 && findings.every((item) => item.kept)) return;
+  intent: "paste" | "popup" | InlineCommit,
+): Promise<RedactResponse["edits"] | undefined> {
+  const review = typeof intent === "object" ? intent : undefined;
+  if (!composer || actionState.kind === "working") return undefined;
+  if (!review && findings.length > 0 && findings.every((item) => item.kept))
+    return undefined;
   const element = composer;
   const text = readText(element);
-  const mixed = kind === "apply";
+  const mixed = intent !== "paste";
   const sendAfter =
-    !pasted && mixed && sendState.kind === "warned" && sendState.text === text;
+    intent === "popup" &&
+    sendState.kind === "warned" &&
+    sendState.text === text;
   const capturedRevision = revision;
   const mine = ++operationId;
   updateAction({
@@ -978,7 +1044,12 @@ async function transform(
     }
   >(
     mixed
-      ? { type: "apply", text, previewId: previewId ?? "", ...draftFlags() }
+      ? {
+          type: "apply",
+          text,
+          previewId: review?.previewId ?? previewId ?? "",
+          ...(review ? { phrases: review.phrases } : draftFlags()),
+        }
       : { type: "pseudonymize", text, ...(previewId ? { previewId } : {}) },
   );
   if (
@@ -998,9 +1069,9 @@ async function transform(
         message:
           "Originals from the earlier draft were saved. Your newer draft is unchanged.",
       });
-    return;
+    return undefined;
   }
-  if ("error" in response && response.error === "preview_expired") {
+  if (!review && "error" in response && response.error === "preview_expired") {
     previewId = undefined;
     findings = [];
     badge.preview([]);
@@ -1023,7 +1094,7 @@ async function transform(
           "The preview expired and was refreshed. Your draft is unchanged. Check it, then Apply again.",
       });
     }
-    return;
+    return undefined;
   }
   if ("error" in response) {
     if (
@@ -1036,7 +1107,7 @@ async function transform(
       kind: "failed",
       message: `Couldn’t ${mixed ? "apply the choices" : "confirm the encrypted save"}. Your draft is unchanged. Retry the action to reconcile storage. (${response.error})`,
     });
-    return;
+    return undefined;
   }
   const unconfirmedSave =
     (!mixed || (response.replaced ?? 0) > 0) && response.saved !== true;
@@ -1048,20 +1119,45 @@ async function transform(
       message:
         "The result could not be confirmed. Your draft is unchanged. Retry the action.",
     });
-    return;
+    return undefined;
   }
-  const flags = badge.flags();
-  // replaceFound rescans the new draft, clearing the previous choices.
-  const dismissed = findings.some(keptAutomatic);
-  const manual =
-    phrases.length > 0 &&
-    findings.some(
-      (item) =>
-        addedPhrase(item) &&
-        response.edits.some(
-          (edit) => edit.start === item.start && edit.end === item.end,
-        ),
+  if (review) {
+    const planned = review.items.filter(
+      (item) => !item.kept && item.action !== "keep",
     );
+    if (
+      planned.length !== response.edits.length ||
+      planned.some(({ start, end, marker }, i) => {
+        const edit = response.edits[i];
+        return (
+          !marker ||
+          start !== edit.start ||
+          end !== edit.end ||
+          marker !== edit.replacement
+        );
+      })
+    ) {
+      updateAction({
+        kind: "failed",
+        message:
+          "The result differed from the preview. Your draft is unchanged.",
+      });
+      return undefined;
+    }
+  }
+  const flags = review ? [] : badge.flags();
+  // replaceFound rescans the new draft, clearing the previous choices.
+  const dismissed = (review?.items ?? findings).some(keptAutomatic);
+  const manual =
+    review?.manual ||
+    (phrases.length > 0 &&
+      findings.some(
+        (item) =>
+          addedPhrase(item) &&
+          response.edits.some(
+            (edit) => edit.start === item.start && edit.end === item.end,
+          ),
+      ));
   const applied = await replaceFound(element, text, response);
   if (
     composer !== element ||
@@ -1069,12 +1165,12 @@ async function transform(
     capturedRevision !== revision ||
     (applied && !sameText(readText(element), response.text))
   )
-    return;
+    return undefined;
   updateAction({
     kind: applied ? "complete" : "failed",
     message: applied
       ? mixed
-        ? `Applied. ${response.redacted ?? 0} masked; ${response.replaced ?? 0} reversibly masked.${response.saved ? " Originals saved in your vault." : maskOnly ? "" : " Nothing was saved."}`
+        ? `Applied. ${response.redacted ?? 0} redacted, ${response.replaced ?? 0} masked.${response.saved ? " Originals saved in your vault." : maskOnly ? "" : " Nothing was saved."}`
         : response.warning
           ? "Masked. Originals saved; storage will retry a detail. Placeholders still restore."
           : "Masked. Originals saved in your vault."
@@ -1091,13 +1187,14 @@ async function transform(
       if (!mixed || (response.replaced ?? 0) > 0)
         recordUsage("reversible_masking_used");
     }
-    badge.replaced(response.edits.length, sendAfter);
+    if (!review) badge.replaced(response.edits.length, sendAfter);
     if (sendAfter) {
       badge.close();
       sendAnyway();
     }
-    await saveFlags(flags);
+    if (!review) await saveFlags(flags);
   }
+  return applied ? response.edits : undefined;
 }
 
 async function saveFlags(flags: string[]) {
@@ -1139,7 +1236,7 @@ async function applyComposer(): Promise<void> {
     }
     return;
   }
-  await transform("apply");
+  await transform("popup");
 }
 
 async function replaceFound(
@@ -1164,6 +1261,7 @@ async function replaceFound(
 
 /** A committed policy invalidates every pending scan and per-draft choice. */
 async function refreshPolicy(): Promise<void> {
+  inline.clear();
   const refresh = ++policyRefresh;
   const intercepted =
     sendState.kind === "warned" &&
@@ -1192,6 +1290,7 @@ async function refreshPolicy(): Promise<void> {
     const settings = await loadSettings(location.hostname);
     if (refresh !== policyRefresh) return;
     enabled = settings.enabled;
+    inline.shortcuts = settings.keyboardShortcuts;
     autoReplaceOnPaste = settings.autoReplaceOnPaste;
     expectedPolicyVersion = settings.policyVersion ?? expectedPolicyVersion;
     settingsError = false;
@@ -1219,18 +1318,22 @@ async function refreshPolicy(): Promise<void> {
  */
 const pdfDocumentId = crypto.randomUUID();
 // Returning to an earlier URL must not resurrect an old PDF insertion target.
-window.addEventListener(
-  "popstate",
-  () => {
-    revision++;
-  },
-  { signal: lifecycle.signal },
-);
+function routeChanged() {
+  revision++;
+  if (inline.active) {
+    inline.clear();
+    if (actionState.kind === "working")
+      updateAction({
+        kind: "superseded",
+        operationId: actionState.operationId,
+      });
+    void scanNow(true, true);
+  }
+}
+window.addEventListener("popstate", routeChanged, { signal: lifecycle.signal });
 (window as Window & { navigation?: EventTarget }).navigation?.addEventListener(
   "currententrychange",
-  () => {
-    revision++;
-  },
+  routeChanged,
   { signal: lifecycle.signal },
 );
 async function answer(request: TabRequest): Promise<object> {
@@ -1244,6 +1347,7 @@ async function answer(request: TabRequest): Promise<object> {
     };
   }
   if (request.type === "pdf-check" || request.type === "pdf-insert-approved") {
+    if (inline.active) return { error: "pdf_draft_changed" };
     const draft = request.draft;
     if (
       !composer ||
@@ -1270,6 +1374,7 @@ async function answer(request: TabRequest): Promise<object> {
     return { inserted: true };
   }
   if (request.type === "mask-selection") {
+    if (inline.active) return {};
     const phrase = selectedText();
     if (composer && enabled && !isRetired() && phrase)
       badge.addSelection(phrase);
@@ -1360,6 +1465,8 @@ function bind(element: HTMLElement): void {
   const { signal } = composerListeners;
   window.clearTimeout(pasteTimer);
   composer = element;
+  if (actionState.kind === "working")
+    updateAction({ kind: "superseded", operationId: actionState.operationId });
   phrases = [];
   badge.resetDraft();
   revision++;
@@ -1368,6 +1475,7 @@ function bind(element: HTMLElement): void {
   newContent(element);
   // The outer chat box outlasts changes to the editor inside
   badge.attach(element.closest(site.box) ?? element);
+  inline.attach(element, element.closest(site.box) ?? element, signal);
   element.addEventListener(
     "input",
     () => {
@@ -1419,7 +1527,11 @@ function checkComposer(): void {
   if (isRetired()) return;
   const element = findComposer();
   if (element && element !== composer) bind(element);
-  else badge.reposition();
+  else if (!element) inline.clear();
+  else {
+    badge.reposition();
+    inline.reposition();
+  }
 }
 const composers = new MutationObserver(() => {
   if (isRetired()) return;
@@ -1497,6 +1609,8 @@ const stopWatchingPage = watchPage(() => composer, {
   files: () => {
     if (!isRetired()) badge.warnFiles(true);
   },
+  reviewControl: (target) => inline.owns(target),
+  reviewKey: (event) => !isRetired() && inline.key(event),
   popupKey: (event) => !isRetired() && badge.keyboard(event),
 });
 
@@ -1529,6 +1643,7 @@ onRetire(() => {
   composers.disconnect();
   edits.disconnect();
   answerVisibility.dispose();
+  inline.destroy();
   badge.destroy();
   try {
     chrome.runtime?.onMessage?.removeListener?.(onMessage);

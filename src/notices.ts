@@ -20,7 +20,7 @@ export const MODEL_DOWN: Notice = {
 /** While the vault can't be opened, so only Mask works. */
 export const VAULT_DOWN: Notice = {
   title: "The vault can't be opened right now",
-  body: "Values can still be masked, but Reversible mask and restoring originals are unavailable right now. Nothing new is saved until the vault opens. Everything already in the vault stays as it was. datafog will keep trying to open it.",
+  body: "You can still replace details with permanent labels. Saving and restoring originals is unavailable right now. Nothing new is saved until the vault opens. Everything already in the vault stays as it was. datafog will keep trying to open it.",
 };
 
 /** Why Reversible mask is turned off while the vault can't be opened. */

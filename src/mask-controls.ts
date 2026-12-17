@@ -7,14 +7,15 @@ export function actionControl(
   change: (action: MaskAction) => void,
   busy = false,
   reason?: string,
+  chat = false,
 ) {
   const group = document.createElement("span");
   group.className = "seg";
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", label);
   for (const [action, title] of [
-    ["replace", "Reversible mask"],
-    ["redact", "Mask"],
+    ["replace", chat ? "Mask" : "Reversible mask"],
+    ["redact", chat ? "Redact" : "Mask"],
     ["keep", "Keep"],
   ] as const) {
     const button = document.createElement("button");

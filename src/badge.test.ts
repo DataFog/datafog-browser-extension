@@ -204,7 +204,7 @@ test("shows the header's controls for all values only with two or more", () => {
   badge.preview([row, { ...row, original: "second", kept: true }]);
   expect(head.hidden).toBe(false);
   expect(head.querySelector("[aria-pressed=true]")).toBeNull();
-  expect(head.textContent).toContain("Mask doesn't.");
+  expect(head.textContent).toContain("Redact doesn’t.");
 });
 
 test("groups more than six distinct values by type and puts additions last", () => {

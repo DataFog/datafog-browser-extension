@@ -5,23 +5,29 @@
 datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek for things like email addresses, card numbers, API keys, names, and mailing addresses. When it finds one, you can mask it before you send. Detection and masking run on your device.
 
 <p align="center">
-  <img src="assets/readme/mask-demo.gif" width="800" alt="Typing an email address into a chat box. datafog flags it, and Reversible mask swaps it for a placeholder before sending.">
+  <img src="assets/readme/mask-demo.gif" width="800" alt="Typing an email address into a chat box. datafog flags it, and Mask swaps it for a placeholder before sending.">
 </p>
 
 ## Features
 
 - **Checks as you type.** A small circle beside the chat box shows what it found. Pasting is checked immediately.
-- **Mask what matters.** Pick **Reversible mask**, **Mask**, or **Keep** for each value. Repeated values share one choice. Put it all back with Undo if needed.
+- **Mask what matters.** Choose **Mask**, **Redact**, or **Keep** for each occurrence in chat. Put it all back with Undo if needed.
 - **Read answers with your original values.** Turn on **Show originals** in an answer to see the details you masked. The chat site only ever sees placeholders.
 - **Check PDFs too.** Drop a PDF into the **Mask** tab. You’ll see the masked **Preview** first. Switch to **Original** to compare. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
 - **Add text to mask.** Type a phrase to find all matches in the draft or PDF, or select text to mask it. Manually added PDF text supports permanent masking only.
 - **Your rules.** Always allow a value you don't care about, always flag one you do, and choose which kinds of details and which sites to check.
 
-## Mask or reversible mask?
+## Review a chat draft
 
-- **Mask** swaps a detail for a label such as `[EMAIL]`. The original isn't saved, so the only way to bring it back is with Undo.
-- **Reversible mask** swaps a detail for a placeholder such as `[[EMAIL_7KQ4ZM]]` and keeps the original in your vault, so you can see it in answers or copy it back later.
-- **Vault** is where datafog keeps originals, rules, and settings, encrypted on your device.
+Click a highlighted detail, choose **Review** in the datafog circle, or press **Ctrl + Shift + Space** in the composer. Select your own text first to protect just that occurrence. **Always flag this phrase** also saves it as a rule.
+
+- **Mask** (`M`) replaces the detail with a placeholder such as `[[EMAIL_7KQ4ZM]]`. The original stays in your encrypted vault for restoration in answers.
+- **Redact** (`R`) replaces the detail with a label such as `[EMAIL]`. The vault doesn't save the original.
+- **Keep** (`Space`) leaves that occurrence as typed.
+- **Tab** and **Shift + Tab** move between details without changing their choices.
+- **Enter** applies the current choices to the unsent draft. **Escape** discards the preview. After applying, **Undo** restores the draft.
+
+You can turn off in-chat review shortcuts under **Settings → Behavior** and use the buttons instead. PDF review still calls the reversible choice **Reversible mask** and the permanent choice **Mask**.
 
 ⚠️ datafog finds sensitive details automatically, so it can miss some or flag things that aren't sensitive. Treat it not as a guarantee, but as a security layer for personal details.
 

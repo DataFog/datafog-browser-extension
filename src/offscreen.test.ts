@@ -603,9 +603,10 @@ test("forget responds only after durable host retirement and exposes failures", 
   ).toEqual({ error: "OutcomeUnknown" });
 });
 
-test("older encrypted preferences keep paste replacement off without rewriting storage", async () => {
+test("older encrypted preferences default shortcuts on and paste replacement off without rewriting storage", async () => {
   const older: Partial<typeof DEFAULT_SETTINGS> = { ...DEFAULT_SETTINGS };
   delete older.autoReplaceOnPaste;
+  delete older.keyboardShortcuts;
   state.preferences = {
     version: 1,
     policyVersion: "existing",
@@ -613,21 +614,28 @@ test("older encrypted preferences keep paste replacement off without rewriting s
     markers: [],
   };
   expect(await forward({ type: "settings-get" })).toMatchObject({
-    result: { autoReplaceOnPaste: false },
+    result: { autoReplaceOnPaste: false, keyboardShortcuts: true },
   });
   expect(state.write).not.toHaveBeenCalled();
 });
 
-test("paste opt-in is committed with encrypted policy and malformed saved values fail closed", async () => {
-  state.preferences = {
-    version: 1,
-    policyVersion: "existing",
-    settings: { ...DEFAULT_SETTINGS, autoReplaceOnPaste: "true" },
-    markers: [],
-  };
-  expect(await forward({ type: "settings-get" })).toEqual({
-    error: "preferences_invalid",
-  });
+test.each(["keyboardShortcuts", "autoReplaceOnPaste"])(
+  "rejects a non-boolean %s preference",
+  async (key) => {
+    state.preferences = {
+      version: 1,
+      policyVersion: "existing",
+      settings: { ...DEFAULT_SETTINGS, [key]: "true" },
+      markers: [],
+    };
+    expect(await forward({ type: "settings-get" })).toEqual({
+      error: "preferences_invalid",
+    });
+  },
+);
+
+test("stores paste opt-in and shortcut opt-out with encrypted policy", async () => {
+  const choices = { autoReplaceOnPaste: true, keyboardShortcuts: false };
   state.preferences = {
     version: 1,
     policyVersion: "existing",
@@ -637,16 +645,16 @@ test("paste opt-in is committed with encrypted policy and malformed saved values
   expect(
     await forward({
       type: "settings-save",
-      settings: { ...DEFAULT_SETTINGS, autoReplaceOnPaste: true },
+      settings: { ...DEFAULT_SETTINGS, ...choices },
     }),
   ).toMatchObject({ result: { saved: true } });
   expect(state.write).toHaveBeenCalledWith(
     expect.objectContaining({
-      settings: expect.objectContaining({ autoReplaceOnPaste: true }),
+      settings: expect.objectContaining(choices),
     }),
   );
   expect(await forward({ type: "settings-get" })).toMatchObject({
-    result: { autoReplaceOnPaste: true },
+    result: choices,
   });
 });
 

@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Review sensitive details in the chat box with Ctrl + Shift + Space. Choose Mask, Redact or Keep for each occurrence, then press Enter to update the draft without sending it. You can turn shortcuts off in Settings.
+
 ## [1.4.1] - 2026-12-16
 
 - The larger PDF view says when text couldn't be checked and lets you insert it anyway. Insert and Copy used to look available but not work.

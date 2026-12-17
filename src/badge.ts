@@ -159,6 +159,17 @@ const STYLE = `
     background: var(--df-surface); color: var(--df-text); padding: 12px;
   }
   .panel:not([hidden]) { animation: popup-in 140ms ease-out; }
+  .tooltip:has(.inline-menu:not([hidden])) { position:relative; pointer-events:auto; max-width:calc(100vw - 24px); padding:6px; background:var(--df-surface); color:var(--df-text); border:1px solid var(--df-line); border-radius:14px; box-shadow:0 3px 12px #0002; }
+  .tooltip:has(.inline-menu:not([hidden]))::after { content:""; position:absolute; left:0; right:0; top:100%; height:10px }
+  .tooltip .inline-menu:not([hidden]) { margin:0 6px 0 0; }
+  .tooltip .inline-start { background:transparent; border-color:transparent; }
+  .inline-menu:not([hidden]) { display:flex; align-items:center; gap:12px; margin:0 0 10px; }
+  .inline-start { display:flex; align-items:center; justify-content:space-between; gap:8px; flex:1; padding:8px 12px; border:1px solid var(--df-line); border-radius:10px; background:var(--df-raised); font:inherit; font-weight:600; color:var(--df-text); cursor:pointer; }
+  .inline-start:hover { border-color:var(--df-muted); }
+  .inline-start kbd { color:var(--df-muted); font:11px/1.3 var(--df-mono); }
+  .inline-blur { display:flex; gap:5px; align-items:center; cursor:pointer; }
+  .inline-blur input { accent-color:var(--df-accent); }
+  .panel:has(.inline-blur input:checked) :is(.original,.unresolved .value) {filter:blur(5px)}
   .head { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
   .head h2 {
     flex: 1; margin: 0; font-size: 14px; font-weight: 600;
@@ -346,6 +357,7 @@ export class Badge {
   private readonly wrap: HTMLDivElement;
   private readonly dot: HTMLButtonElement;
   private readonly panel: HTMLDivElement;
+  private readonly menu: HTMLElement;
   private readonly title: HTMLHeadingElement;
   private readonly field: ReturnType<typeof addField>;
   private added = 0;
@@ -392,6 +404,8 @@ export class Badge {
   constructor(
     actions: Record<Action, () => void> & {
       retry?: () => void;
+      review?: () => void;
+      blur?: (on: boolean) => void;
       mode?: (original: string, mode: MaskAction) => void;
       modeAll?: (mode: MaskAction) => void;
       count?: (phrase: string) => number;
@@ -423,6 +437,7 @@ export class Badge {
           <div class="notices" role="status"></div>
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
+          <div class="inline-menu" hidden><button type="button" class="inline-start"><span></span><kbd>Ctrl Shift Space</kbd></button><label class="inline-blur"><input type="checkbox" role="switch" aria-label="Blur detected text">Blur</label></div>
           <div class="bulk" hidden></div><ul class="preview" hidden></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
           <p class="report" hidden>
             Report this problem to
@@ -441,6 +456,12 @@ export class Badge {
     this.dot = root.querySelector(".dot")!;
     this.panel = root.querySelector(".panel")!;
     this.title = root.querySelector("h2")!;
+    this.menu = root.querySelector(".inline-menu")!;
+    root
+      .querySelector(".inline-start")!
+      .addEventListener("click", () => actions.review?.());
+    const blur = root.querySelector<HTMLInputElement>(".inline-blur input")!;
+    blur.addEventListener("change", () => actions.blur?.(blur.checked));
 
     this.files = root.querySelector(".files")!;
     this.paused = root.querySelector(".paused")!;
@@ -466,16 +487,38 @@ export class Badge {
     this.progress = root.querySelector(".progress")!;
     const tooltip = root.querySelector<HTMLElement>(".tooltip")!;
     const showTooltip = () => {
-      tooltip.textContent = this.dot.title;
-      tooltip.hidden = !this.panel.hidden;
+      if (!this.panel.hidden) return;
+      const status = document.createElement("span");
+      status.textContent = this.dot.title;
+      status.className = this.menu.hidden ? "" : "sr";
+      tooltip.replaceChildren(status);
+      if (!this.menu.hidden) tooltip.append(this.menu);
+      tooltip.hidden = false;
     };
     this.dot.addEventListener("mouseenter", showTooltip);
     this.dot.addEventListener("focus", showTooltip);
-    this.dot.addEventListener("mouseleave", () => {
-      tooltip.hidden = true;
+    // The pointer briefly leaves the round badge on its way to the menu.
+    let dismiss: number | undefined;
+    this.wrap.addEventListener("mouseenter", () =>
+      window.clearTimeout(dismiss),
+    );
+    this.wrap.addEventListener("mouseleave", () => {
+      dismiss = window.setTimeout(() => {
+        if (!tooltip.matches(":focus-within")) tooltip.hidden = true;
+      }, 200);
     });
-    this.dot.addEventListener("blur", () => {
-      tooltip.hidden = true;
+    this.controller.signal.addEventListener("abort", () =>
+      window.clearTimeout(dismiss),
+    );
+    this.dot.addEventListener("mouseleave", () => {
+      if (this.menu.hidden) tooltip.hidden = true;
+    });
+    this.wrap.addEventListener("focusout", (event) => {
+      if (!(
+        event.relatedTarget instanceof Node &&
+        tooltip.contains(event.relatedTarget)
+      ))
+        tooltip.hidden = true;
     });
     this.dot.setAttribute("aria-haspopup", "dialog");
     this.dot.setAttribute("aria-expanded", "false");
@@ -595,6 +638,31 @@ export class Badge {
     document.documentElement.append(this.host);
   }
 
+  inlineMenu(count: number, shortcuts: boolean) {
+    const menu = this.menu;
+    menu.hidden = !count;
+    const start = menu.querySelector("button")!;
+    if (shortcuts)
+      start.setAttribute("aria-keyshortcuts", "Control+Shift+Space");
+    else start.removeAttribute("aria-keyshortcuts");
+    menu.querySelector("span")!.textContent =
+      "Review " + count + (count === 1 ? " detail" : " details");
+    menu.querySelector("kbd")!.hidden = !shortcuts;
+    this.place();
+  }
+  reviewing(active: boolean) {
+    if (active) {
+      this.wrap.querySelector<HTMLElement>(".tooltip")!.hidden = true;
+      this.close();
+      this.toast.hidden = true;
+    }
+    this.host.style.display = active ? "none" : "";
+  }
+  showDetails() {
+    this.openPopup();
+    this.place();
+  }
+
   /** Remove the circle and popup for good, for a retired copy. */
   destroy(): void {
     this.controller.abort();
@@ -638,6 +706,7 @@ export class Badge {
       (previous === "found" || previous === "clean");
     this.settled = state.kind === "checking" ? previous : state.kind;
     this.kind = state.kind;
+    if (state.kind !== "found") this.menu.hidden = true;
     this.wrap.hidden = state.kind === "hidden";
     this.dot.className = `dot ${state.kind}`;
     if (recheck) this.dot.dataset.previous = previous;
@@ -987,10 +1056,17 @@ export class Badge {
       row.dataset.row = String(index);
       row.append(
         details,
-        actionControl("Action for " + original, mode, (choice) => {
-          this.restoreFocus = `[data-row="${index}"] [data-mode="${choice}"]`;
-          this.mode?.(original, choice);
-        }),
+        actionControl(
+          "Action for " + original,
+          mode,
+          (choice) => {
+            this.restoreFocus = `[data-row="${index}"] [data-mode="${choice}"]`;
+            this.mode?.(original, choice);
+          },
+          false,
+          undefined,
+          true,
+        ),
       );
       if (added) {
         const flag = document.createElement("label");
@@ -1017,15 +1093,24 @@ export class Badge {
         ? modeOf(findings[0])
         : undefined;
       const note = document.createElement("p");
-      note.textContent = explanation(current);
+      note.textContent = current
+        ? explanation(current)
+        : "Mask saves the original to your vault. Redact doesn’t.";
       const title = document.createElement("strong");
       title.textContent = "All";
       bulk.append(
         title,
-        actionControl("Action for all", current, (choice) => {
-          this.restoreFocus = `.bulk [data-mode="${choice}"]`;
-          this.modeAll?.(choice);
-        }),
+        actionControl(
+          "Action for all",
+          current,
+          (choice) => {
+            this.restoreFocus = `.bulk [data-mode="${choice}"]`;
+            this.modeAll?.(choice);
+          },
+          false,
+          undefined,
+          true,
+        ),
         note,
       );
     }
@@ -1068,6 +1153,7 @@ export class Badge {
   }
 
   private openPopup(): void {
+    this.panel.querySelector(".bulk")!.before(this.menu);
     this.panel.hidden = false;
     this.wrap.querySelector<HTMLElement>(".tooltip")!.hidden = true;
     this.dot.setAttribute("aria-expanded", "true");
@@ -1115,6 +1201,8 @@ export class Badge {
     primary.disabled = this.busy || rechecking || (!chosen && !intercepted);
     const locked = this.busy || this.kind === "checking";
     this.field.form.hidden = !found && this.kind !== "clean";
+    this.menu.querySelector<HTMLButtonElement>(".inline-start")!.disabled =
+      locked;
     this.field.input.disabled = locked;
     this.field.update();
     for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
