@@ -2,7 +2,7 @@
 
 This extension bundles the following software, models and interface assets. Their licenses are included in the distribution alongside the extension's own `LICENSE`.
 
-## Lucide 1.86.0
+## Lucide 1.89.0
 
 Lucide icons are licensed under the ISC License, copyright 2026 Lucide Icons and Contributors. Some icons are derived from Feather and also carry the MIT License, copyright 2013-present Cole Bemis. The complete upstream notice, including both licenses and the list of Feather-derived icons, is in [licenses/lucide-LICENSE.txt](licenses/lucide-LICENSE.txt).
 
