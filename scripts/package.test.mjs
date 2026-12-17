@@ -3,37 +3,53 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  CORE_WASM_ENTRY,
   REQUIRED_ENTRIES,
   verifyArchive,
   verifyArchiveEntries,
 } from "./package.mjs";
 
+const VALID_ENTRIES = [...REQUIRED_ENTRIES, CORE_WASM_ENTRY, "background.js"];
+
 describe("verifyArchiveEntries", () => {
-  it("accepts an archive with all required notices and manifest at root", () => {
-    expect(() =>
-      verifyArchiveEntries([...REQUIRED_ENTRIES, "background.js"]),
-    ).not.toThrow();
+  it("accepts an archive with all required notices, manifest, and shared wasm", () => {
+    expect(() => verifyArchiveEntries(VALID_ENTRIES)).not.toThrow();
   });
 
   it("rejects missing required notices including legal READMEs", () => {
     for (const required of REQUIRED_ENTRIES) {
-      const entries = REQUIRED_ENTRIES.filter((entry) => entry !== required);
+      const entries = VALID_ENTRIES.filter((entry) => entry !== required);
       expect(() => verifyArchiveEntries(entries)).toThrow(required);
     }
   });
 
+  it("rejects a missing datafog_wasm_bg.wasm", () => {
+    const entries = VALID_ENTRIES.filter((entry) => entry !== CORE_WASM_ENTRY);
+    expect(() => verifyArchiveEntries(entries)).toThrow(CORE_WASM_ENTRY);
+  });
+
+  it("rejects a duplicate datafog_wasm_bg.wasm", () => {
+    expect(() =>
+      verifyArchiveEntries([...VALID_ENTRIES, "dist/datafog_wasm_bg.wasm"]),
+    ).toThrow(/exactly one datafog_wasm_bg\.wasm/);
+  });
+
+  it("rejects datafog_wasm_bg.wasm at the wrong path", () => {
+    const entries = VALID_ENTRIES.map((entry) =>
+      entry === CORE_WASM_ENTRY ? "dist/datafog_wasm_bg.wasm" : entry,
+    );
+    expect(() => verifyArchiveEntries(entries)).toThrow(CORE_WASM_ENTRY);
+  });
+
   it("rejects any .d.ts file in the archive", () => {
     expect(() =>
-      verifyArchiveEntries([...REQUIRED_ENTRIES, "fogvault/index.d.ts"]),
+      verifyArchiveEntries([...VALID_ENTRIES, "fogvault/index.d.ts"]),
     ).toThrow(/\.d\.ts/);
   });
 
   it("rejects assets/onboarding/README.md in the archive", () => {
     expect(() =>
-      verifyArchiveEntries([
-        ...REQUIRED_ENTRIES,
-        "assets/onboarding/README.md",
-      ]),
+      verifyArchiveEntries([...VALID_ENTRIES, "assets/onboarding/README.md"]),
     ).toThrow("assets/onboarding/README.md");
   });
 });
@@ -64,7 +80,7 @@ describe("verifyArchive", () => {
   it("deletes the zip and rethrows when verification fails", () => {
     withTempZip((zip) => {
       expect(() =>
-        verifyArchive(zip, () => [...REQUIRED_ENTRIES, "fogvault/index.d.ts"]),
+        verifyArchive(zip, () => [...VALID_ENTRIES, "fogvault/index.d.ts"]),
       ).toThrow(/\.d\.ts/);
       expect(existsSync(zip)).toBe(false);
     });
@@ -72,9 +88,7 @@ describe("verifyArchive", () => {
 
   it("keeps the zip when verification passes", () => {
     withTempZip((zip) => {
-      expect(() =>
-        verifyArchive(zip, () => [...REQUIRED_ENTRIES, "background.js"]),
-      ).not.toThrow();
+      expect(() => verifyArchive(zip, () => VALID_ENTRIES)).not.toThrow();
       expect(existsSync(zip)).toBe(true);
     });
   });

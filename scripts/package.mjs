@@ -32,6 +32,9 @@ export const REQUIRED_ENTRIES = [
   "fogvault/third-party/README.md",
 ];
 
+/** Single shared Core WebAssembly binary shipped in the extension zip. */
+export const CORE_WASM_ENTRY = "datafog/wasm/dist/datafog_wasm_bg.wasm";
+
 /**
  * List the file paths inside a zip archive.
  *
@@ -45,7 +48,8 @@ export function listArchiveEntries(archive) {
 }
 
 /**
- * Verify that the finished zip holds all required notices and omits dev files.
+ * Verify that the finished zip holds all required notices, ships a single
+ * Core WebAssembly binary at the shared path, and omits dev files.
  *
  * @param entries File paths inside the finished zip.
  */
@@ -55,6 +59,13 @@ export function verifyArchiveEntries(entries) {
     if (!present.has(required))
       throw new Error(`Archive is missing required file: ${required}`);
   }
+  const coreWasmFiles = entries.filter(
+    (entry) => path.posix.basename(entry) === "datafog_wasm_bg.wasm",
+  );
+  if (coreWasmFiles.length !== 1 || coreWasmFiles[0] !== CORE_WASM_ENTRY)
+    throw new Error(
+      `Archive must contain exactly one datafog_wasm_bg.wasm at ${CORE_WASM_ENTRY}, found: ${coreWasmFiles.join(", ") || "none"}`,
+    );
   const typeFiles = entries.filter((entry) => entry.endsWith(".d.ts"));
   if (typeFiles.length)
     throw new Error(
