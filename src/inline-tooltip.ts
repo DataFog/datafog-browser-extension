@@ -2,7 +2,7 @@
 export function comparisonTooltip(
   mask: HTMLButtonElement,
   redact: HTMLButtonElement,
-  root: ShadowRoot,
+  root: ShadowRoot | HTMLElement,
 ) {
   const style = document.createElement("style");
   style.textContent = `

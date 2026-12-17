@@ -1737,7 +1737,7 @@ test("failed selection refreshes intended skips and disables both transforms whe
       (choice) => choice.getAttribute("aria-pressed") === "true",
     ),
   ).toBe(true);
-  expect(panelButton("pseudonymize").textContent).toBe("Nothing to mask");
+  expect(panelButton("pseudonymize").textContent).toBe("Nothing to apply");
   document
     .querySelector("datafog-badge")!
     .shadowRoot!.querySelector<HTMLButtonElement>('li [data-mode="replace"]')!
@@ -2348,7 +2348,7 @@ function maskOnlyReply(request: Request): unknown {
   };
 }
 
-test("without the vault, the popup warns up front, Reversible mask says why it's off, and Mask applies", async () => {
+test("without the vault, the popup warns up front, Mask says why it's off, and Redact applies", async () => {
   const seen: Request[] = [];
   const box = await start(async (request) => {
     seen.push(request);
@@ -2379,8 +2379,15 @@ test("without the vault, the popup warns up front, Reversible mask says why it's
     root.querySelector<HTMLButtonElement>('li button[data-mode="redact"]')!
       .disabled,
   ).toBe(false);
+  expect(panelButton("pseudonymize").textContent).toBe("Redact 1");
+  expect(root.querySelector(".maskadd input")?.getAttribute("aria-label")).toBe(
+    "Add text to redact",
+  );
   panelButton("pseudonymize").click();
   await vi.advanceTimersByTimeAsync(0);
+  expect(root.querySelector(".paste-toast")?.textContent).toContain(
+    "Redacted 1",
+  );
   expect(seen).toContainEqual(
     expect.objectContaining({ type: "apply", previewId: "mask-only" }),
   );
@@ -2390,7 +2397,7 @@ test("without the vault, the popup warns up front, Reversible mask says why it's
   );
 });
 
-test("without the vault and the model, both warnings show and the All Reversible mask says why it's off", async () => {
+test("without the vault and the model, both warnings show and the bulk Mask button says why it's off", async () => {
   const email = {
     original: "jane@example.com",
     entityType: "EMAIL",

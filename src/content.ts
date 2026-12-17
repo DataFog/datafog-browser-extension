@@ -95,7 +95,7 @@ let redacted: KeepPlace[] = [];
 let choicesText = "";
 let phrases: string[] = [];
 let previewId: string | undefined;
-// Whether the last check was made without the vault, so only Mask works
+// Whether the last check was made without the vault, so Mask is unavailable
 let maskOnly = false;
 /** Whether checking is on. Assumed on if the setting can't be read, so a scan reports why. */
 let enabled = true;
@@ -1187,7 +1187,8 @@ async function transform(
       if (!mixed || (response.replaced ?? 0) > 0)
         recordUsage("reversible_masking_used");
     }
-    if (!review) badge.replaced(response.edits.length, sendAfter);
+    if (!review)
+      badge.replaced(response.edits.length, sendAfter, response.redacted);
     if (sendAfter) {
       badge.close();
       sendAnyway();

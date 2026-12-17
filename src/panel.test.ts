@@ -437,7 +437,7 @@ test("while the vault can't be opened, says what still works and why", async () 
   }));
   expect($("vault-error").hidden).toBe(false);
   expect($("vault-error").textContent?.replaceAll(/\s+/g, " ")).toContain(
-    "Reversible mask and restoring originals are paused.",
+    "Redact and Keep still work. Mask and restoring originals are paused.",
   );
   expect($("vault-code").textContent).toBe("vault_key_missing");
   expect($("vault-alert").hidden).toBe(false);

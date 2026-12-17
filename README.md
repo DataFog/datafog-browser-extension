@@ -14,8 +14,14 @@ datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek fo
 - **Mask what matters.** Choose **Mask**, **Redact**, or **Keep** for each occurrence in chat. Put it all back with Undo if needed.
 - **Read answers with your original values.** Turn on **Show originals** in an answer to see the details you masked. The chat site only ever sees placeholders.
 - **Check PDFs too.** Drop a PDF into the **Mask** tab. You’ll see the masked **Preview** first. Switch to **Original** to compare. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
-- **Add text to mask.** Type a phrase to find all matches in the draft or PDF, or select text to mask it. Manually added PDF text supports permanent masking only.
+- **Protect additional text.** Select text or type a phrase to find all matches. In PDFs, manually added text can be redacted or kept. Mask is unavailable for those selections.
 - **Your rules.** Always allow a value you don't care about, always flag one you do, and choose which kinds of details and which sites to check.
+
+## Try the guide
+
+On first install, practice protecting a sample draft. The exercise never sends a message, writes to the vault or counts as a real masking action. The optional PDF demo shows how to review text before adding it to a chat. Files attached directly to chat bypass that review.
+
+Choose the recommended checks or expand **Customize** before saving. To repeat the examples without changing settings, open **Settings → About → Replay the getting started guide**.
 
 ## Review a chat draft
 
@@ -27,7 +33,7 @@ Click a highlighted detail, choose **Review** in the datafog circle, or press **
 - **Tab** and **Shift + Tab** move between details without changing their choices.
 - **Enter** applies the current choices to the unsent draft. **Escape** discards the preview. After applying, **Undo** restores the draft.
 
-You can turn off in-chat review shortcuts under **Settings → Behavior** and use the buttons instead. PDF review still calls the reversible choice **Reversible mask** and the permanent choice **Mask**.
+You can turn off in-chat review shortcuts under **Settings → Behavior** and use the buttons instead. The same **Mask**, **Redact** and **Keep** choices apply to detected details in PDFs, both in the sidebar and in the larger view.
 
 ⚠️ datafog finds sensitive details automatically, so it can miss some or flag things that aren't sensitive. Treat it not as a guarantee, but as a security layer for personal details.
 

@@ -331,7 +331,7 @@ function modeOf(item: PreviewItem) {
   return item.kept ? "keep" : (item.action ?? "replace");
 }
 /**
- * Say on a Reversible mask button why it's off while the vault can't be
+ * Say on a Mask button why it's off while the vault can't be
  * opened, as a tooltip and to screen readers.
  *
  * @param button The button.
@@ -362,6 +362,7 @@ export class Badge {
   private readonly field: ReturnType<typeof addField>;
   private added = 0;
   private chosen = 0;
+  private redactions = 0;
   private flagged = new Set<string>();
   private restoreFocus?: string;
   private readonly files: HTMLParagraphElement;
@@ -392,7 +393,7 @@ export class Badge {
   private readonly toast: HTMLDivElement;
   private readonly previewList: HTMLUListElement;
   private readonly progress: HTMLParagraphElement;
-  /** Whether only Mask works, since originals can't be saved right now. */
+  /** Whether Mask is unavailable because originals cannot be saved. */
   private maskOnlyMode = false;
   private readonly mode?: (original: string, mode: MaskAction) => void;
   private readonly modeAll?: (mode: MaskAction) => void;
@@ -428,9 +429,9 @@ export class Badge {
             <h2></h2>
             <div class="history">
               <button class="act icon undo" type="button"
-                title="Undo: put back the values datafog masked">${iconLabel("undo", "Undo")}</button>
+                title="Undo changes to the draft">${iconLabel("undo", "Undo")}</button>
               <button class="act icon redo" type="button"
-                title="Redo: mask the same values again">${iconLabel("redo", "Redo")}</button>
+                title="Redo changes to the draft">${iconLabel("redo", "Redo")}</button>
             </div>
             <button class="act icon close" type="button" title="Close">${iconLabel("remove", "Close")}</button>
           </div>
@@ -444,7 +445,7 @@ export class Badge {
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
           </p>
           <div class="actions">
-            <button class="act primary pseudonymize" type="button">Nothing to mask</button>
+            <button class="act primary pseudonymize" type="button">Nothing to apply</button>
             <button class="act retry" type="button" hidden>${icon("retry", 14)}Retry checking</button>
             <button class="act send" type="button" hidden>Send anyway</button>
           </div>
@@ -530,6 +531,7 @@ export class Badge {
       .querySelector(".retry")!
       .addEventListener("click", () => actions.retry?.());
     this.field = addField(
+      "Add text to mask",
       actions.count ?? (() => 0),
       (phrase) => actions.add?.(phrase),
       actions.listed,
@@ -909,8 +911,13 @@ export class Badge {
     return true;
   }
 
-  replaced(count: number, sent = false): void {
-    this.showUndoToast(`Masked ${count}${sent ? " and sent" : ""}`);
+  replaced(count: number, sent = false, redacted = 0): void {
+    const action = !redacted
+      ? "Masked"
+      : redacted === count
+        ? "Redacted"
+        : "Protected";
+    this.showUndoToast(`${action} ${count}${sent ? " and sent" : ""}`);
   }
 
   inserted(): void {
@@ -949,13 +956,15 @@ export class Badge {
   }
 
   /**
-   * Say whether only Mask works right now, and turn Reversible mask off if
-   * so. The popup's notices say why.
+   * Disable Mask while the vault is unavailable. The notices explain why.
    *
    * @param on Whether originals can't be saved right now.
    */
   setMaskOnly(on: boolean): void {
     this.maskOnlyMode = on;
+    const label = on ? "Add text to redact" : "Add text to mask";
+    this.field.input.placeholder = label;
+    this.field.input.setAttribute("aria-label", label);
     this.showActions();
   }
 
@@ -1000,6 +1009,9 @@ export class Badge {
       groups.get(key)!.push(finding);
     }
     this.chosen = findings.filter((item) => modeOf(item) !== "keep").length;
+    this.redactions = findings.filter(
+      (item) => modeOf(item) === "redact",
+    ).length;
     this.added = findings.filter((item) => item.added).length;
     const ordered = Array.from(groups.values()).toSorted(
       ([a], [b]) =>
@@ -1056,17 +1068,10 @@ export class Badge {
       row.dataset.row = String(index);
       row.append(
         details,
-        actionControl(
-          "Action for " + original,
-          mode,
-          (choice) => {
-            this.restoreFocus = `[data-row="${index}"] [data-mode="${choice}"]`;
-            this.mode?.(original, choice);
-          },
-          false,
-          undefined,
-          true,
-        ),
+        actionControl("Action for " + original, mode, (choice) => {
+          this.restoreFocus = `[data-row="${index}"] [data-mode="${choice}"]`;
+          this.mode?.(original, choice);
+        }),
       );
       if (added) {
         const flag = document.createElement("label");
@@ -1093,24 +1098,15 @@ export class Badge {
         ? modeOf(findings[0])
         : undefined;
       const note = document.createElement("p");
-      note.textContent = current
-        ? explanation(current)
-        : "Mask saves the original to your vault. Redact doesn’t.";
+      note.textContent = explanation(current);
       const title = document.createElement("strong");
       title.textContent = "All";
       bulk.append(
         title,
-        actionControl(
-          "Action for all",
-          current,
-          (choice) => {
-            this.restoreFocus = `.bulk [data-mode="${choice}"]`;
-            this.modeAll?.(choice);
-          },
-          false,
-          undefined,
-          true,
-        ),
+        actionControl("Action for all", current, (choice) => {
+          this.restoreFocus = `.bulk [data-mode="${choice}"]`;
+          this.modeAll?.(choice);
+        }),
         note,
       );
     }
@@ -1193,11 +1189,17 @@ export class Badge {
     const chosen =
       found && this.previewList.hidden ? this.maskable : this.chosen;
     primary.hidden = !found && this.kind !== "clean";
+    const action =
+      this.maskOnlyMode || this.redactions === chosen
+        ? "Redact"
+        : this.redactions
+          ? "Apply"
+          : "Mask";
     primary.textContent = chosen
-      ? `Mask ${chosen}${intercepted ? " and send" : ""}`
+      ? `${action} ${chosen}${intercepted ? " and send" : ""}`
       : intercepted
         ? "Send as is"
-        : "Nothing to mask";
+        : "Nothing to apply";
     primary.disabled = this.busy || rechecking || (!chosen && !intercepted);
     const locked = this.busy || this.kind === "checking";
     this.field.form.hidden = !found && this.kind !== "clean";

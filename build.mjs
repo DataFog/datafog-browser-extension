@@ -10,7 +10,6 @@ import { context } from "esbuild";
 import { buildPdf } from "./build-pdf.mjs";
 import { buildRampart } from "./build-rampart.mjs";
 import { cpSync, mkdirSync, readFileSync } from "node:fs";
-import path from "node:path";
 
 const watch = process.argv.includes("--watch");
 const outputFlag = process.argv.indexOf("--output-root");
@@ -25,8 +24,6 @@ const fogvault = "node_modules/@datafog/fogvault-browser/dist";
 const core = "node_modules/@datafog/wasm";
 const coreFiles = ["index.js", "errors.js", "dist", "cnn"];
 
-const onboardingReadme = path.resolve("assets/onboarding/README.md");
-
 /**
  * Update output files without removing a possibly installed extension directory.
  *
@@ -35,11 +32,7 @@ const onboardingReadme = path.resolve("assets/onboarding/README.md");
  */
 function prepare(out, files) {
   mkdirSync(out, { recursive: true });
-  for (const file of files)
-    cpSync(file, `${out}/${file}`, {
-      recursive: true,
-      filter: (source) => path.resolve(source) !== onboardingReadme,
-    });
+  for (const file of files) cpSync(file, `${out}/${file}`, { recursive: true });
 }
 
 /**
@@ -102,7 +95,10 @@ prepare(output("dist"), [
   "THIRD_PARTY_NOTICES.md",
   "licenses",
   "fonts",
-  "assets/onboarding",
+  "assets/onboarding/replace.webm",
+  "assets/onboarding/replace.png",
+  "assets/onboarding/upload.webm",
+  "assets/onboarding/upload.png",
   "icons",
   "manifest.json",
   "offscreen.html",
@@ -115,6 +111,8 @@ prepare(output("dist"), [
   "theme.css",
   "unavailable.html",
   "welcome.html",
+  "welcome.css",
+  "welcome-practice.css",
 ]);
 // Its licenses, under third-party/, ship with it; types aren't needed at run time
 cpSync(fogvault, output("dist/fogvault"), {

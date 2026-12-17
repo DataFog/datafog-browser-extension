@@ -15,6 +15,7 @@ export function customEdit({ start, end, original }: Manual) {
     ],
     { default: { strategy: "redact" } },
   ).text;
-  if (replacement !== "[CUSTOM]") throw new Error("Manual mask unavailable");
+  if (replacement !== "[CUSTOM]")
+    throw new Error("Manual redaction unavailable");
   return { start, end, replacement };
 }

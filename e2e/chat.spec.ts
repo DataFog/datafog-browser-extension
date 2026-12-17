@@ -710,7 +710,7 @@ test("held mixed Apply & send commits exactly the chosen preview and sends once"
   await badge.click('.preview li:nth-child(2) button[data-mode="redact"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Mask 2 and send");
+    .toBe("Apply 2 and send");
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).disabled)
     .toBe(false);
@@ -729,7 +729,7 @@ test("held mixed Apply & send commits exactly the chosen preview and sends once"
   );
 });
 
-test("Mask in the header masks every value for good", async ({
+test("Redact in the header redacts every value", async ({
   chat,
   badge,
 }, testInfo) => {
@@ -937,11 +937,11 @@ test("typed draft flags group matches, respect Keep and persist only on request"
   await badge.click('.preview [data-mode="keep"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Nothing to mask");
+    .toBe("Nothing to apply");
   await badge.click('.preview [data-mode="redact"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Mask 2");
+    .toBe("Redact 2");
   await badge.click(".flagopt input");
   await chat.screenshot({ path: testInfo.outputPath("draft-flag.png") });
   await badge.click(".pseudonymize");

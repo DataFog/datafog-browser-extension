@@ -348,9 +348,9 @@
       <div id="denylist-group">
         <h3 data-icon="flag">Always flag · <span class="total">0</span></h3>
         <p id="recognition-help" hidden>
-          Use Always flag to protect a phrase in future messages and files. New
-          reversible masks alone won’t add matches. Previously saved matches
-          remain active.
+          Use Always flag to protect a phrase in future messages and files.
+          Choosing Mask alone won’t add matches. Previously saved matches remain
+          active.
         </p>
         <form id="denylist-add" class="add">
           <input
@@ -369,8 +369,8 @@
     <section class="card">
       <h2 data-icon="preferences">Behavior</h2>
       <label
-        ><input type="checkbox" id="auto-replace-on-paste" /> Reversibly mask
-        sensitive values on paste</label
+        ><input type="checkbox" id="auto-replace-on-paste" /> Mask sensitive
+        values on paste and save originals in the vault</label
       >
       <label
         ><input type="checkbox" id="block-sends" /> Review sensitive values
@@ -444,6 +444,15 @@
     <section class="card about">
       <h2 data-icon="info">About</h2>
       <p><span id="version"></span></p>
+      <p>
+        <a
+          id="replay-guide"
+          href="welcome.html?replay"
+          target="_blank"
+          rel="noopener"
+          >Replay the getting started guide</a
+        >
+      </p>
     </section>
     <section class="card about">
       <h2 data-icon="support">Support</h2>

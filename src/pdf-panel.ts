@@ -112,7 +112,7 @@ let phase: "empty" | "reading" | "review" | "inserted" = "empty";
 let holdUnchecked = false;
 /** Whether any part of the file was checked without names and addresses. */
 let modelDown = false;
-/** Whether the file was checked without the vault, so only Mask works. */
+/** Whether the file was checked without the vault, so only Redact and Keep are available. */
 let reversibleManual = false;
 let maskOnly = false;
 /** Set once the user chooses to insert unchecked text anyway. */
@@ -344,7 +344,7 @@ function render(): void {
     0,
   );
   el("pdf-finding-count").textContent = String(count);
-  el("pdf-finding-count").title = "Values to mask";
+  el("pdf-finding-count").title = "Values to review";
   el("pdf-finding-count").hidden = false;
   el("pdf-page-warning").textContent =
     state.pages[state.pageIndex]?.warnings.join(" ") ?? "";
@@ -493,7 +493,7 @@ async function refreshPreview(): Promise<void> {
         type: "pdf-preview-cancel",
         previewId: response.previewId,
       }).catch(() => {});
-      throw new Error("Manual mask failed. Undo and retry.");
+      throw new Error("Could not apply your selection. Undo and retry.");
     }
     for (const [key, value] of markers) approvedMarkers.set(key, value);
     finalChunks = chunks;
@@ -694,7 +694,7 @@ interface ChunkScan {
   blockSends: boolean;
   /** Names and addresses weren't checked in this part. */
   modelUnavailable?: boolean;
-  /** The vault couldn't be opened, so values can only be masked. */
+  /** The vault couldn't be opened, so only Redact and Keep are available. */
   maskOnly?: boolean;
 }
 /** The most extra checks one file gets for narrowing down failures. */
@@ -1015,7 +1015,7 @@ async function finish(
     if (action === "copy" && committed) {
       working = false;
       status(
-        "Could not copy. Reversible originals are saved; use Copy again to retry.",
+        "Could not copy. Any originals saved with Mask remain in your vault. Try copying again.",
       );
       render();
       return;

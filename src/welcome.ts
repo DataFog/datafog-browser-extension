@@ -1,11 +1,5 @@
-/**
- * The welcome page, opened on a new install and developer reload: pin datafog,
- * reload any chat tab the service worker couldn't reach, demonstrate the
- * features, choose which sensitive details to identify, then open an AI chat.
- * See welcome-state.ts
- * for the flow.
- */
-
+/** First-run guide and read-only replay from Settings. */
+import { createPractice } from "./welcome-practice";
 import { icon, isIconName } from "./icons";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
@@ -56,13 +50,21 @@ async function ask<T>(request: object): Promise<T | ErrorResponse> {
   }
 }
 
-const walkthrough = welcomeMedia(element("walkthrough"));
+const replay = new URLSearchParams(location.search).has("replay");
+const practice = createPractice(element("practice-demo"));
+const introClip = welcomeMedia(
+  element("demo-replace-video").closest("figure")!,
+);
+const pdfClip = welcomeMedia(element("demo-upload-video").closest("figure")!);
+const previous: number[] = [];
+let skipTour = false;
+let reloadHandled = false;
 const usageConsent =
   document.querySelector<HTMLInputElement>("#usage-consent")!;
 let savedUsageConsent: boolean | undefined;
 let finished = false;
 
-let steps: WelcomeStep[] = welcomeSteps({ reload: false });
+let steps: WelcomeStep[] = welcomeSteps({ reload: false, replay });
 let started = false;
 let entitiesLoaded = false;
 let entitiesBusy = false;
@@ -79,53 +81,36 @@ function show(next: number): void {
   const step = steps[index];
   for (const section of document.querySelectorAll<HTMLElement>("[data-step]"))
     section.hidden = section.dataset.step !== step;
-  const heading = document.querySelector<HTMLElement>(
-    `[data-step="${step}"] h1`,
-  );
-  if (heading) {
-    heading.id = `welcome-${step}-title`;
-    heading.tabIndex = -1;
-    document
-      .querySelector(".dialog")!
-      .setAttribute("aria-labelledby", heading.id);
-  }
-  element("step-label").parentElement!.hidden = step === "done";
-  // The last screen is a summary, not a numbered step
-  const numbered = steps.length - 1;
-  // One step needs no counting
+  const heading = element(`${step}-title`);
+  document.querySelector("main")!.setAttribute("aria-labelledby", heading.id);
+  element("progress").hidden = step === "done";
+  const numbered = steps.filter((item) => item !== "done");
   element("step-label").textContent =
-    step === "done"
-      ? "All set"
-      : numbered === 1
-        ? "Welcome"
-        : `Step ${index + 1} of ${numbered}`;
+    step === "done" ? "All set" : `Step ${index + 1} of ${numbered.length}`;
   element("step-dots").replaceChildren(
-    ...steps.slice(0, numbered > 1 ? numbered : 0).map((_, at) => {
+    ...numbered.map((_, at) => {
       const dot = document.createElement("span");
       dot.className = at < index ? "past" : at === index ? "now" : "";
       return dot;
     }),
   );
-  window.clearInterval(pinTimer);
-  if (step === "pin") watchPin();
-  if (step === "done") renderVaultLine();
-  walkthrough.setVisible(step === "walkthrough");
-  // Move focus only for a new step, so a late refresh of the same step
-  // leaves keyboard users where they are
   if (step === shown) return;
   shown = step;
-  (
-    document.querySelector<HTMLElement>(
-      `[data-step="${step}"] .primary:not(:disabled)`,
-    ) ?? heading
-  )?.focus();
+  window.clearInterval(pinTimer);
+  if (step === "entities") watchPin();
+  if (step === "done") renderVaultLine();
+  introClip.setVisible(step === "intro");
+  pdfClip.setVisible(step === "pdf");
+  practice.show(step);
+  if (step !== "practice") heading.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
 }
 
 function renderVaultLine(): void {
   element("vault-line").innerHTML = icon("lock", 13);
   element("vault-line").append(
     vaultReady
-      ? " Your vault is ready, encrypted on this device."
+      ? " Your local vault is encrypted and ready."
       : " Setting up your vault…",
   );
 }
@@ -135,6 +120,10 @@ async function checkPin(): Promise<void> {
   try {
     const { isOnToolbar } = await chrome.action.getUserSettings();
     const status = element("pin-status");
+    if (status.classList.contains("ok") === isOnToolbar) return;
+    element("pin-tip").textContent = isOnToolbar
+      ? "Use the toolbar icon to open PDFs, Vault and Settings."
+      : "Open Extensions in Chrome and pin datafog for quick access to PDFs, Vault and Settings.";
     status.classList.toggle("ok", isOnToolbar);
     status.innerHTML = isOnToolbar ? icon("check", 14) : "";
     status.append(isOnToolbar ? " Pinned" : "");
@@ -160,10 +149,49 @@ function finish(): void {
   void chrome.storage.local.set({ [ONBOARDED]: true }).catch(() => {});
 }
 
+function advance(to: WelcomeStep | undefined = steps[index + 1]) {
+  if (!started || !to || !steps.includes(to)) return;
+  // Back should never ask someone to reload their open chats twice.
+  if (shown !== "reload") previous.push(index);
+  show(steps.indexOf(to));
+}
+
+function closeGuide() {
+  void chrome.tabs
+    .getCurrent()
+    .then(async (tab) => {
+      if (tab?.id !== undefined) await chrome.tabs.remove(tab.id);
+      else window.close();
+    })
+    .catch(() => window.close());
+}
+
+function nextStep() {
+  if (shown === "intro") skipTour = false;
+  if (replay && shown === "pdf") return closeGuide();
+  if (shown === "reload") {
+    reloadHandled = true;
+    if (skipTour) return advance("entities");
+  }
+  if (shown === "intro" && reloadHandled) return advance("practice");
+  advance();
+}
+
 for (const button of document.querySelectorAll<HTMLElement>("[data-next]"))
+  button.addEventListener("click", nextStep);
+
+for (const button of document.querySelectorAll<HTMLElement>("[data-back]"))
   button.addEventListener("click", () => {
-    if (started) show(index + 1);
+    if (shown === "entities" && entitiesBusy) return;
+    const back = previous.pop();
+    if (back !== undefined) show(back);
   });
+
+element("intro-skip").addEventListener("click", () => {
+  skipTour = true;
+  advance(steps.includes("reload") && !reloadHandled ? "reload" : "entities");
+});
+element("practice-skip").addEventListener("click", () => advance("entities"));
 
 element("reload-go").addEventListener("click", () => {
   if (!started) return;
@@ -171,27 +199,24 @@ element("reload-go").addEventListener("click", () => {
     "#reload-list input:checked",
   ))
     void chrome.tabs.reload(Number(box.value)).catch(() => {});
-  show(index + 1);
+  nextStep();
 });
 
 element("done-close").addEventListener("click", () => {
   finish();
-  void chrome.tabs
-    .getCurrent()
-    .then(async (tab) => {
-      if (tab?.id !== undefined) await chrome.tabs.remove(tab.id);
-    })
-    .catch(() => window.close());
+  closeGuide();
 });
 element("done-destinations").replaceChildren(
   ...SITE_NAMES.map(({ name, host }) => {
     const link = document.createElement("a");
-    link.className = "button";
     link.href = `https://${host}/`;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = name;
-    link.insertAdjacentHTML("beforeend", icon("arrow", 14));
+    const logo = document.createElement("img");
+    logo.src = `icons/chats/${name.toLowerCase()}.svg`;
+    logo.alt = name;
+    link.title = name;
+    link.append(logo);
     link.addEventListener("click", finish);
     return link;
   }),
@@ -330,9 +355,6 @@ for (const [id, types] of [
     renderEntities();
   });
 element("entities-retry").addEventListener("click", () => void readEntities());
-element("entities-back").addEventListener("click", () => {
-  if (!entitiesBusy) show(index - 1);
-});
 element("entities-save").addEventListener("click", () => void commitEntities());
 
 async function commitEntities(): Promise<void> {
@@ -346,11 +368,10 @@ async function commitEntities(): Promise<void> {
     await saveSettings({ ...current, entities: [...selectedEntities] });
     await saveUsageChoice();
     element("entities-status").textContent = "";
-    element("done-selection").textContent =
-      selectedEntities.size === 0
-        ? "No built-in types are selected. Custom flagged phrases can still match. You can change this in Settings."
-        : `${selectedEntities.size} sensitive-detail types selected. You can change these in Settings.`;
-    show(index + 1);
+    if (selectedEntities.size === 0)
+      element("done-selection").textContent =
+        "No built-in types are selected, so only custom flagged phrases will be checked.";
+    advance("done");
   } catch {
     element("entities-status").textContent =
       "Couldn't save your choices. Try again.";
@@ -398,6 +419,24 @@ async function checkVault(attempt = 0): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  if (replay) {
+    for (const button of document.querySelectorAll<HTMLElement>("[data-setup]"))
+      button.hidden = true;
+    element("pdf-next").textContent = "Close guide";
+  } else {
+    await loadInstallState();
+    void readEntities();
+    void readUsageConsent();
+  }
+  started = true;
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-next], [data-setup]",
+  ))
+    button.disabled = false;
+  show(0);
+}
+
+async function loadInstallState() {
   const stored = await chrome.storage.local
     .get(UNREACHED_TABS)
     .catch((): Record<string, unknown> => ({}));
@@ -410,17 +449,7 @@ async function start(): Promise<void> {
   tabs = found.filter((tab): tab is chrome.tabs.Tab => tab !== null);
   listTabs();
   void checkVault();
-  // Keep the user where they are if they moved on while this loaded
-  const current = steps[index];
   steps = welcomeSteps({ reload: tabs.length > 0 });
-  started = true;
-  for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "[data-next]",
-  ))
-    button.disabled = false;
-  show(Math.max(0, steps.indexOf(current)));
-  void readEntities();
-  void readUsageConsent();
 }
 
 show(0);
