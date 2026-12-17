@@ -900,3 +900,20 @@ test("settings and welcome pages can still save settings from a tab", async () =
     expect(setStorage).toHaveBeenCalledWith({ policyVersion: `pv-${page}` });
   }
 });
+
+test("rechecks open tabs without storing policyVersion when always-flag fails", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  queryTabs.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+  sendMessage.mockResolvedValueOnce({ error: "vault_key_missing" });
+
+  expect(
+    await send(
+      { type: "always-flag", phrases: ["Project Atlas"] },
+      fromPage("https://chatgpt.com/"),
+    ),
+  ).toEqual({ error: "vault_key_missing" });
+  expect(setStorage).not.toHaveBeenCalled();
+  expect(tabMessage).toHaveBeenCalledWith(7, { type: "recheck" });
+  expect(tabMessage).toHaveBeenCalledWith(8, { type: "recheck" });
+  warn.mockRestore();
+});
