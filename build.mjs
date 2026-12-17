@@ -1,7 +1,7 @@
 /**
- * Bundle the extension into dist/, ready for "Load unpacked", and the local
- * test page into harness/. Pass --output-root <dir> to write into another
- * directory without touching the local dist/.
+ * Bundle the extension into dist/, ready for "Load unpacked". Pass
+ * --output-root <dir> to write into another directory without touching the
+ * local dist/.
  *
  * Usage: node build.mjs [--watch] [--output-root <dir>]
  */
@@ -18,7 +18,6 @@ const outputRoot = outputFlag < 0 ? "." : process.argv[outputFlag + 1];
 if (!outputRoot || outputRoot.startsWith("--"))
   throw new Error("--output-root needs a directory");
 const output = (name) => `${outputRoot}/${name}`;
-const wasm = "node_modules/@datafog/wasm/dist/datafog_wasm_bg.wasm";
 // FogVault runs in its own module Worker, loaded from these files unbundled
 const fogvault = "node_modules/@datafog/fogvault-browser/dist";
 // Core's name and address model runs in its own module Worker and imports Core
@@ -129,10 +128,6 @@ for (const file of coreFiles) {
     filter: (source) => !source.endsWith(".d.ts"),
   });
 }
-prepare(output("harness"), ["harness.html"]);
-// The local test page bundles @datafog/wasm unpatched, so it loads ./dist/datafog_wasm_bg.wasm
-mkdirSync(output("harness/dist"), { recursive: true });
-cpSync(wasm, output("harness/dist/datafog_wasm_bg.wasm"));
 await Promise.all([buildPdf(output("dist")), buildRampart(output("dist"))]);
 
 const common = {
@@ -197,12 +192,6 @@ const builds = await Promise.all([
     entryPoints: ["src/welcome.ts"],
     outfile: output("dist/welcome.js"),
     format: "iife",
-  }),
-  context({
-    ...common,
-    entryPoints: ["src/harness.ts"],
-    outfile: output("harness/harness.js"),
-    format: "esm",
   }),
 ]);
 

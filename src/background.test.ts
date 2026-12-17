@@ -511,7 +511,7 @@ test("lets the settings page, open in a tab, delete vault data", async () => {
   expect(
     await send(
       { type: "vault-delete" },
-      { ...settingsTab, url: "chrome-extension://datafog/harness.html" },
+      { ...settingsTab, url: "chrome-extension://datafog/other.html" },
     ),
   ).toEqual({ error: "not_allowed" });
   expect(
