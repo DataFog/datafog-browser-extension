@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Audit, format, lint, typecheck, build and test
+    name: Audit, format, lint, typecheck, package and test
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -72,8 +72,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build
-        run: npm run build
+      - name: Package
+        run: npm run package
 
       - name: Unit tests
         run: npm test
