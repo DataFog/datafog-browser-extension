@@ -19,6 +19,7 @@ import {
 import { DeviceKeys } from "./device";
 import { MaskOnly, MaskOnlyPdf, pdfChunksValid } from "./mask-only";
 import {
+  coded,
   toError,
   type OffscreenRequest,
   type PanelNotice,
@@ -108,11 +109,9 @@ const host = new VaultHost({
       const request = indexedDB.deleteDatabase(name);
       request.addEventListener("success", () => resolve());
       request.addEventListener("blocked", () =>
-        reject(Object.assign(new Error(), { code: "delete_blocked" })),
+        reject(coded("delete_blocked")),
       );
-      request.addEventListener("error", () =>
-        reject(Object.assign(new Error(), { code: "delete_failed" })),
-      );
+      request.addEventListener("error", () => reject(coded("delete_failed")));
     }),
   notify: () => {
     const notice: PanelNotice = { target: "panel", type: "vault-changed" };
@@ -211,7 +210,7 @@ async function access(routing: VaultRouting | null): Promise<VaultRouting> {
       (routing.recordId !== backup.recordId ||
         routing.namespace !== backup.namespace)
     )
-      throw Object.assign(new Error(), { code: "vault_routing_conflict" });
+      throw coded("vault_routing_conflict");
     let currentRouting =
       routing && backup
         ? {
@@ -228,9 +227,7 @@ async function access(routing: VaultRouting | null): Promise<VaultRouting> {
         databases.some(({ name }) => name === "datafog") ||
         devices.existing()
       )
-        throw Object.assign(new Error(), {
-          code: "vault_bootstrap_incomplete",
-        });
+        throw coded("vault_bootstrap_incomplete");
       const password = crypto.getRandomValues(new Uint8Array(32));
       try {
         const created = await host.create(
@@ -318,21 +315,18 @@ async function policy(
   try {
     const saved = await devices.readPreferences();
     if (saved) {
-      if (!isPreferences(saved))
-        throw Object.assign(new Error(), { code: "preferences_invalid" });
+      if (!isPreferences(saved)) throw coded("preferences_invalid");
       policyState = { phase: "ready", value: saved };
       return saved;
     }
-    if (required)
-      throw Object.assign(new Error(), { code: "preferences_missing" });
+    if (required) throw coded("preferences_missing");
     const migrated: Preferences = {
       version: 1,
       policyVersion: crypto.randomUUID(),
       settings: normalizeSettings(legacy ?? {}),
       markers: [],
     };
-    if (!isPreferences(migrated))
-      throw Object.assign(new Error(), { code: "preferences_invalid" });
+    if (!isPreferences(migrated)) throw coded("preferences_invalid");
     await commitPreferences(migrated);
     return migrated;
   } catch (error) {
@@ -457,10 +451,8 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
     case "settings-get":
       return { ...settings, policyVersion: version };
     case "pdf-scan": {
-      if (!settings.enabled)
-        throw Object.assign(new Error(), { code: "protection_disabled" });
-      if (request.text.length > 10000)
-        throw Object.assign(new Error(), { code: "pdf_chunk_too_large" });
+      if (!settings.enabled) throw coded("protection_disabled");
+      if (request.text.length > 10000) throw coded("pdf_chunk_too_large");
       const found = await maskFindings(request.text, settings, pdfScanner);
       return {
         policyVersion: version,
@@ -478,11 +470,10 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
       };
     }
     case "pdf-preview": {
-      if (!settings.enabled)
-        throw Object.assign(new Error(), { code: "protection_disabled" });
+      if (!settings.enabled) throw coded("protection_disabled");
       // Checked before any scan, so an oversized file isn't scanned
       if (!pdfChunksValid(request.chunks, version))
-        throw Object.assign(new Error(), { code: "pdf_review_expired" });
+        throw coded("pdf_review_expired");
       const found = [];
       for (const chunk of request.chunks)
         found.push(
@@ -492,13 +483,13 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
     }
     case "pdf-apply":
       if (!settings.enabled || request.policyVersion !== version)
-        throw Object.assign(new Error(), { code: "pdf_review_expired" });
+        throw coded("pdf_review_expired");
       return maskOnlyPdf.apply(request.previewId, request.draft, version);
     case "pdf-preview-cancel":
       maskOnlyPdf.cancel(request.previewId);
       return { cancelled: true };
     default:
-      throw Object.assign(new Error(), { code: "obsolete_request" });
+      throw coded("obsolete_request");
   }
 }
 
@@ -569,8 +560,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       result = { cancelled: true };
       break;
     case "pdf-preview": {
-      if (!settings.enabled)
-        throw Object.assign(new Error(), { code: "protection_disabled" });
+      if (!settings.enabled) throw coded("protection_disabled");
       result = await host.pdfPreview(
         request.chunks,
         request.draft,
@@ -582,7 +572,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
     case "pdf-apply": {
       const version = await policyVersion(stored);
       if (!settings.enabled || request.policyVersion !== version)
-        throw Object.assign(new Error(), { code: "pdf_review_expired" });
+        throw coded("pdf_review_expired");
       const response = await host.pdfApply(
         request.previewId,
         request.draft,
@@ -611,10 +601,8 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       break;
     }
     case "pdf-scan": {
-      if (!settings.enabled)
-        throw Object.assign(new Error(), { code: "protection_disabled" });
-      if (request.text.length > 10000)
-        throw Object.assign(new Error(), { code: "pdf_chunk_too_large" });
+      if (!settings.enabled) throw coded("protection_disabled");
+      if (request.text.length > 10000) throw coded("pdf_chunk_too_large");
       result = {
         policyVersion: await policyVersion(stored),
         ...(await host.pdfReview(request.text, settings)),
@@ -680,8 +668,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
         }),
         policyVersion: crypto.randomUUID(),
       };
-      if (!isPreferences(next))
-        throw Object.assign(new Error(), { code: "preferences_invalid" });
+      if (!isPreferences(next)) throw coded("preferences_invalid");
       await commitPreferences(next);
       await selectModel(next.settings);
       result = { saved: true, policyVersion: await policyVersion(next) };
@@ -764,7 +751,7 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       };
       break;
     default:
-      throw Object.assign(new Error(), { code: "obsolete_request" });
+      throw coded("obsolete_request");
   }
   const needsRoutingWrite = !sameRouting(incomingRouting, routing);
   const migrated = message.legacySettings !== undefined;

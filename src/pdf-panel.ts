@@ -9,7 +9,7 @@ import {
 } from "./pdf-manual";
 /** File contents and review state live only in extension-owned documents. */
 import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
-import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
+import { MODEL_DOWN, renderNotice, VAULT_DOWN } from "./notices";
 import { LABELS } from "./settings";
 import { recordUsage } from "./usage-events";
 import { recordProcessingFailure } from "./usage-errors";
@@ -1040,20 +1040,8 @@ picker.addEventListener("change", () => {
 });
 // The limit comes from the same number the reader checks, so they agree
 el("pdf-size-limit").textContent = `Up to ${MAX_PDF_MB} MB`;
-/**
- * Fill a banner with a notice, in the same words as the badge so the two
- * never disagree.
- *
- * @param id The banner.
- * @param notice What isn't working.
- */
-function showNotice(id: string, { title, body }: Notice): void {
-  const heading = document.createElement("strong");
-  heading.textContent = title;
-  el(id).replaceChildren(heading, body);
-}
-showNotice("pdf-vault-down", VAULT_DOWN);
-showNotice("pdf-model-down", MODEL_DOWN);
+renderNotice(document.getElementById("pdf-vault-down"), VAULT_DOWN);
+renderNotice(document.getElementById("pdf-model-down"), MODEL_DOWN);
 el("pdf-drop").addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();

@@ -26,3 +26,20 @@ export const VAULT_DOWN: Notice = {
 /** Why Reversible mask is turned off while the vault can't be opened. */
 export const VAULT_DOWN_REASON =
   "Unavailable because the vault can't be opened right now";
+
+/**
+ * Fill a notice banner with a strong title and body text, doing nothing if
+ * the banner element is missing.
+ *
+ * @param banner The banner element, or null if absent.
+ * @param notice What isn't working.
+ */
+export function renderNotice(
+  banner: HTMLElement | null,
+  { title, body }: Notice,
+): void {
+  if (!banner) return;
+  const heading = banner.ownerDocument.createElement("strong");
+  heading.textContent = title;
+  banner.replaceChildren(heading, body);
+}

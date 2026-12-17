@@ -6,6 +6,7 @@ import { SCOPED_RESTORATION } from "./scoped-restoration";
  */
 
 import {
+  coded,
   NO_CHAT_BOX,
   NO_CHAT_BOX_UPDATE,
   toError,
@@ -54,16 +55,6 @@ async function ensureOffscreen(): Promise<void> {
       opening = undefined;
     });
   await opening;
-}
-
-/**
- * An error carrying only a code, as every response does.
- *
- * @param code The code.
- * @returns The error.
- */
-function coded(code: string): Error {
-  return Object.assign(new Error(code), { code });
 }
 
 /**

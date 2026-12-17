@@ -1,6 +1,6 @@
 import { icon } from "./icons";
 import { heading } from "./mask-controls";
-import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
+import { MODEL_DOWN, renderNotice, VAULT_DOWN } from "./notices";
 import { clearSelectionBar } from "./pdf-selection";
 import { followTheme } from "./theme";
 import { LABELS } from "./settings";
@@ -16,15 +16,8 @@ import {
   type PdfViewerCommand,
 } from "./pdf-view";
 const el = (id: string) => document.getElementById(id)!;
-function fillNotice(id: string, { title, body }: Notice): void {
-  const banner = document.getElementById(id);
-  if (!banner) return;
-  const headingEl = document.createElement("strong");
-  headingEl.textContent = title;
-  banner.replaceChildren(headingEl, body);
-}
-fillNotice("vault-down", VAULT_DOWN);
-fillNotice("model-down", MODEL_DOWN);
+renderNotice(document.getElementById("vault-down"), VAULT_DOWN);
+renderNotice(document.getElementById("model-down"), MODEL_DOWN);
 followTheme(document.documentElement);
 const key = location.hash.slice(1);
 let snapshot: PdfViewerSnapshot | undefined;
