@@ -23,7 +23,11 @@ interface Sender {
 }
 
 type Listener = (
-  request: Request | PanelRequest | PanelNotice,
+  request:
+    | Request
+    | PanelRequest
+    | PanelNotice
+    | { type: string; [key: string]: unknown },
   sender: Sender,
   respond: (response: unknown) => void,
 ) => boolean;
@@ -110,7 +114,7 @@ function fromPage(url: string): Sender {
  * @returns The service worker's response.
  */
 function send(
-  request: Request | PanelRequest,
+  request: Request | PanelRequest | { type: string; [key: string]: unknown },
   sender: Sender = { tab: { id: 7, windowId: 3 } },
 ): Promise<unknown> {
   return new Promise((resolve) => listener(request, sender, resolve));
@@ -319,11 +323,25 @@ test("answers and logs a code when the offscreen document fails", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   sendMessage.mockRejectedValueOnce(new Error("a@b.co"));
 
-  expect(await send({ type: "redact", text: "a@b.co" })).toEqual({
+  expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
     error: "datafog_failed",
   });
-  expect(warn).toHaveBeenCalledWith("datafog redact failed: datafog_failed");
+  expect(warn).toHaveBeenCalledWith("datafog scan failed: datafog_failed");
   expect(JSON.stringify(warn.mock.calls)).not.toContain("a@b.co");
+  warn.mockRestore();
+});
+
+test("refuses unknown and removed request types from a content script before forwarding", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  expect(
+    await send({ type: "unknown-request" }, fromPage("https://chatgpt.com/")),
+  ).toEqual({ error: "not_allowed" });
+  expect(
+    await send({ type: "review-approve" }, fromPage("https://chatgpt.com/")),
+  ).toEqual({ error: "not_allowed" });
+  expect(createDocument).not.toHaveBeenCalled();
+  expect(sendMessage).not.toHaveBeenCalled();
   warn.mockRestore();
 });
 
@@ -389,21 +407,6 @@ test("has every tab check again once a not sensitive choice changes", async () =
     expect(tabMessage).toHaveBeenCalledWith(8, { type: "recheck" }),
   );
   expect(tabMessage).toHaveBeenCalledWith(7, { type: "recheck" });
-});
-
-test("stores a new vault's routing, and passes on its status", async () => {
-  sendMessage.mockResolvedValueOnce({
-    status: { state: "unlocked" },
-    routing: ROUTING,
-  });
-
-  expect(
-    await send(
-      { type: "vault-create", password: "correct horse", remember: false },
-      PANEL,
-    ),
-  ).toEqual({ state: "unlocked" });
-  expect(setStorage).toHaveBeenCalledWith({ vault: ROUTING });
 });
 
 test("forgets the vault's routing once it's deleted", async () => {

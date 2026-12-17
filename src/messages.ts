@@ -36,7 +36,6 @@ export type Request =
       redact?: KeepPlace[];
       phrases?: string[];
     }
-  | { type: "redact"; text: string; keep?: KeepPlace[] }
   | { type: "pseudonymize"; text: string; previewId?: string }
   | { type: "apply"; phrases?: string[]; text: string; previewId: string }
   | { type: "protection"; protected: boolean }
@@ -99,13 +98,6 @@ export type PdfRequest =
   | { type: "pdf-target"; windowId: number }
   | { type: "pdf-check-target"; draft: PdfDraft }
   | { type: "pdf-scan"; text: string; draft: PdfDraft }
-  | {
-      type: "pdf-commit";
-      text: string;
-      draft: PdfDraft;
-      findings: PdfFinding[];
-      policyVersion: string;
-    }
   | { type: "pdf-insert"; draft: PdfDraft; text: string };
 
 export type PanelRequest =
@@ -113,9 +105,6 @@ export type PanelRequest =
   /** autoUnlock: the panel just opened, so a remembered device may unlock. */
   | { type: "vault-status"; autoUnlock?: boolean }
   | { type: "update-status" }
-  | { type: "vault-create"; password: string; remember: boolean }
-  | { type: "vault-lock" }
-  | { type: "device-forget" }
   | { type: "vault-delete" }
   | { type: "forget-original"; marker: string }
   /** Replace a value remembered as not sensitive again. */

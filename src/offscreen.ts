@@ -13,7 +13,6 @@ import {
   maskFindings,
   unresolvedSpans,
   ready,
-  redact,
   skipChoices,
   workspaceFindings,
 } from "./detect";
@@ -134,7 +133,6 @@ const WITHOUT_VAULT = new Set([
   "scan",
   "select",
   "apply",
-  "redact",
   "settings-get",
   "pdf-scan",
   "pdf-preview",
@@ -456,8 +454,6 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
         request.previewId,
         version,
       );
-    case "redact":
-      return redact(request.text, settings, scanner, request.keep);
     case "settings-get":
       return { ...settings, policyVersion: version };
     case "pdf-scan": {
@@ -628,78 +624,6 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       };
       break;
     }
-    case "pdf-commit": {
-      const version = await policyVersion(stored);
-      if (
-        !settings.enabled ||
-        request.policyVersion !== version ||
-        request.text.length > 10000
-      )
-        throw Object.assign(new Error(), { code: "pdf_review_expired" });
-      const preview = await host.preview(
-        request.text,
-        settings,
-        -2,
-        0,
-        version,
-      );
-      // No unreviewed or changed span may enter the composer. A paste may have
-      // used Core's single reservation since scan; recreate and validate here.
-      if (
-        preview.findings.length !== request.findings.length ||
-        preview.findings.some(
-          (item) =>
-            !request.findings.some(
-              (chosen) =>
-                chosen.start === item.start &&
-                chosen.end === item.end &&
-                chosen.entityType === item.entityType &&
-                chosen.original === item.original &&
-                ["keep", "redact", "replace"].includes(chosen.action),
-            ),
-        )
-      ) {
-        host.cancel();
-        throw Object.assign(new Error(), { code: "pdf_review_expired" });
-      }
-      if (
-        !preview.previewId ||
-        request.findings.every((item) => item.action === "keep")
-      ) {
-        host.cancel();
-        result = { text: request.text, edits: [], saved: false };
-        break;
-      }
-      const selected = await host.select(
-        request.text,
-        settings,
-        -2,
-        preview.previewId,
-        version,
-        request.findings.filter((item) => item.action === "keep"),
-        request.findings.filter((item) => item.action === "redact"),
-      );
-      const response = await host.apply(
-        request.text,
-        -2,
-        settings,
-        selected.previewId,
-        version,
-      );
-      if (response.saved) {
-        await commitPreferences({
-          ...stored,
-          markers: [
-            ...new Set([
-              ...stored.markers,
-              ...(response.text.match(/\[\[[A-Z0-9_]+\]\]/g) ?? []),
-            ]),
-          ],
-        });
-      }
-      result = response;
-      break;
-    }
     case "scan":
     case "select": {
       const version = await policyVersion(stored);
@@ -744,9 +668,6 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       };
       break;
     }
-    case "redact":
-      result = await redact(request.text, settings, scanner, request.keep);
-      break;
     case "settings-get":
       result = { ...settings, policyVersion: await policyVersion(stored) };
       break;

@@ -1219,19 +1219,6 @@ export class VaultHost<V extends Vault = Vault> {
   }
 
   /**
-   * Forget this device, so the vault needs the password again.
-   *
-   * @param routing Where the workspace lives.
-   * @returns The status.
-   */
-  async forgetDevice(routing: VaultRouting | null): Promise<VaultStatus> {
-    await this.deps.devices.forget();
-    // Without the device, an open vault locks after idling again
-    if (this.owner && !this.owner.closed) this.touch();
-    return this.status(routing);
-  }
-
-  /**
    * Lock the vault, dropping any review. Locking by hand also pauses the
    * remembered device until the next password unlock.
    *
@@ -1407,16 +1394,6 @@ export class VaultHost<V extends Vault = Vault> {
       text: review.text,
       response: editsOf(saved.previews[0], review.text),
     };
-  }
-
-  /** Drop the review, and any Pseudonymize waiting for an unlock. */
-  cancel(): void {
-    this.turn++;
-    this.unresolved = null;
-    this.drop();
-    this.waiting = null;
-    this.error = null;
-    this.deps.notify();
   }
 
   /** Discard the review's plan, freeing the adapter's one slot. */

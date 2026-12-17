@@ -9,7 +9,6 @@ import {
   NO_CHAT_BOX,
   NO_CHAT_BOX_UPDATE,
   toError,
-  type CreatedVault,
   type PdfDraft,
   type ErrorResponse,
   type OffscreenRequest,
@@ -197,17 +196,12 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
   }
   if (
     request.type === "pdf-scan" ||
-    request.type === "pdf-commit" ||
     request.type === "pdf-preview" ||
     request.type === "pdf-apply"
   ) {
     const tab = await chrome.tabs.get(request.draft.tabId);
     if (tab.url !== request.draft.url) throw coded("pdf_target_changed");
-    if (
-      request.type === "pdf-commit" ||
-      request.type === "pdf-preview" ||
-      request.type === "pdf-apply"
-    ) {
+    if (request.type === "pdf-preview" || request.type === "pdf-apply") {
       if (!tab.active) throw coded("pdf_target_changed");
       await askTab(tab.id!, { type: "pdf-check", draft: request.draft });
     }
@@ -256,10 +250,7 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
     await recheckTabs();
     return status;
   }
-  if (request.type !== "vault-create") return forwardVault(request);
-  const created = await forwardVault<CreatedVault>(request);
-  await chrome.storage.local.set({ vault: created.routing });
-  return created.status;
+  return forwardVault(request);
 }
 
 /**
@@ -289,15 +280,11 @@ const PANEL_REQUESTS = new Set<string>([
   "pdf-preview",
   "pdf-apply",
   "pdf-preview-cancel",
-  "pdf-commit",
   "pdf-insert",
   "vault-status",
   "update-status",
-  "vault-create",
-  "vault-lock",
   "vault-delete",
   "forget-original",
-  "device-forget",
   "choice-clear",
 ]);
 
@@ -400,7 +387,7 @@ async function handle(
 
   if (request.type === "scan" || request.type === "select")
     return forwardVault({ ...request, tabId }, host);
-  return forwardVault(request, host);
+  throw coded("not_allowed");
 }
 
 // Registered synchronously, as Manifest V3 requires

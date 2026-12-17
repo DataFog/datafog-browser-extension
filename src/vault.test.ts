@@ -422,14 +422,14 @@ test("automatic access prepares a waiting review without a password", async () =
   expect(host.status(routing).review).toHaveLength(2);
 });
 
-test("discards the plan when the review is cancelled or replaced", async () => {
+test("discards the plan when the review is replaced or locked", async () => {
   const routing = await create();
   await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
 
   await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
   expect(owner.discards).toBe(1);
 
-  host.cancel();
+  await host.lock(routing);
   expect(owner.discards).toBe(2);
   expect(host.status(routing).review).toBeNull();
 });
@@ -462,12 +462,13 @@ test("drops a review when what's checked for changes before approval", async () 
   });
 });
 
-test("drops a review cancelled while its values are found", async () => {
+test("drops a review superseded while its values are found", async () => {
   const routing = await create();
   const release = holdScans();
   const pending = host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
 
-  host.cancel();
+  scanning = Promise.resolve();
+  await host.pseudonymize("nothing to see here", 7, DEFAULT_SETTINGS);
   release();
   await pending;
   expect(host.status(routing).review).toBeNull();
@@ -512,15 +513,6 @@ test("stays unlocked without use while the device is remembered", async () => {
   // Locks once the 30 days are up
   now += REMEMBER_MS;
   await vi.advanceTimersByTimeAsync(REMEMBER_MS);
-  expect(host.status(routing).state).toBe("locked");
-});
-
-test("locks after idling again once the device is forgotten", async () => {
-  vi.useFakeTimers();
-  const routing = (await host.create("correct horse", null, true)).routing;
-
-  await host.forgetDevice(routing);
-  await vi.advanceTimersByTimeAsync(IDLE_LOCK_MS);
   expect(host.status(routing).state).toBe("locked");
 });
 
@@ -1438,16 +1430,6 @@ test("still reports a review failure no value causes", async () => {
     review: null,
     reviewError: "internal.unexpected (internal_error)",
   });
-  expect(host.unresolvedIn(TEXT)).toEqual([]);
-});
-
-test("forgets what was set aside when the review is cancelled", async () => {
-  await create();
-  refuseReviewOf(["al@example.org"]);
-  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
-
-  host.cancel();
-
   expect(host.unresolvedIn(TEXT)).toEqual([]);
 });
 
