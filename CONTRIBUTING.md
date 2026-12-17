@@ -34,8 +34,9 @@ rebuild, click the extension's reload button there and reload the chat tab.
   passes requests to it with the current settings.
 - `src/offscreen.ts`: runs DataFog Core. `src/detect.ts` builds Core's scan
   settings, and `src/model.ts` runs the name and address model in a Worker.
-- `src/vault.ts` and `src/device.ts`: the encrypted vault, through FogVault and
-  Core's adapter, and the automatic local device key.
+- `src/vault.ts`, `src/vault-pdf.ts`, `src/vault-shared.ts`, and `src/device.ts`:
+  the encrypted vault, PDF batch reservation, shared workspace helpers, and the
+  automatic local device key.
 - `src/panel.ts`: saved originals and the settings shortcut in the sidebar.
   `src/originals.ts` owns independent answer controls and local original display.
 - `src/options.ts`, `src/rules.ts` and `src/settings.ts`: the settings page, rule lists and stored

@@ -1,9 +1,7 @@
 import { prepareAround } from "./placeholders";
 import { recognitionWriter } from "./recognition";
-import { manualFinding, manualCapable } from "./pdf-reversible";
+import { manualCapable } from "./pdf-reversible";
 import { SCOPED_RESTORATION } from "./scoped-restoration";
-import { covers, validateManual } from "./pdf-manual";
-import { customEdit } from "./pdf-custom";
 /**
  * FogVault owns encrypted mappings; Core owns matching and workspace commits.
  * Normal access uses a non-exportable local device key without expiry. Legacy
@@ -12,7 +10,6 @@ import { customEdit } from "./pdf-custom";
  */
 
 import type {
-  FogVaultWorkspace,
   SavedWorkspaceChange,
   WorkspaceVaultPlan,
 } from "@datafog/core-fogvault-browser";
@@ -21,12 +18,7 @@ import type {
   KeyProvider,
   ProviderIdentity,
 } from "@datafog/fogvault-browser";
-import {
-  transform,
-  type WorkspaceFinding,
-  type WorkspacePreview,
-  type WorkspaceReviewResult,
-} from "@datafog/wasm";
+import { transform, type WorkspaceFinding } from "@datafog/wasm";
 
 import type {
   ApplyResponse,
@@ -52,6 +44,10 @@ import { applyEdits, coded, codeOf } from "./messages";
 import { isolateFailures } from "./isolate";
 import { sameChecks, type Settings } from "./settings";
 import { identityOf, type Devices } from "./device";
+import { VaultPdf } from "./vault-pdf";
+import { editsOf, spanIn, type Owner } from "./vault-shared";
+
+export { spanIn, type Owner } from "./vault-shared";
 
 /** The vault's name in IndexedDB. */
 export const VAULT_NAME = "datafog";
@@ -72,22 +68,6 @@ export type Vault = Pick<
   | "reconcileLatest"
   | "describeAccess"
   | "unlockDevice"
->;
-
-/** The parts of Core's adapter the host uses. */
-export type Owner = Pick<
-  FogVaultWorkspace,
-  | "prepareBatch"
-  | "prepare"
-  | "prepareReview"
-  | "review"
-  | "prepareForget"
-  | "preparePolicyChanges"
-  | "policy"
-  | "commit"
-  | "lock"
-  | "closed"
-  | "restoreReport"
 >;
 
 /** Raw identifiers for opening the workspace. */
@@ -147,28 +127,6 @@ function again({ tabId, text, settings }: Review): Waiting {
 }
 
 /**
- * The edits a saved change makes to the chat box, in order.
- *
- * @param preview The change's preview of the text.
- * @param source The original text.
- * @returns The new text and each edit, in UTF-16 positions.
- */
-function editsOf(preview: WorkspacePreview, source: string): RedactResponse {
-  const edits: RedactEdit[] = preview.transformations
-    .map((item) => ({
-      start: item.sourceUtf16Range.start,
-      end: item.sourceUtf16Range.end,
-      replacement: preview.text.slice(
-        item.outputUtf16Range.start,
-        item.outputUtf16Range.end,
-      ),
-    }))
-    .toSorted((a, b) => a.start - b.start);
-  // The preview's own text may hold filler where a placeholder was hidden
-  return { text: applyEdits(source, edits), edits };
-}
-
-/**
  * The scan's finding for one reviewed value: the one at its exact place, else
  * one inside it, else the value itself as the review showed it.
  *
@@ -208,27 +166,6 @@ function findingAt(
  */
 function labelOf(marker: string): string {
   return /^\[\[(.+)_[0-9A-Z]+\]\]$/.exec(marker)?.[1] ?? "";
-}
-
-/**
- * Where a review finding is in its text, as the chat box counts.
- *
- * @param text The text.
- * @param finding The finding, placed in UTF-8 bytes as Core counts.
- * @returns Its place in UTF-16 units, and its type.
- */
-export function spanIn(
-  text: string,
-  finding: WorkspaceFinding,
-): UnresolvedSpan {
-  const bytes = new TextEncoder().encode(text);
-  const at = (offset: number) =>
-    new TextDecoder().decode(bytes.subarray(0, offset)).length;
-  return {
-    start: at(finding.range.start),
-    end: at(finding.range.end),
-    entityType: finding.entityType,
-  };
 }
 
 /**
@@ -292,13 +229,7 @@ export class VaultHost<V extends Vault = Vault> {
     revision: number;
     policyVersion: string;
   } | null = null;
-  private pdfReservation: {
-    plan: WorkspaceVaultPlan;
-    response: PdfPreviewResponse;
-    draftKey: string;
-    settings: Settings;
-    replaced: number;
-  } | null = null;
+  private readonly pdf: VaultPdf;
   private waiting: Waiting | null = null;
   /** Counts review preparations, so a cancelled or replaced one is dropped. */
   private turn = 0;
@@ -315,7 +246,16 @@ export class VaultHost<V extends Vault = Vault> {
    *
    * @param deps FogVault, Core and the offscreen document.
    */
-  constructor(private readonly deps: VaultDeps<V>) {}
+  constructor(private readonly deps: VaultDeps<V>) {
+    this.pdf = new VaultPdf({
+      getOwner: () => this.owner,
+      findings: (text, settings) =>
+        (this.deps.pdfFindings ?? this.deps.findings)(text, settings),
+      randomId: () => this.deps.randomId(),
+      drop: () => this.drop(),
+      save: (owner, plan) => this.save(owner, plan),
+    });
+  }
 
   /**
    * Describe the vault and any review, for the side panel.
@@ -367,6 +307,10 @@ export class VaultHost<V extends Vault = Vault> {
     this.deps.notify();
   }
 
+  manualAvailable() {
+    return manualCapable(this.owner);
+  }
+
   /**
    * Read-only review that includes remembered originals without occupying
    * Core's plan slot. Findings the review won't take with the rest, such as
@@ -376,252 +320,36 @@ export class VaultHost<V extends Vault = Vault> {
    * @param settings The current settings.
    * @returns The reviewed findings, and where each finding set aside is.
    */
-  manualAvailable() {
-    return manualCapable(this.owner);
-  }
-  async pdfReview(
+  pdfReview(
     text: string,
     settings: Settings,
   ): Promise<{ findings: PdfFinding[]; unresolved: UnresolvedSpan[] }> {
-    const owner = this.owner;
-    if (!owner || owner.closed) throw coded("vault_unavailable");
-    const found = await (this.deps.pdfFindings ?? this.deps.findings)(
-      text,
-      settings,
-    );
-    if (owner !== this.owner || owner.closed) throw coded("vault_unavailable");
-    // Core selects nothing while any conflict remains, so treat one as failing
-    const review = async (items: WorkspaceFinding[]) => {
-      const result = owner.review({
-        text,
-        scannerFindings: items,
-        userSelections: [],
-      });
-      if (result.conflicts.length) throw coded("pdf_conflicting_findings");
-      return result;
-    };
-    const { result, failed } = await isolateFailures(found, review);
-    return {
-      findings: this.pdfFindings(text, result),
-      unresolved: failed.map((item) => spanIn(text, item)),
-    };
+    return this.pdf.pdfReview(text, settings);
   }
 
-  /**
-   * The findings a PDF review selected.
-   *
-   * @param text The reviewed text.
-   * @param review The review.
-   * @returns Each selected finding, placed in UTF-16 units.
-   */
-  private pdfFindings(
-    text: string,
-    review: WorkspaceReviewResult,
-  ): PdfFinding[] {
-    return review.candidates
-      .filter((item) => item.selected)
-      .map((item) => ({
-        start: item.utf16Range.start,
-        end: item.utf16Range.end,
-        original: text.slice(item.utf16Range.start, item.utf16Range.end),
-        entityType: item.finding.entityType,
-        action: "replace",
-      }));
-  }
-
-  private reserveManual(
-    owner: Owner,
-    inputs: Parameters<Owner["prepareBatch"]>[0],
-  ) {
-    if (!manualCapable(owner)) throw coded("pdf_review_expired");
-    return owner.prepareRestoreOnlyBatch(inputs, this.deps.randomId());
-  }
   /** Reserve a whole file in one Core batch; this does not commit any mapping. */
-  async pdfPreview(
+  pdfPreview(
     chunks: PdfPreviewChunk[],
     draft: PdfDraft,
     settings: Settings,
     policyVersion: string,
   ): Promise<PdfPreviewResponse> {
-    const owner = this.owner;
-    if (!owner || owner.closed) throw coded("vault_unavailable");
-    if (
-      !Array.isArray(chunks) ||
-      !chunks.length ||
-      chunks.length > 200 ||
-      new Set(chunks.map((chunk) => chunk.id)).size !== chunks.length ||
-      chunks.some(
-        (chunk) =>
-          typeof chunk.id !== "string" ||
-          typeof chunk.text !== "string" ||
-          chunk.text.length > 10000 ||
-          chunk.policyVersion !== policyVersion,
-      ) ||
-      chunks.reduce((total, chunk) => total + chunk.text.length, 0) > 1_000_000
-    )
-      throw coded("pdf_review_expired");
-    const inputs: { text: string; findings: WorkspaceFinding[] }[] = [];
-    validateManual(chunks);
-    const redactions: RedactEdit[][] = [];
-    let replaced = 0;
-    for (const chunk of chunks) {
-      const authoritative = (await this.pdfReview(chunk.text, settings))
-        .findings;
-      if (
-        !Array.isArray(chunk.findings) ||
-        authoritative.length !== chunk.findings.length ||
-        new Set(chunk.findings.map((item) => `${item.start}:${item.end}`))
-          .size !== chunk.findings.length ||
-        authoritative.some(
-          (item) =>
-            !chunk.findings.some(
-              (chosen) =>
-                chosen.start === item.start &&
-                chosen.end === item.end &&
-                chosen.original === item.original &&
-                chosen.entityType === item.entityType &&
-                ["replace", "redact", "keep"].includes(chosen.action),
-            ),
-        )
-      )
-        throw coded("pdf_review_expired");
-      const manual = chunk.manual ?? [];
-      const active = chunk.findings.filter(
-        (f) => !manual.some((m) => covers(m, f)),
-      );
-      const findings = active
-        .filter((item) => item.action === "replace")
-        .map((item) => ({
-          entityType: item.entityType,
-          matchedText: item.original,
-          range: {
-            unit: "utf8_bytes" as const,
-            start: new TextEncoder().encode(chunk.text.slice(0, item.start))
-              .length,
-            end: new TextEncoder().encode(chunk.text.slice(0, item.end)).length,
-          },
-          detectorName: "workspace-review",
-        }));
-      const selected = manual.filter((m) => m.action === "replace");
-      if (selected.length && !manualCapable(owner))
-        throw coded("pdf_review_expired");
-      replaced += findings.length + selected.length;
-      inputs.push({
-        text: chunk.text,
-        findings: [
-          ...findings,
-          ...selected.map((m) => manualFinding(chunk.text, m)),
-        ].toSorted((a, b) => a.range.start - b.range.start),
-      });
-      redactions.push([
-        ...manual.filter((m) => m.action !== "replace").map(customEdit),
-        ...active
-          .filter((item) => item.action === "redact")
-          .map((item) => ({
-            start: item.start,
-            end: item.end,
-            replacement: transform(
-              item.original,
-              [
-                {
-                  entityType: item.entityType,
-                  matchedText: item.original,
-                  byteRange: {
-                    start: 0,
-                    end: new TextEncoder().encode(item.original).length,
-                  },
-                  codepointRange: {
-                    start: 0,
-                    end: Array.from(item.original).length,
-                  },
-                  detectorName: "workspace-review",
-                },
-              ],
-              { default: { strategy: "redact" } },
-            ).text,
-          })),
-      ]);
-    }
-    if (owner !== this.owner || owner.closed) throw coded("vault_unavailable");
-    this.drop();
-    const reversible = chunks.some((c) =>
-      c.manual?.some((m) => m.action === "replace"),
-    );
-    // A reversible manual batch is already restoration-only
-    const plan = prepareAround(
-      inputs.map((input) => input.text),
-      (texts) => {
-        const safe = inputs.map((input, index) => ({
-          ...input,
-          text: texts[index],
-        }));
-        return reversible
-          ? this.reserveManual(owner, safe)
-          : recognitionWriter(owner).prepareBatch(safe, this.deps.randomId());
-      },
-    );
-    try {
-      const previews = plan.previews();
-      if (previews.length !== chunks.length) throw coded("pdf_review_expired");
-      const response: PdfPreviewResponse = {
-        previewId: crypto.randomUUID(),
-        policyVersion,
-        chunks: previews.map((preview, index) => {
-          const edits = [
-            ...editsOf(preview, chunks[index].text).edits,
-            ...redactions[index],
-          ].toSorted((a, b) => a.start - b.start);
-          return {
-            id: chunks[index].id,
-            text: applyEdits(chunks[index].text, edits),
-            edits,
-          };
-        }),
-      };
-      this.pdfReservation = {
-        plan,
-        response,
-        draftKey: JSON.stringify(draft),
-        settings,
-        replaced,
-      };
-      return response;
-    } catch (error) {
-      plan.discard();
-      throw error;
-    }
+    return this.pdf.pdfPreview(chunks, draft, settings, policyVersion);
   }
 
   /** Commit the exact displayed batch; never regenerate a token at insertion. */
-  async pdfApply(
+  pdfApply(
     previewId: string,
     draft: PdfDraft,
     settings: Settings,
     policyVersion: string,
   ): Promise<PdfPreviewResponse & { saved: boolean }> {
-    const reserved = this.pdfReservation;
-    const owner = this.owner;
-    if (
-      !reserved ||
-      !owner ||
-      owner.closed ||
-      reserved.response.previewId !== previewId ||
-      reserved.response.policyVersion !== policyVersion ||
-      reserved.draftKey !== JSON.stringify(draft) ||
-      !sameChecks(reserved.settings, settings)
-    )
-      throw coded("pdf_review_expired");
-    this.pdfReservation = null;
-    if (reserved.replaced) await this.save(owner, reserved.plan);
-    else reserved.plan.discard();
-    return { ...reserved.response, saved: reserved.replaced > 0 };
+    return this.pdf.pdfApply(previewId, draft, settings, policyVersion);
   }
 
   /** An old panel cannot cancel another panel's or a paste's reservation. */
   pdfCancel(previewId: string): void {
-    if (this.pdfReservation?.response.previewId !== previewId) return;
-    this.pdfReservation.plan.discard();
-    this.pdfReservation = null;
+    this.pdf.pdfCancel(previewId);
   }
 
   /** Retain the exact Core allocation until consumed or explicitly superseded. */
@@ -1377,8 +1105,7 @@ export class VaultHost<V extends Vault = Vault> {
   /** Discard the review's plan, freeing the adapter's one slot. */
   private drop(): void {
     this.reservation = null;
-    this.pdfReservation?.plan.discard();
-    this.pdfReservation = null;
+    this.pdf.drop();
     this.review?.plan.discard();
     this.review = null;
   }
