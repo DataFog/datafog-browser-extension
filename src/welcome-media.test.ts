@@ -75,11 +75,16 @@ test("welcome clips are local silent demonstrations with captions and looping an
     );
     expect(video.getAttribute("aria-describedby")).toBeTruthy();
   });
-  expect(root.textContent).toContain("Mask sensitive details before you send.");
+  expect(root.textContent).toContain("Review sensitive details right in chat.");
+  const review = root
+    .querySelector("#demo-replace-description")!
+    .textContent.replace(/\s+/g, " ");
+  expect(review).toContain("Ctrl + Shift + Space");
+  expect(review).toContain("Enter applies the choices without sending");
   expect(root.textContent).toContain("The AI keeps the placeholders.");
   expect(root.textContent).toContain("Copy your answer with details restored.");
   expect(root.textContent).toContain(
-    "Review a local PDF and insert only the approved text.",
+    "Review a PDF before inserting text into chat.",
   );
 });
 test("only the selected visible clip starts once and explicit pause is respected", async () => {
@@ -174,7 +179,7 @@ test("a late play promise cannot restart a hidden clip and failures keep readabl
     "preview and caption",
   );
   expect(state.root.querySelector("figcaption")!.textContent).toContain(
-    "Mask sensitive",
+    "Review sensitive details",
   );
 });
 

@@ -5,6 +5,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 ## [Unreleased]
 
 - Review sensitive details in the chat box with Ctrl + Shift + Space. Choose Mask, Redact or Keep for each occurrence, then press Enter to update the draft without sending it. You can turn shortcuts off in Settings.
+- The Getting started guide now shows in-chat review, how to restore and copy masked details in replies, and how to check a PDF before inserting text.
 
 ## [1.4.1] - 2026-12-16
 

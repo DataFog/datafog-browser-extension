@@ -505,8 +505,9 @@ test("the welcome page walks a new install through pinning to done", async ({
   await expect(
     welcome.locator('[data-step="walkthrough"] > p:not(.sr)'),
   ).toHaveCount(0);
-  for (const name of ["replace", "originals", "copy", "upload"]) {
-    const index = ["replace", "originals", "copy", "upload"].indexOf(name);
+  const durations = { replace: 12, originals: 3, copy: 3, upload: 11 };
+  const demos = Object.keys(durations);
+  for (const [index, [name, duration]] of Object.entries(durations).entries()) {
     if (index > 0) await welcome.locator("#demo-next").click();
     const panel = welcome.locator(`[data-demo-panel="${name}"]`);
     const video = panel.locator("video");
@@ -532,10 +533,7 @@ test("the welcome page walks a new install through pinning to done", async ({
     expect(media.poster).toBe(
       new URL(`assets/onboarding/${name}.png`, welcome.url()).href,
     );
-    if (name === "upload") {
-      expect(Number.isFinite(media.duration)).toBe(true);
-      expect(media.duration).toBeGreaterThan(0);
-    } else expect(media.duration).toBeCloseTo(name === "replace" ? 6 : 3, 1);
+    expect(media.duration).toBeCloseTo(duration, 1);
     expect(media.muted).toBe(true);
     expect(media.loop).toBe(true);
     await expect
@@ -559,9 +557,7 @@ test("the welcome page walks a new install through pinning to done", async ({
     await expect
       .poll(() => video.evaluate((element: HTMLVideoElement) => element.paused))
       .toBe(true);
-    for (const other of ["replace", "originals", "copy", "upload"].filter(
-      (value) => value !== name,
-    )) {
+    for (const other of demos.filter((value) => value !== name)) {
       expect(
         await welcome
           .locator(`[data-demo-panel="${other}"] video`)

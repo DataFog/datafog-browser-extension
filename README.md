@@ -5,7 +5,7 @@
 datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek for things like email addresses, card numbers, API keys, names, and mailing addresses. When it finds one, you can mask it before you send. Detection and masking run on your device.
 
 <p align="center">
-  <img src="assets/readme/mask-demo.gif" width="800" alt="Typing an email address into a chat box. datafog flags it, and Mask swaps it for a placeholder before sending.">
+  <img src="assets/readme/mask-demo.gif" width="420" alt="Ctrl + Shift + Space opens in-chat review. M masks the email, R redacts the phone number, and Enter applies both changes without sending the draft.">
 </p>
 
 ## Features
