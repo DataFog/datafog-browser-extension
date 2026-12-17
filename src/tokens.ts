@@ -31,7 +31,7 @@ export const HOST_TOKENS = `
     --df-text: ${BRAND.night};
     --df-muted: ${BRAND.steel};
     --df-line: ${BRAND.line};
-    --df-hover: rgb(14 19 22 / 0.06);
+    --df-hover: rgb(14 19 22 / 0.05);
     --df-accent: ${BRAND.orange};
     --df-accent-hover: ${BRAND.orangeHover};
     --df-accent-text: ${BRAND.orangeOnLight};
@@ -44,8 +44,6 @@ export const HOST_TOKENS = `
     --df-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
     --df-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --df-radius-pill: 999px;
-    --df-radius-panel: 16px;
-    --df-radius-control: 10px;
   }
   /* Dark under System when the browser prefers it, or when chosen */
   @media (prefers-color-scheme: dark) {
@@ -54,8 +52,8 @@ export const HOST_TOKENS = `
       --df-raised: ${BRAND.deckHigh};
       --df-text: ${BRAND.mist};
       --df-muted: ${BRAND.fog};
-      --df-line: rgb(167 178 177 / 0.22);
-      --df-hover: rgb(167 178 177 / 0.12);
+      --df-line: rgb(167 178 177 / 0.18);
+      --df-hover: rgb(167 178 177 / 0.1);
       --df-accent-text: ${BRAND.signal};
       --df-token-bg: rgb(255 122 26 / 0.10);
       --df-token-text: ${BRAND.signal};
@@ -68,8 +66,8 @@ export const HOST_TOKENS = `
       --df-raised: ${BRAND.deckHigh};
       --df-text: ${BRAND.mist};
       --df-muted: ${BRAND.fog};
-      --df-line: rgb(167 178 177 / 0.22);
-      --df-hover: rgb(167 178 177 / 0.12);
+      --df-line: rgb(167 178 177 / 0.18);
+      --df-hover: rgb(167 178 177 / 0.1);
       --df-accent-text: ${BRAND.signal};
       --df-token-bg: rgb(255 122 26 / 0.10);
       --df-token-text: ${BRAND.signal};
