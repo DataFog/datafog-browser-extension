@@ -9,7 +9,7 @@
 import { context } from "esbuild";
 import { buildPdf } from "./build-pdf.mjs";
 import { buildRampart } from "./build-rampart.mjs";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const watch = process.argv.includes("--watch");
@@ -21,7 +21,8 @@ const output = (name) => `${outputRoot}/${name}`;
 const wasm = "node_modules/@datafog/wasm/dist/datafog_wasm_bg.wasm";
 // FogVault runs in its own module Worker, loaded from these files unbundled
 const fogvault = "node_modules/@datafog/fogvault-browser/dist";
-// So does Core's name and address model; its Worker imports Core beside it
+// Core's name and address model runs in its own module Worker and imports Core
+// beside it; offscreen.js shares this same datafog_wasm_bg.wasm copy
 const core = "node_modules/@datafog/wasm";
 const coreFiles = ["index.js", "errors.js", "dist", "cnn"];
 
@@ -34,14 +35,66 @@ const onboardingReadme = path.resolve("assets/onboarding/README.md");
  * @param files Static files and folders to copy alongside the bundles.
  */
 function prepare(out, files) {
-  mkdirSync(`${out}/dist`, { recursive: true });
-  // @datafog/wasm loads ./dist/datafog_wasm_bg.wasm relative to the bundle
-  cpSync(wasm, `${out}/dist/datafog_wasm_bg.wasm`);
+  mkdirSync(out, { recursive: true });
   for (const file of files)
     cpSync(file, `${out}/${file}`, {
       recursive: true,
       filter: (source) => path.resolve(source) !== onboardingReadme,
     });
+}
+
+/**
+ * Point bundled @datafog/wasm in offscreen.js at the shared wasm binary under
+ * dist/datafog/wasm/dist/, failing the build unless the original path appears
+ * exactly once.
+ */
+function sharedCoreWasmPlugin() {
+  const from = "./dist/datafog_wasm_bg.wasm";
+  const to = "./datafog/wasm/dist/datafog_wasm_bg.wasm";
+  let rewritten = 0;
+
+  return {
+    name: "shared-core-wasm",
+    setup(build) {
+      build.onStart(() => {
+        rewritten = 0;
+      });
+      build.onLoad(
+        { filter: /[\\/]@datafog[\\/]wasm[\\/]index\.js$/ },
+        (args) => {
+          const source = readFileSync(args.path, "utf8");
+          const parts = source.split(from);
+          const count = parts.length - 1;
+          rewritten += count;
+          if (count !== 1) {
+            return {
+              errors: [
+                {
+                  text: `Expected ${from} once in ${args.path}, found ${count}.`,
+                },
+              ],
+            };
+          }
+          return {
+            contents: parts.join(to),
+            loader: "js",
+          };
+        },
+      );
+      build.onEnd((result) => {
+        if (result.errors.length === 0 && rewritten !== 1) {
+          return {
+            errors: [
+              {
+                text: `Expected ${from} once in offscreen bundle, rewrote ${rewritten}.`,
+              },
+            ],
+          };
+        }
+        return null;
+      });
+    },
+  };
 }
 
 // The extension's license ships with it; it also covers Core's own code
@@ -77,6 +130,9 @@ for (const file of coreFiles) {
   });
 }
 prepare(output("harness"), ["harness.html"]);
+// The local test page bundles @datafog/wasm unpatched, so it loads ./dist/datafog_wasm_bg.wasm
+mkdirSync(output("harness/dist"), { recursive: true });
+cpSync(wasm, output("harness/dist/datafog_wasm_bg.wasm"));
 await Promise.all([buildPdf(output("dist")), buildRampart(output("dist"))]);
 
 const common = {
@@ -97,18 +153,20 @@ const builds = await Promise.all([
     outfile: output("dist/pdf-viewer.js"),
     format: "iife",
   }),
-  // The service worker is a module so import.meta.url works for the wasm path
+  // manifest.json registers the service worker with type: "module"
   context({
     ...common,
     entryPoints: ["src/background.ts"],
     outfile: output("dist/background.js"),
     format: "esm",
   }),
+  // Module script so import.meta.url resolves ./datafog/wasm/dist/datafog_wasm_bg.wasm
   context({
     ...common,
     entryPoints: ["src/offscreen.ts"],
     outfile: output("dist/offscreen.js"),
     format: "esm",
+    plugins: [sharedCoreWasmPlugin()],
   }),
   context({
     ...common,
