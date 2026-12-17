@@ -42,9 +42,6 @@ registerUsage();
 
 let opening: Promise<void> | undefined;
 
-/** Each open side panel's connection, by the tab it belongs to. */
-const panels = new Map<number, chrome.runtime.Port>();
-
 /**
  * Open the offscreen document unless it's already open.
  *
@@ -516,14 +513,6 @@ async function handle(
   if (request.type === "restore" && SCOPED_RESTORATION)
     throw coded("unverified_conversation");
   if (request.type === "restore") return forwardVault(request, host);
-  if (request.type === "open-panel") {
-    const panel = tabId === undefined ? undefined : panels.get(tabId);
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a port, not a window
-    if (panel) panel.postMessage("close");
-    // Called before any await, so Chrome still sees the user's click
-    else if (tabId !== undefined) await chrome.sidePanel.open({ tabId });
-    return {};
-  }
   if (request.type === "protection") {
     // A broken page may be fixed by an update that's waiting to install
     const updateReady = !request.protected && (await updateWaiting());
@@ -593,13 +582,6 @@ chrome.runtime.onUpdateAvailable.addListener(({ version }) => {
   const notice: PanelNotice = { target: "panel", type: "update-ready" };
   // No panel open means no one to tell
   chrome.runtime.sendMessage(notice).catch(() => {});
-});
-
-// A panel connects when it opens, naming its tab, and drops when it closes
-chrome.runtime.onConnect.addListener((port) => {
-  const tabId = Number(port.name);
-  panels.set(tabId, port);
-  port.onDisconnect.addListener(() => panels.delete(tabId));
 });
 
 // The toolbar icon opens the side panel where the tab has one; elsewhere it

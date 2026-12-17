@@ -10,7 +10,6 @@ import type {
 } from "./messages";
 import { LABELS, loadSettings, saveSettings } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
-import { panelTab } from "./panel-access";
 import { followTheme } from "./theme";
 
 const element = (id: string) => document.getElementById(id)!;
@@ -382,15 +381,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && ("policyVersion" in changes || "settings" in changes))
     void refresh();
 });
-export async function connect(): Promise<void> {
-  // Each tab has its own panel, which the service worker names in its address
-  const tab =
-    panelTab(location.search) ??
-    (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-  const port = chrome.runtime.connect({ name: String(tab) });
-  port.onMessage.addListener(() => window.close());
-  port.onDisconnect.addListener(() => void connect());
-}
-void connect();
 void refresh();
 void checkUpdate();

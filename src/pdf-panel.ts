@@ -173,7 +173,6 @@ function clear(): void {
   clearSelectionBar(el("pdf-preview"));
   el("pdf-preview").replaceChildren();
   el("pdf-add").replaceChildren();
-  el("pdf-findings").replaceChildren();
   insert.disabled = true;
   copy.disabled = true;
   cancel.disabled = true;

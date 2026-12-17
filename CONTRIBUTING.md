@@ -23,9 +23,6 @@ npm run build
 rebuild, click the extension's reload button there and reload the chat tab.
 `npm run watch` rebuilds on each change.
 
-To try the badge without a chat site, serve `harness/` (for example
-`python3 -m http.server --directory harness`) and open `harness.html`.
-
 ## Code map
 
 - `src/site.ts`: each chat site's profile, with its chat box, send button,

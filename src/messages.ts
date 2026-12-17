@@ -40,7 +40,6 @@ export type Request =
   | { type: "pseudonymize"; text: string; previewId?: string }
   | { type: "apply"; phrases?: string[]; text: string; previewId: string }
   | { type: "protection"; protected: boolean }
-  | { type: "open-panel" }
   | { type: "block-sends" }
   | { type: "restore"; text: string }
   | { type: "always-allow"; entityType: string; value: string }
@@ -53,7 +52,6 @@ export type CoreRequest = Exclude<
   | { type: "pseudonymize" }
   | { type: "apply" }
   | { type: "protection" }
-  | { type: "open-panel" }
   | { type: "block-sends" }
   | { type: "restore" }
   | { type: "always-allow" }

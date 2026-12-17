@@ -1299,9 +1299,6 @@ test("popup has no redundant sidebar entry point or floating tab", async () => {
       .querySelector("datafog-badge")!
       .shadowRoot!.querySelector(".sidebar"),
   ).toBeNull();
-  expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith({
-    type: "open-panel",
-  });
 });
 
 test("Replace waits for confirmed encrypted save and preserves a newer draft even if text returns", async () => {
