@@ -816,3 +816,104 @@ test("leaves the side panel alone for other storage changes", async () => {
 
   expect(queryTabs).not.toHaveBeenCalled();
 });
+
+test("refuses settings-save and always-allow from content scripts", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const page = fromPage("https://chatgpt.com/");
+
+  expect(
+    await send(
+      {
+        type: "settings-save",
+        settings: { ...DEFAULT_SETTINGS, off: ["chatgpt.com"] },
+      },
+      page,
+    ),
+  ).toEqual({ error: "not_allowed" });
+  expect(
+    await send(
+      { type: "always-allow", entityType: "EMAIL", value: "a@b.co" },
+      page,
+    ),
+  ).toEqual({ error: "not_allowed" });
+  expect(createDocument).not.toHaveBeenCalled();
+  expect(sendMessage).not.toHaveBeenCalled();
+  warn.mockRestore();
+});
+
+test("stores policyVersion and rechecks open tabs after settings-save and always-flag", async () => {
+  queryTabs.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+  sendMessage.mockResolvedValueOnce({ saved: true, policyVersion: "pv-1" });
+
+  expect(
+    await send({ type: "settings-save", settings: DEFAULT_SETTINGS }, PANEL),
+  ).toEqual({ saved: true, policyVersion: "pv-1" });
+  expect(setStorage).toHaveBeenCalledWith({ policyVersion: "pv-1" });
+  expect(tabMessage).toHaveBeenCalledWith(7, {
+    type: "recheck",
+    policyVersion: "pv-1",
+  });
+  expect(tabMessage).toHaveBeenCalledWith(8, {
+    type: "recheck",
+    policyVersion: "pv-1",
+  });
+
+  setStorage.mockClear();
+  tabMessage.mockClear();
+  sendMessage.mockResolvedValueOnce({ saved: true, policyVersion: "pv-2" });
+
+  expect(
+    await send(
+      { type: "always-flag", phrases: ["Project Atlas"] },
+      fromPage("https://chatgpt.com/"),
+    ),
+  ).toEqual({ saved: true, policyVersion: "pv-2" });
+  expect(setStorage).toHaveBeenCalledWith({ policyVersion: "pv-2" });
+  expect(tabMessage).toHaveBeenCalledWith(7, {
+    type: "recheck",
+    policyVersion: "pv-2",
+  });
+  expect(tabMessage).toHaveBeenCalledWith(8, {
+    type: "recheck",
+    policyVersion: "pv-2",
+  });
+});
+
+test("settings and welcome pages can still save settings from a tab", async () => {
+  queryTabs.mockResolvedValue([{ id: 7 }]);
+  for (const page of ["options.html", "welcome.html"]) {
+    sendMessage.mockResolvedValueOnce({
+      saved: true,
+      policyVersion: `pv-${page}`,
+    });
+    const tabSender: Sender = {
+      id: "datafog",
+      tab: { id: 9, windowId: 3 },
+      url: `chrome-extension://datafog/${page}`,
+    };
+    expect(
+      await send(
+        { type: "settings-save", settings: DEFAULT_SETTINGS },
+        tabSender,
+      ),
+    ).toEqual({ saved: true, policyVersion: `pv-${page}` });
+    expect(setStorage).toHaveBeenCalledWith({ policyVersion: `pv-${page}` });
+  }
+});
+
+test("rechecks open tabs without storing policyVersion when always-flag fails", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  queryTabs.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+  sendMessage.mockResolvedValueOnce({ error: "vault_key_missing" });
+
+  expect(
+    await send(
+      { type: "always-flag", phrases: ["Project Atlas"] },
+      fromPage("https://chatgpt.com/"),
+    ),
+  ).toEqual({ error: "vault_key_missing" });
+  expect(setStorage).not.toHaveBeenCalled();
+  expect(tabMessage).toHaveBeenCalledWith(7, { type: "recheck" });
+  expect(tabMessage).toHaveBeenCalledWith(8, { type: "recheck" });
+  warn.mockRestore();
+});

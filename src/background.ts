@@ -168,6 +168,34 @@ async function recheckTabs(policyVersion?: string): Promise<void> {
 }
 
 /**
+ * Forward a policy-changing request, store its new policy version, and recheck
+ * open tabs even if the save fails.
+ *
+ * @param request The policy-changing request.
+ * @param host The sending page's host, if any.
+ * @returns The saved response and new policy version.
+ */
+async function savePolicy(
+  request:
+    | Extract<PanelRequest, { type: "settings-save" | "always-allow" }>
+    | Extract<Request, { type: "always-flag" }>,
+  host?: string,
+): Promise<{ saved: true; policyVersion: string }> {
+  let policyVersion: string | undefined;
+  try {
+    const result = await forwardVault<{ saved: true; policyVersion: string }>(
+      request,
+      host,
+    );
+    policyVersion = result.policyVersion;
+    await chrome.storage.local.set({ policyVersion });
+    return result;
+  } finally {
+    await recheckTabs(policyVersion);
+  }
+}
+
+/**
  * Handle one request from the side panel.
  *
  * @param request The request.
@@ -214,6 +242,8 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
     );
   }
   if (request.type === "update-status") return { ready: await updateWaiting() };
+  if (request.type === "settings-save" || request.type === "always-allow")
+    return savePolicy(request);
   // A value marked not sensitive, or no longer, changes what open chats count
   if (request.type === "choice-clear") {
     let policyVersion: string | undefined;
@@ -277,6 +307,8 @@ const PANEL_REQUESTS = new Set<string>([
   "vault-delete",
   "forget-original",
   "choice-clear",
+  "always-allow",
+  "settings-save",
 ]);
 
 /**
@@ -332,20 +364,7 @@ async function handle(
     );
   }
   if (request.type === "settings-get") return forwardVault(request, host);
-  if (request.type === "settings-save" || request.type === "always-allow") {
-    let policyVersion: string | undefined;
-    try {
-      const result = await forwardVault<{ saved: true; policyVersion: string }>(
-        request,
-        host,
-      );
-      policyVersion = result.policyVersion;
-      await chrome.storage.local.set({ policyVersion });
-      return result;
-    } finally {
-      await recheckTabs(policyVersion);
-    }
-  }
+  if (request.type === "always-flag") return savePolicy(request, host);
   if (request.type === "restore" && SCOPED_RESTORATION)
     throw coded("unverified_conversation");
   if (request.type === "restore") return forwardVault(request, host);

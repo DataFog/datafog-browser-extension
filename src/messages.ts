@@ -41,9 +41,8 @@ export type Request =
   | { type: "protection"; protected: boolean }
   | { type: "block-sends" }
   | { type: "restore"; text: string }
-  | { type: "always-allow"; entityType: string; value: string }
-  | { type: "settings-get" }
-  | { type: "settings-save"; settings: Settings };
+  | { type: "always-flag"; phrases: string[] }
+  | { type: "settings-get" };
 
 /** A content script request that needs Core. */
 export type CoreRequest = Exclude<
@@ -53,9 +52,8 @@ export type CoreRequest = Exclude<
   | { type: "protection" }
   | { type: "block-sends" }
   | { type: "restore" }
-  | { type: "always-allow" }
+  | { type: "always-flag" }
   | { type: "settings-get" }
-  | { type: "settings-save" }
 >;
 
 /**
@@ -108,7 +106,9 @@ export type PanelRequest =
   | { type: "vault-delete" }
   | { type: "forget-original"; marker: string }
   /** Replace a value remembered as not sensitive again. */
-  | { type: "choice-clear"; entityType: string; value: string };
+  | { type: "choice-clear"; entityType: string; value: string }
+  | { type: "always-allow"; entityType: string; value: string }
+  | { type: "settings-save"; settings: Settings };
 
 /** A vault request the service worker forwards to the offscreen document. */
 export type VaultRequest =
@@ -122,9 +122,8 @@ export type VaultRequest =
       tabId: number;
       previewId: string;
     }
-  | { type: "always-allow"; entityType: string; value: string }
-  | { type: "settings-get" }
-  | { type: "settings-save"; settings: Settings };
+  | { type: "always-flag"; phrases: string[] }
+  | { type: "settings-get" };
 
 /**
  * A request the service worker forwards to the offscreen document. Offscreen

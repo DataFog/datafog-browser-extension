@@ -370,7 +370,11 @@ async function settingsWithoutVault(
 function reviewSettings(base: Settings, message: OffscreenRequest) {
   const request = message.request;
   const settings = forSite(normalizeSettings(base), message.host);
-  if ("phrases" in request && request.phrases?.length) {
+  if (
+    request.type !== "always-flag" &&
+    "phrases" in request &&
+    request.phrases?.length
+  ) {
     if (
       !Array.isArray(request.phrases) ||
       request.phrases.some((p) => typeof p !== "string" || !p.trim())
@@ -678,6 +682,28 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
       await host.allowValue(request.entityType, request.value);
       result = { saved: true, policyVersion: await policyVersion(stored) };
       break;
+    case "always-flag": {
+      if (
+        !Array.isArray(request.phrases) ||
+        request.phrases.length === 0 ||
+        request.phrases.some((p) => typeof p !== "string" || !p.trim())
+      )
+        throw coded("invalid_phrase");
+      const phrases = request.phrases.map((p) => p.trim());
+      const next = {
+        ...stored,
+        settings: normalizeSettings({
+          ...stored.settings,
+          denylist: [...new Set([...stored.settings.denylist, ...phrases])],
+          policyVersion: undefined,
+        }),
+        policyVersion: crypto.randomUUID(),
+      };
+      if (!isPreferences(next)) throw coded("preferences_invalid");
+      await commitPreferences(next);
+      result = { saved: true, policyVersion: await policyVersion(next) };
+      break;
+    }
     case "forget-original":
       await host.forget(request.marker);
       if (stored.markers.includes(request.marker)) {

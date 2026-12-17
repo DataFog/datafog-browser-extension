@@ -19,7 +19,7 @@ import {
 import { watchAnswers } from "./originals";
 import { clickSend, watchPage } from "./page";
 import { phraseMatches, type MaskAction } from "./mask-controls";
-import { loadSettings, saveSettings } from "./settings";
+import { loadSettings } from "./settings";
 import { claimPage, isRetired, onRetire } from "./single";
 import { siteFor } from "./site";
 import { PENDING_UPDATE } from "./update";
@@ -1080,13 +1080,11 @@ async function transform(
 
 async function saveFlags(flags: string[]) {
   if (!flags.length) return;
-  try {
-    const settings = await loadSettings();
-    await saveSettings({
-      ...settings,
-      denylist: [...new Set([...settings.denylist, ...flags])],
-    });
-  } catch {
+  const response = await ask<{ saved: true; policyVersion: string }>({
+    type: "always-flag",
+    phrases: flags,
+  });
+  if ("error" in response) {
     updateAction({
       kind: "failed",
       message: "Couldn't save Always flag. Add the phrase in settings.",
