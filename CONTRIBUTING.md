@@ -40,7 +40,9 @@ rebuild, click the extension's reload button there and reload the chat tab.
   the encrypted vault, PDF batch reservation, shared workspace helpers, and the
   automatic local device key.
 - `src/panel.ts`: saved originals and the settings shortcut in the sidebar.
-  `src/originals.ts` owns independent answer controls and local original display.
+  `src/pdf-panel.ts` and `src/pdf-session.ts` run PDF review and chunk
+  scanning. `src/originals.ts` owns independent answer controls and local
+  original display.
 - `src/options.ts`, `src/rules.ts` and `src/settings.ts`: the settings page, rule lists and stored
   settings.
 
