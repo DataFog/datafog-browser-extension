@@ -69,6 +69,27 @@ describe("pinned LiteParse/OCRia fixtures", () => {
         session.free();
       }
     });
+  it("keeps the dollar sign on every scanned amount", async () => {
+    const session = await parser.openBatchSession(
+      new Uint8Array(readFileSync("e2e/pdf-fixtures/amounts.pdf")),
+      1,
+    );
+    try {
+      const { text } = (await session.nextBatch()).result.pages[0];
+      expect(text.match(/-?\$?[\d,]+\.\d{2}/g)).toEqual([
+        "$3,484.58",
+        "-$3,484.58",
+        "$3,275.19",
+        "$0.00",
+        "$10.20",
+        "$13.21",
+        "$16.22",
+        "$19.23",
+      ]);
+    } finally {
+      session.free();
+    }
+  });
   for (const kind of ["corrupt", "encrypted"])
     it(`rejects ${kind} PDF`, async () => {
       await expect(
