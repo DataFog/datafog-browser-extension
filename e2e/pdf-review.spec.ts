@@ -51,6 +51,45 @@ function pagedPdf(pages: string[][], name: string) {
   return { name, mimeType: "application/pdf", buffer: Buffer.from(source) };
 }
 
+test("a statement masks the whole city line in preview and the draft", async ({
+  extension,
+  chat,
+}) => {
+  const panel = await extension.panel();
+  // The surrounding transactions are significant. The model detects Boston
+  // on the address alone, but misses it in this statement.
+  const transactions = Array.from(
+    { length: 8 },
+    (_, i) => `Nov 0${i + 1} Nov 0${i + 2} BK-480${i} Coffee Shop $13.58`,
+  );
+  const statement = pagedPdf(
+    [
+      [
+        "BANK BUSINESS ESSENTIALS CREDIT CARD",
+        "CARDHOLDER",
+        "Emily Carter",
+        "10 Myrtle St",
+        "Boston, MA 02114",
+        ...transactions,
+      ],
+    ],
+    "statement.pdf",
+  );
+  await panel.locator("#pdf-file").setInputFiles(statement);
+  await expect(panel.locator("#pdf-insert")).toBeEnabled({ timeout: 20000 });
+  await panel.locator("#pdf-original").click();
+  const preview = panel.locator("#pdf-preview");
+  await expect(preview).toContainText("Boston, MA 02114");
+  await panel.locator('#pdf-all [data-mode="redact"]').click();
+  await panel.locator("#pdf-as-sent").click();
+  await expect(preview).toContainText("[ADDRESS]");
+  await expect(preview).not.toContainText("Boston");
+  await panel.locator("#pdf-insert").click();
+  const draft = chat.locator("#prompt-textarea");
+  await expect(draft).toContainText(transactions.join("\n"));
+  await expect(draft).not.toContainText(/Myrtle|Boston|02114/);
+});
+
 test("approved PDF text enters the provider only on insertion and leaves only on send", async ({
   extension,
   chat,

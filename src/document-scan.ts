@@ -127,8 +127,16 @@ export function projectDocumentFinding(
       previous.end = range.end;
     else ranges.push(range);
   }
+  return ranges.map((range) => sourceFinding(text, finding, range));
+}
+
+function sourceFinding(
+  text: string,
+  finding: Finding,
+  range: Finding["utf16Range"],
+): Finding {
   const encoder = new TextEncoder();
-  return ranges.map((range) => ({
+  return {
     ...finding,
     matchedText: text.slice(range.start, range.end),
     utf16Range: range,
@@ -140,14 +148,71 @@ export function projectDocumentFinding(
       start: Array.from(text.slice(0, range.start)).length,
       end: Array.from(text.slice(0, range.end)).length,
     },
-  }));
+  };
+}
+
+// A model can find the street and state/ZIP but miss the intervening city.
+// Require two address findings on aligned, consecutive source lines. Checking
+// the original page prevents a reconstructed column from bridging other rows.
+function includeCities(text: string, findings: Finding[]): Finding[] {
+  const streets = new Set(
+    findings
+      .filter(
+        (f) =>
+          f.entityType === "ADDRESS" &&
+          /^\d+[a-zA-Z]? \p{L}[^\r\n\t]*$/u.test(f.matchedText),
+      )
+      .map((f) => f.utf16Range.start),
+  );
+  if (!streets.size) return findings;
+  const expanded = new Set<number>();
+  return findings.flatMap((f) => {
+    if (
+      f.entityType !== "ADDRESS" ||
+      !/^(?:[A-Z]{2} )?\d{5}(?:-\d{4})?$/.test(f.matchedText)
+    )
+      return f;
+    const { start, end } = f.utf16Range;
+    if (!/^(?:$|\r?\n|\t| {2})/.test(text.slice(end))) return f;
+    const line = text.lastIndexOf("\n", start) + 1;
+    if (!line) return f;
+    const previous = text.lastIndexOf("\n", line - 2) + 1;
+    const city =
+      /^( *)\p{Lu}[\p{L}\p{M}.'’-]*(?: \p{Lu}[\p{L}\p{M}.'’-]*){0,4}, [A-Z]{2} \d{5}(?:-\d{4})?$/u.exec(
+        text.slice(line, end),
+      );
+    if (
+      !city ||
+      !text.startsWith(city[1], previous) ||
+      !streets.has(previous + city[1].length)
+    )
+      return f;
+    const cityStart = line + city[1].length;
+    if (expanded.has(cityStart)) return [];
+    // Avoid replacing another detector's decision or adding a second mask
+    // when a different view of the page already found this address.
+    const overlaps = findings.filter(
+      ({ utf16Range }) =>
+        utf16Range.start < start && utf16Range.end > cityStart,
+    );
+    if (
+      overlaps.some(
+        (other) =>
+          other.entityType === "ADDRESS" && other.utf16Range.end === end,
+      )
+    )
+      return [];
+    if (overlaps.length) return f;
+    expanded.add(cityStart);
+    return sourceFinding(text, f, { start: cityStart, end });
+  });
 }
 
 export function documentScanner(scanner: Scanner): Scanner {
   return async (text, entities, deny = []) => {
     const parts = documentParts(text);
     if (parts.length === 1 && parts[0].text === text)
-      return scanner(text, entities, deny);
+      return includeCities(text, await scanner(text, entities, deny));
     // Keep Core's cross-line rules and deny-list phrases on the original too.
     const findings = await scanRules(text, entities, deny);
     for (const part of parts)
@@ -163,11 +228,12 @@ export function documentScanner(scanner: Scanner): Scanner {
         findings.push(...projectDocumentFinding(text, part, finding));
       }
     const seen = new Set<string>();
-    return findings.filter((f) => {
+    const unique = findings.filter((f) => {
       const key = `${f.entityType}:${f.utf16Range.start}:${f.utf16Range.end}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
+    return includeCities(text, unique);
   };
 }

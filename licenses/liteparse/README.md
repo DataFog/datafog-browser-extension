@@ -1,6 +1,6 @@
 # LiteParse binary notices
 
-LiteParse 2.21.1, source commit b2ca8f00e8c0b8e78c4e40bd0c2a60ce9d48f3f2.
+LiteParse 2.21.5, source commit 0c42cb4c658aecc11ebc3070478702cc1d4779c7.
 `LICENSE` is the upstream root Apache-2.0 license (the npm distribution omits it).
 
 `pdfium/` contains the complete notices distributed with the pinned

@@ -4,12 +4,15 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-16
+
 - The larger PDF view says when text couldn't be checked and lets you insert it anyway. Insert and Copy used to look available but not work.
 - Show originals keeps merged table cells and list numbering.
 - Enter and Escape keep working in chat tabs that were open during an extension update. An older copy could swallow them.
 - Retry vault setup cleanly after it fails partway, and keep permanent mask choices when a draft is checked again.
 - Keep warning that names and addresses can't be checked if those types are turned off and back on while the model is still down.
 - Check drafts for names and addresses about twice as fast. Each check ran the detection model twice on the same text.
+- Include a missed city in a PDF address when a detected street line is followed by a city, state and ZIP code.
 
 ## [1.4.0] - 2026-12-15
 

@@ -13,7 +13,7 @@ const pins = {
   "rec_latin.charset.json":
     "d386eea5691a4f3d9e40f48a3979cf859caf626c3ec43214c7911a713e1f4ed0",
 };
-/** Asset hashes match LiteParse 2.21.1's OCRia 1.0.0 release pins. */
+/** Asset hashes match LiteParse 2.21.5's OCRia 1.0.0 release pins. */
 export async function buildPdf(out) {
   for (const [name, hash] of Object.entries(pins))
     if (

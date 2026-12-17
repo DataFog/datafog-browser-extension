@@ -121,3 +121,121 @@ test("every non-whitespace source character has an unchanged mapped view", () =>
       if (/\S/.test(text[i])) expect(covered.has(i), `source ${i}`).toBe(true);
   }
 });
+
+test("covers the missing city in a statement without touching the other column", async () => {
+  const text = [
+    "CARDHOLDER",
+    "Emily Carter                   ACCOUNT SERVICES",
+    "10 Myrtle St",
+    "Boston, MA 02114",
+    "(617) 555-0142                 Card support",
+    "Account Number                 1234567890",
+    "Total purchases                $2,443.68",
+  ].join("\n");
+  // The model returned the street, state and ZIP, but no CITY.
+  const scan = documentScanner(async (part) =>
+    part.includes("10 Myrtle St")
+      ? [finding(part, "10 Myrtle St"), finding(part, "MA 02114")]
+      : [],
+  );
+  const result = await scan(text, ["ADDRESS"]);
+  expect(result.map((f) => f.matchedText)).toEqual([
+    "10 Myrtle St",
+    "Boston, MA 02114",
+  ]);
+  const masked = result.reduceRight(
+    (s, f) =>
+      s.slice(0, f.utf16Range.start) + "[ADDRESS]" + s.slice(f.utf16Range.end),
+    text,
+  );
+  expect(masked).toBe(
+    text.replace("10 Myrtle St\nBoston, MA 02114", "[ADDRESS]\n[ADDRESS]"),
+  );
+});
+
+test.each(["NM 87501", "87501"])(
+  "recovers a multiword city before %s and preserves Unicode offsets",
+  async (suffix) => {
+    const text = "📬 José\r\n12 Willow Ave\r\nSanta Fe, NM 87501";
+    const scan = documentScanner(async () => [
+      finding(text, "12 Willow Ave"),
+      finding(text, suffix),
+    ]);
+    const [, city] = await scan(text, ["ADDRESS"]);
+    expect(city.matchedText).toBe("Santa Fe, NM 87501");
+    expect(text.slice(city.utf16Range.start, city.utf16Range.end)).toBe(
+      city.matchedText,
+    );
+    expect(
+      Array.from(text)
+        .slice(city.codepointRange.start, city.codepointRange.end)
+        .join(""),
+    ).toBe(city.matchedText);
+    expect(
+      new TextDecoder().decode(
+        new TextEncoder()
+          .encode(text)
+          .slice(city.byteRange.start, city.byteRange.end),
+      ),
+    ).toBe(city.matchedText);
+  },
+);
+
+test.each([
+  "Boston, MA 02114",
+  "10 Myrtle St\n\nBoston, MA 02114",
+  "10 Myrtle St\nLocation: Boston, MA 02114",
+  "10 Myrtle St\nBoston,      MA 02114",
+  "10 Myrtle St\n$2,443.68 MA 02114",
+  "10 Myrtle St\n      Boston, MA 02114",
+  "10 Myrtle St\nBoston, MA 02114. Thanks",
+])("does not extend an ambiguous postal match in %s", async (text) => {
+  const findings = [finding(text, "MA 02114")];
+  if (text.includes("10 Myrtle St"))
+    findings.push(finding(text, "10 Myrtle St"));
+  const result = await documentScanner(async () => findings)(text, ["ADDRESS"]);
+  expect(result[0].matchedText).toBe("MA 02114");
+});
+
+test("the complete address wins over redundant postal suffixes", async () => {
+  const text = "10 Myrtle St\nBoston, MA 02114";
+  const street = finding(text, "10 Myrtle St");
+  const city = finding(text, "Boston, MA 02114");
+  const partial = finding(text, "MA 02114");
+  const zip = finding(text, "02114");
+  for (const findings of [
+    [street, partial, city, zip],
+    [street, zip, partial, city],
+  ]) {
+    expect(
+      await documentScanner(async () => findings)(text, ["ADDRESS"]),
+    ).toEqual([street, city]);
+  }
+});
+
+test("does not overlap a separately identified city or user phrase", async () => {
+  const text = "10 Myrtle St\nBoston, MA 02114";
+  const findings = [
+    finding(text, "10 Myrtle St"),
+    finding(text, "MA 02114"),
+    finding(text, "Boston", "CUSTOM"),
+  ];
+  const result = await documentScanner(async () => findings)(text, ["ADDRESS"]);
+  expect(result).toEqual(findings);
+});
+
+test("duplicate suffix findings expand only once beside a balance column", async () => {
+  const text = "10 Myrtle St        $15.00\nBoston, MA 02114    $85.00";
+  const partial = finding(text, "MA 02114");
+  const scan = documentScanner(async () => [
+    partial,
+    finding(text, "10 Myrtle St"),
+    partial,
+    finding(text, "02114"),
+  ]);
+  const result = await scan(text, ["ADDRESS"]);
+  expect(result.map((f) => f.matchedText)).toEqual([
+    "Boston, MA 02114",
+    "10 Myrtle St",
+  ]);
+});
