@@ -1,47 +1,84 @@
 # datafog browser extension
 
-**Catch personal details before they reach an AI chat.**
+**Mask sensitive details in prompts and PDFs before you send them to an AI chat.** DataFog runs locally in Chrome and works with ChatGPT, Claude, Gemini, Grok, and DeepSeek.
 
-datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek for things like email addresses, card numbers, API keys, names, and mailing addresses. When it finds one, you can mask it before you send. Detection and masking run on your device.
+[**Add to Chrome**](https://chromewebstore.google.com/detail/datafog/akphlokfbhdginhphckjjngihgjlbfcm) · [Latest release](https://github.com/DataFog/datafog-browser-extension/releases/latest) · [Build from source](#build-from-source) · [MIT license](LICENSE)
 
 <p align="center">
-  <img src="assets/readme/mask-demo.gif" width="800" alt="Typing an email address into a chat box. datafog flags it, and Reversible mask swaps it for a placeholder before sending.">
+  <a href="assets/readme/statement-demo.mp4?raw=true">
+    <img src="assets/readme/statement-demo.webp" width="800" alt="DataFog masks the cardholder’s name, address, phone and account number in a sample PDF. The reviewed text goes into ChatGPT with all 40 purchases intact.">
+  </a>
 </p>
 
-## Features
+[Download the 15-second demo (MP4)](assets/readme/statement-demo.mp4?raw=true) · [Download the fictional statement (PDF)](assets/readme/sample-statement.pdf?raw=true)
 
-- **Checks as you type.** A small circle beside the chat box shows what it found. Pasting is checked immediately.
-- **Mask what matters.** Pick **Reversible mask**, **Mask**, or **Keep** for each value. Repeated values share one choice. Put it all back with Undo if needed.
-- **Read answers with your original values.** Turn on **Show originals** in an answer to see the details you masked. The chat site only ever sees placeholders.
-- **Check PDFs too.** Drop a PDF into the **Mask** tab. You’ll see the masked **Preview** first. Switch to **Original** to compare. **Copy preview** writes to the clipboard. **Insert into chat** updates your draft without sending it. Scanned pages work offline.
-- **Add text to mask.** Type a phrase to find all matches in the draft or PDF, or select text to mask it. Manually added PDF text supports permanent masking only.
-- **Your rules.** Always allow a value you don't care about, always flag one you do, and choose which kinds of details and which sites to check.
+## Try it with a sample statement
 
-## Mask or reversible mask?
+Suppose you want to ask “Where did my money go last month?” The merchant names and amounts help answer that question. Your account number doesn’t.
 
-- **Mask** swaps a detail for a label such as `[EMAIL]`. The original isn't saved, so the only way to bring it back is with Undo.
-- **Reversible mask** swaps a detail for a placeholder such as `[[EMAIL_7KQ4ZM]]` and keeps the original in your vault, so you can see it in answers or copy it back later.
-- **Vault** is where datafog keeps originals, rules, and settings, encrypted on your device.
+1. Install DataFog and open a supported chat site. Click the extension icon and open **Mask** in the sidebar.
+2. Drop the [sample PDF](assets/readme/sample-statement.pdf?raw=true) into the sidebar. Compare **Preview** with **Original**. Mask the name, address, phone number, and account number. Check the payment slip too.
+3. Check page 3 for **40 purchases totaling $2,443.68**. Choose **Insert into chat** to inspect the reviewed text in your draft. You can stop here without sending a message.
 
-⚠️ datafog finds sensitive details automatically, so it can miss some or flag things that aren't sensitive. Treat it not as a guarantee, but as a security layer for personal details.
+**Where you start matters.** The sidebar processes the PDF locally and inserts only the reviewed text. It leaves the original file unchanged. If you attach that file directly to the chat, the site receives the original.
 
-## Install
+## How it works
 
-### Chrome Web Store
+```mermaid
+flowchart TD
+  PDF[PDF in the sidebar] --> Extract[Local text extraction and OCR]
+  Extract --> Scan[DataFog Core in WebAssembly]
+  Draft[Text in the chat box] --> Scan
+  Scan --> Review[Review each finding]
+  Review -->|Reversible mask| Vault[Encrypted local vault]
+  Review -->|Apply or insert| Chat[Reviewed chat draft]
+  Vault -->|Restore known placeholders| Local[Local view of the reply]
+```
 
-Coming soon.
+The [content script](src/content.ts) reads the chat box after you pause typing or paste. For PDFs, a [worker](src/pdf-runtime.ts) uses LiteParse and bundled OCR models to read text and scanned pages. [DataFog Core](https://github.com/DataFog/datafog-core), written in Rust and compiled to WebAssembly, checks the text on your device.
+
+## Mask, restore, or keep
+
+Try typing `My email is jane@example.com` in a supported chat. Click the circle beside the chat box to review the match.
+
+| Choice              | What appears in the draft                | What DataFog saves                                      |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------- |
+| **Mask**            | `[EMAIL]`                                | No mapping back to the original                         |
+| **Reversible mask** | A placeholder such as `[[EMAIL_7KQ4ZM]]` | The original and its placeholder in the encrypted vault |
+| **Keep**            | `jane@example.com`                       | No new mapping                                          |
+
+<p align="center">
+  <img src="assets/readme/mask-demo.gif" width="800" alt="DataFog flags an email address in a chat draft and replaces it with a reversible placeholder.">
+</p>
+
+Repeated values in a chat draft share one choice. Use **Undo** before you edit the draft again. If a reply includes a known placeholder, **Show originals** restores the value in your local view. **Copy with originals** puts the restored text on your clipboard. The provider’s copy of the reply still contains the placeholder.
+
+## Privacy and permissions
+
+- **Chat sites can read their own input fields.** Text you type or paste directly into a chat box is available to that page before DataFog masks it. Local detection cannot prevent a site from reading an unsent draft.
+- **DataFog does not receive your prompts, PDFs, or saved originals.** Sharing [feature and error counts](docs/usage-counts.md) via Cloudflare is off by default. You can opt in under **Settings → Privacy**.
+- **Your Chrome profile unlocks the vault.** [FogVault](src/vault.ts) encrypts saved originals locally. The [key](src/device.ts) is available to the extension automatically, so someone with access to your profile may be able to view them. Use **Forget** to remove a saved original. Uninstalling the extension deletes the vault and prevents recovery of those values from old placeholders.
+
+The [manifest](manifest.json) limits host access to the five supported chat sites. DataFog uses `scripting` to activate in already-open tabs and `contextMenus` for **Mask selection**. The sidebar and local processing use `sidePanel` and `offscreen`. The extension uses `storage` for local state and `alarms` to expire activity data and schedule optional reports.
+
+[Privacy policy](https://datafog.ai/browser-extension/privacy-policy) · [Permission details](docs/chrome-web-store-permissions.md)
+
+## Detection and limits
+
+- [Rules](src/detect.ts) check for patterns such as email addresses, phone numbers, card numbers, labeled account numbers, and API keys. A [local model](src/model.ts) checks names and mailing addresses. Dates, ZIP codes, IP addresses, and UUIDs are [off by default](src/settings.ts). Use **Settings** to choose types and sites, or **Rules** to always flag or allow a specific value.
+- Detection can miss details or flag harmless text. Review warnings and check the preview. Right-click text in a chat and choose **Mask selection**, or select missed text in a PDF. Manual PDF selections support permanent masking only.
+- PDFs are limited to 50 MB and 100 pages. OCR can misread numbers or skip text. Compare the preview with the original, especially for scans and tables.
+- Masking identifiers can still leave revealing context, including dates, merchants, and amounts. Review what you keep before sending.
+
+## Install without the Chrome Web Store
 
 ### From a release
 
-1. Download `datafog-<version>.zip` from the [latest release](https://github.com/DataFog/datafog-browser-extension/releases/latest) and unzip it into a folder.
-2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Choose **Load unpacked** and select the unzipped folder.
+Download `datafog-<version>.zip` from the [latest release](https://github.com/DataFog/datafog-browser-extension/releases/latest) and unzip it. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the unzipped folder. To update, replace the folder contents with a newer release and click **Reload**.
 
-This copy doesn't update itself. To update, replace the folder's contents with a newer release, then choose **Reload** on datafog in `chrome://extensions`.
+### Build from source
 
-### From source
-
-Requirements: Node.js 24 and Google Chrome.
+Use Node.js 24 and Google Chrome.
 
 ```bash
 git clone https://github.com/DataFog/datafog-browser-extension.git
@@ -50,21 +87,11 @@ npm ci
 npm run build
 ```
 
-Then load the `dist/` folder with **Load unpacked**, as in steps 2 and 3 above.
-
-Once it's installed, open a supported chat site and try typing `my email is jane@example.com`.
-
-Click the datafog toolbar icon and open **Vault** to see saved originals. Use the gear to manage **Rules** in settings.
-
-To uninstall, choose **Remove** on datafog in `chrome://extensions`. This also deletes the vault.
-
-## Privacy
-
-datafog checks text locally. Your prompts, PDFs and saved originals stay out of usage reports. **Settings → Privacy** lets you opt in to sharing [feature and error counts](docs/usage-counts.md) with DataFog via Cloudflare. Sharing starts off. Turn it off anytime to clear pending counts. Detection is powered by [DataFog Core](https://github.com/DataFog/datafog-core). See the [privacy policy](https://datafog.ai/privacy-policy).
+Load `dist/` as an unpacked extension using the steps above. To uninstall either build, choose **Remove** in `chrome://extensions`.
 
 ## Contributing and security
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started. To report a vulnerability, email help@datafog.ai or see [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the code map and tests. Report vulnerabilities privately to help@datafog.ai as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
