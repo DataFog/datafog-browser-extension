@@ -1,9 +1,9 @@
 # Local PDF extraction notices
 
-This extension bundles @llamaindex/liteparse-wasm 2.21.1, Apache License 2.0,
-source revision b2ca8f00e8c0b8e78c4e40bd0c2a60ce9d48f3f2. The complete license
+This extension bundles @llamaindex/liteparse-wasm 2.21.5, Apache License 2.0,
+source revision 0c42cb4c658aecc11ebc3070478702cc1d4779c7. The complete license
 is supplied in licenses/liteparse/LICENSE and pdf/LITEPARSE-LICENSE.txt.
-Source: https://github.com/run-llama/liteparse/tree/b2ca8f00e8c0b8e78c4e40bd0c2a60ce9d48f3f2
+Source: https://github.com/run-llama/liteparse/tree/0c42cb4c658aecc11ebc3070478702cc1d4779c7
 
 OCRia-nano-1 model release v1.0.0, copyright LlamaIndex, Inc., is supplied under
 its custom OCRia-nano-1 MODEL LICENSE, reproduced without modification at
