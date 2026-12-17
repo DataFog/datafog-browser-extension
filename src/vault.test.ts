@@ -304,7 +304,6 @@ test("prepares a review of each value and its marker", async () => {
   for (const item of review ?? []) {
     expect(item.marker).toMatch(/^\[\[EMAIL_[0-9A-Z]{6}\]\]$/);
   }
-  expect(host.source()).toEqual({ tabId: 7, text: TEXT });
   expect(notify).toHaveBeenCalled();
 });
 
@@ -344,63 +343,16 @@ test("gives a value the same marker the next time", async () => {
   ]);
 });
 
-test("pseudonymizes one reviewed value on its own", async () => {
-  const routing = await create();
-  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
-  const [first] = host.status(routing).review!;
-
-  const saved = await host.markSensitive(1, DEFAULT_SETTINGS);
-
-  const [edit] = saved.response.edits;
-  expect(saved).toMatchObject({ tabId: 7, text: TEXT, remaining: 1 });
-  expect(saved.response.edits).toEqual([
-    {
-      start: 24,
-      end: 38,
-      replacement: expect.stringMatching(/^\[\[EMAIL_[0-9A-Z]{6}\]\]$/),
-    },
-  ]);
-  expect(saved.response.text).toBe(
-    `Ask jane@example.com or ${edit.replacement} today`,
-  );
-  expect(host.status(routing).review).toBeNull();
-
-  // The value left is reviewed again in the changed chat box, and the one
-  // saved keeps its marker
-  await host.pseudonymize(saved.response.text, 7, DEFAULT_SETTINGS);
-  expect(host.status(routing).review?.map((item) => item.original)).toEqual([
-    first.original,
-  ]);
-  host.cancel();
-  await host.pseudonymize("Write to al@example.org", 7, DEFAULT_SETTINGS);
-  expect(host.status(routing).review?.[0].marker).toBe(edit.replacement);
-});
-
-test("drops the review when what's checked for changes before marking", async () => {
-  const routing = await create();
-  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
-
-  const changed = { ...DEFAULT_SETTINGS, denylist: ["today"] };
-  await expect(host.markSensitive(0, changed)).rejects.toMatchObject({
-    code: "settings_changed",
-  });
-  expect(host.status(routing)).toMatchObject({
-    review: null,
-    reviewError: "settings_changed",
-  });
-});
-
 test("remembers a value as not sensitive, and leaves it out of reviews", async () => {
   const routing = await create();
-  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
 
-  await host.markNotSensitive(0);
+  await host.allowValue("EMAIL", "jane@example.com");
+  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
 
   expect(host.status(routing)).toMatchObject({
     review: [{ entityType: "EMAIL", original: "al@example.org" }],
     notSensitive: [{ entityType: "EMAIL", value: "jane@example.com" }],
   });
-  host.cancel();
   await host.pseudonymize("Write to JANE@example.com", 7, DEFAULT_SETTINGS);
   expect(host.status(routing)).toMatchObject({
     review: null,
@@ -410,8 +362,8 @@ test("remembers a value as not sensitive, and leaves it out of reviews", async (
 
 test("replaces a value again once its choice is removed", async () => {
   const routing = await create();
+  await host.allowValue("EMAIL", "jane@example.com");
   await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
-  await host.markNotSensitive(0);
 
   await host.clearChoice({ entityType: "EMAIL", value: "jane@example.com" });
 
@@ -430,7 +382,9 @@ test("locks when a choice can't be saved, as for a review", async () => {
     detail: "storage_failed",
   });
 
-  await expect(host.markNotSensitive(0)).rejects.toMatchObject({
+  await expect(
+    host.allowValue("EMAIL", "jane@example.com"),
+  ).rejects.toMatchObject({
     code: "vault.storage_failed",
   });
   expect(host.status(routing)).toMatchObject({
@@ -1616,9 +1570,7 @@ test("one-time manual ranges bypass recall and suppress covered reversible choic
 
 test("manual masking honors a one-time request despite a saved exception", async () => {
   const routing = await create();
-  await host.pseudonymize(TEXT, 7, DEFAULT_SETTINGS);
-  await host.markNotSensitive(0);
-  host.cancel();
+  await host.allowValue("EMAIL", "jane@example.com");
   const text = "jane@example.com";
   const findings = (await host.pdfReview(text, DEFAULT_SETTINGS)).findings;
   expect(findings).toEqual([]);

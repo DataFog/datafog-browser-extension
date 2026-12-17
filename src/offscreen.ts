@@ -842,23 +842,6 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
         policyVersion: await policyVersion(stored),
       };
       break;
-    case "review-source":
-      result = { source: host.source() };
-      break;
-    case "review-approve":
-      result = await host.approve(settings);
-      break;
-    case "review-mark-sensitive":
-      result = await host.markSensitive(request.index, settings);
-      break;
-    case "review-cancel":
-      host.cancel();
-      result = host.status(routing);
-      break;
-    case "review-not-sensitive":
-      await host.markNotSensitive(request.index);
-      result = host.status(routing);
-      break;
     default:
       throw Object.assign(new Error(), { code: "obsolete_request" });
   }

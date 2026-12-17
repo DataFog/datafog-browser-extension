@@ -15,12 +15,7 @@ import {
   type OffscreenRequest,
   type PanelNotice,
   type PanelRequest,
-  type MarkedSensitive,
-  type Pseudonymized,
   type Request,
-  type RestoredInPage,
-  type RestoredWithValues,
-  type ReviewSource,
   type TabRequest,
   type VaultRequest,
   type VaultRouting,
@@ -170,63 +165,6 @@ async function askTab<T>(tabId: number, request: TabRequest): Promise<T> {
   );
 }
 
-/**
- * The active tab in a window.
- *
- * @param windowId The window.
- * @returns The tab's id.
- */
-async function activeTab(windowId: number): Promise<number> {
-  const [tab] = await chrome.tabs.query({ active: true, windowId });
-  if (tab?.id === undefined) throw coded("no_chat");
-  return tab.id;
-}
-
-/**
- * Restore the markers in the latest answer of the chat in a window's active
- * tab, and show the original values in place in that answer.
- *
- * @param windowId The side panel's window.
- * @returns The restored answer, and how many values show in the page.
- */
-async function restoreLatest(windowId: number): Promise<RestoredInPage> {
-  if (SCOPED_RESTORATION) throw coded("unverified_conversation");
-  const tabId = await activeTab(windowId);
-  let answer: string | null;
-  try {
-    ({ text: answer } = await askTab<{ text: string | null }>(tabId, {
-      type: "latest-answer",
-    }));
-  } catch {
-    // No content script answers outside ChatGPT
-    throw coded("no_chat");
-  }
-  if (answer === null) throw coded("no_answer");
-  const { values, ...restored } = await forwardVault<RestoredWithValues>({
-    type: "restore",
-    text: answer,
-  });
-  if (restored.restored + restored.unrestored === 0) throw coded("no_markers");
-  const { shown } = await askTab<{ shown: number }>(tabId, {
-    type: "show-originals",
-    values,
-  });
-  return { ...restored, shown };
-}
-
-/**
- * Put the markers back in a window's active tab.
- *
- * @param windowId The side panel's window.
- * @returns Nothing of note.
- */
-async function hideInTab(windowId: number): Promise<object> {
-  await askTab(await activeTab(windowId), { type: "hide-originals" }).catch(
-    () => {},
-  );
-  return {};
-}
-
 /** Have every tab check its chat box again, since what's skipped changed. */
 async function recheckTabs(policyVersion?: string): Promise<void> {
   for (const { id } of await chrome.tabs.query({})) {
@@ -237,72 +175,6 @@ async function recheckTabs(policyVersion?: string): Promise<void> {
         ...(policyVersion ? { policyVersion } : {}),
       }).catch(() => {});
   }
-}
-
-/**
- * Save an approved review and put its markers in the chat box, unless the chat
- * box changed since the review was prepared.
- *
- * @returns The vault's status afterwards.
- */
-async function approveReview(): Promise<unknown> {
-  await checkReviewSource();
-  const saved = await forwardVault<Pseudonymized>({ type: "review-approve" });
-  await applyPseudonyms(saved);
-  return forwardVault({ type: "vault-status" });
-}
-
-/**
- * Save one reviewed value and put its marker in the chat box, unless the chat
- * box changed since the review was prepared, then review the values left.
- *
- * @param index The value's place in the review.
- * @returns The vault's status afterwards.
- */
-async function markSensitive(index: number): Promise<unknown> {
-  await checkReviewSource();
-  const saved = await forwardVault<MarkedSensitive>({
-    type: "review-mark-sensitive",
-    index,
-  });
-  await applyPseudonyms(saved);
-  if (saved.remaining > 0) {
-    // Reviewed as the chat box now reads, with the marker in place
-    const { text } = await askTab<{ text: string | null }>(saved.tabId, {
-      type: "chat-text",
-    });
-    if (text !== null)
-      await forwardVault({ type: "pseudonymize", text, tabId: saved.tabId });
-  }
-  return forwardVault({ type: "vault-status" });
-}
-
-/** Drop the review if its chat box no longer has the text it was found in. */
-async function checkReviewSource(): Promise<void> {
-  const { source } = await forwardVault<{ source: ReviewSource | null }>({
-    type: "review-source",
-  });
-  if (!source) throw coded("no_review");
-  const { text } = await askTab<{ text: string | null }>(source.tabId, {
-    type: "chat-text",
-  });
-  if (text !== source.text) {
-    await forwardVault({ type: "review-cancel" });
-    throw coded("chat_box_changed");
-  }
-}
-
-/**
- * Have the tab put saved markers in its chat box.
- *
- * @param saved The tab, the text they were found in, and the edits.
- */
-async function applyPseudonyms(saved: Pseudonymized): Promise<void> {
-  await askTab(saved.tabId, {
-    type: "apply-pseudonyms",
-    before: saved.text,
-    response: saved.response,
-  });
 }
 
 /**
@@ -356,17 +228,9 @@ async function handlePanel(request: PanelRequest): Promise<unknown> {
         : { type: "pdf-check", draft: request.draft },
     );
   }
-  if (request.type === "review-approve") return approveReview();
-  if (request.type === "review-mark-sensitive")
-    return markSensitive(request.index);
-  if (request.type === "restore-latest") return restoreLatest(request.windowId);
-  if (request.type === "hide-originals") return hideInTab(request.windowId);
   if (request.type === "update-status") return { ready: await updateWaiting() };
   // A value marked not sensitive, or no longer, changes what open chats count
-  if (
-    request.type === "review-not-sensitive" ||
-    request.type === "choice-clear"
-  ) {
+  if (request.type === "choice-clear") {
     let policyVersion: string | undefined;
     try {
       const status = await forwardVault<VaultStatus>(request);
@@ -434,13 +298,7 @@ const PANEL_REQUESTS = new Set<string>([
   "vault-delete",
   "forget-original",
   "device-forget",
-  "review-approve",
-  "review-cancel",
-  "review-mark-sensitive",
-  "review-not-sensitive",
   "choice-clear",
-  "restore-latest",
-  "hide-originals",
 ]);
 
 /**
