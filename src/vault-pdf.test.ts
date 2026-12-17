@@ -425,3 +425,20 @@ test("PDF review fails if the vault locks while scanning", async () => {
   release();
   await expect(pending).rejects.toMatchObject({ code: "vault_unavailable" });
 });
+
+test("PDF preview discards an open chat review", async () => {
+  const routing = await createVault(env);
+  await env.host.preview(TEXT, DEFAULT_SETTINGS, 7, 1, "policy");
+  expect(env.host.status(routing).review).not.toBeNull();
+  const discardsBefore = env.owner.discards;
+
+  await env.host.pdfPreview(
+    await pdfChunksForTest(),
+    PDF_DRAFT,
+    DEFAULT_SETTINGS,
+    "policy",
+  );
+
+  expect(env.owner.discards).toBe(discardsBefore + 1);
+  expect(env.host.status(routing).review).toBeNull();
+});
