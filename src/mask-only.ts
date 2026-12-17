@@ -7,6 +7,7 @@ import { customEdit } from "./pdf-custom";
  */
 
 import {
+  applyEdits,
   coded,
   type ApplyResponse,
   type KeepPlace,
@@ -124,12 +125,8 @@ export class MaskOnly {
       .toSorted((a, b) => a.start - b.start);
     if (!edits.length) throw coded("nothing_found");
     this.held = null;
-    let result = text;
-    for (const edit of edits.toReversed())
-      result =
-        result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
     return {
-      text: result,
+      text: applyEdits(text, edits),
       edits,
       applied: true,
       replaced: 0,
@@ -308,11 +305,7 @@ export class MaskOnlyPdf {
               replacement: item.marker,
             })),
         ].toSorted((a, b) => a.start - b.start);
-        let text = chunk.text;
-        for (const edit of edits.toReversed())
-          text =
-            text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
-        return { id: chunk.id, text, edits };
+        return { id: chunk.id, text: applyEdits(chunk.text, edits), edits };
       }),
     };
     this.held = { response, draftKey: JSON.stringify(draft) };

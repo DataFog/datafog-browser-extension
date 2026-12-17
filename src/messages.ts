@@ -292,6 +292,21 @@ export interface RedactEdit {
   replacement: string;
 }
 
+/**
+ * Apply non-overlapping edits, sorted by ascending `start` offset, to text.
+ *
+ * @param text The original text.
+ * @param edits Edits sorted by ascending `start`.
+ * @returns The edited text.
+ */
+export function applyEdits(text: string, edits: readonly RedactEdit[]): string {
+  let result = text;
+  for (const edit of edits.toReversed())
+    result =
+      result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
+  return result;
+}
+
 export interface ApplyResponse extends RedactResponse {
   applied: true;
   replaced: number;

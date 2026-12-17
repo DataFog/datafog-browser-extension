@@ -48,7 +48,7 @@ import type {
   VaultRouting,
   VaultStatus,
 } from "./messages";
-import { coded, codeOf } from "./messages";
+import { applyEdits, coded, codeOf } from "./messages";
 import { isolateFailures } from "./isolate";
 import { sameChecks, type Settings } from "./settings";
 import { identityOf, type Devices } from "./device";
@@ -165,10 +165,7 @@ function editsOf(preview: WorkspacePreview, source: string): RedactResponse {
     }))
     .toSorted((a, b) => a.start - b.start);
   // The preview's own text may hold filler where a placeholder was hidden
-  let text = source;
-  for (const edit of edits.toReversed())
-    text = text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
-  return { text, edits };
+  return { text: applyEdits(source, edits), edits };
 }
 
 /**
@@ -574,13 +571,11 @@ export class VaultHost<V extends Vault = Vault> {
             ...editsOf(preview, chunks[index].text).edits,
             ...redactions[index],
           ].toSorted((a, b) => a.start - b.start);
-          let text = chunks[index].text;
-          for (const edit of edits.toReversed())
-            text =
-              text.slice(0, edit.start) +
-              edit.replacement +
-              text.slice(edit.end);
-          return { id: chunks[index].id, text, edits };
+          return {
+            id: chunks[index].id,
+            text: applyEdits(chunks[index].text, edits),
+            edits,
+          };
         }),
       };
       this.pdfReservation = {
@@ -930,12 +925,8 @@ export class VaultHost<V extends Vault = Vault> {
     const combined = [...response.edits, ...redactions].toSorted(
       (a, b) => a.start - b.start,
     );
-    let result = text;
-    for (const edit of combined.toReversed())
-      result =
-        result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
     return {
-      text: result,
+      text: applyEdits(text, combined),
       edits: combined,
       applied: true,
       saved: planned.length > 0,

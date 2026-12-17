@@ -4,7 +4,7 @@
 
 import { expect, test } from "vitest";
 
-import { coded, codeOf, toError } from "./messages";
+import { applyEdits, coded, codeOf, toError } from "./messages";
 
 test("reports a Core error's catalog code with its specific failure", () => {
   const error = Object.assign(new Error("The findings overlap."), {
@@ -39,4 +39,16 @@ test("coded builds an Error carrying only the given code", () => {
   expect(error.code).toBe("vault_locked");
   expect(codeOf(error)).toBe("vault_locked");
   expect(toError(error)).toEqual({ error: "vault_locked" });
+});
+
+test("applyEdits replaces spans sorted by start without mutating edits", () => {
+  const edits = [
+    { start: 4, end: 10, replacement: "[EMAIL]" },
+    { start: 15, end: 21, replacement: "[[EMAIL_1]]" },
+  ];
+  expect(applyEdits("Ask a@b.co and c@d.co!", edits)).toBe(
+    "Ask [EMAIL] and [[EMAIL_1]]!",
+  );
+  expect(edits.map((edit) => edit.start)).toEqual([4, 15]);
+  expect(applyEdits("unchanged", [])).toBe("unchanged");
 });
