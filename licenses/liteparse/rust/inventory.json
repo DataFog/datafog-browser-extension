@@ -6034,16 +6034,16 @@
   },
   {
     "name": "serde_json",
-    "version": "1.0.151",
-    "source": "https://static.crates.io/crates/serde_json/serde_json-1.0.151.crate",
-    "checksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+    "version": "1.0.157",
+    "source": "https://static.crates.io/crates/serde_json/serde_json-1.0.157.crate",
+    "checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
     "notices": [
       {
-        "originalPath": "licenses/liteparse/rust/serde_json-1.0.151/LICENSE-APACHE",
+        "originalPath": "licenses/liteparse/rust/serde_json-1.0.157/LICENSE-APACHE",
         "text": "texts/62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a.txt"
       },
       {
-        "originalPath": "licenses/liteparse/rust/serde_json-1.0.151/LICENSE-MIT",
+        "originalPath": "licenses/liteparse/rust/serde_json-1.0.157/LICENSE-MIT",
         "text": "texts/23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3.txt"
       }
     ]

@@ -1,9 +1,9 @@
 # Local PDF extraction notices
 
-This extension bundles @llamaindex/liteparse-wasm 2.21.5, Apache License 2.0,
-source revision 0c42cb4c658aecc11ebc3070478702cc1d4779c7. The complete license
+This extension bundles @llamaindex/liteparse-wasm 2.23.3, Apache License 2.0,
+source revision 11a004267b7c3733c55ce957baddb50ef6a512f7. The complete license
 is supplied in licenses/liteparse/LICENSE and pdf/LITEPARSE-LICENSE.txt.
-Source: https://github.com/run-llama/liteparse/tree/0c42cb4c658aecc11ebc3070478702cc1d4779c7
+Source: https://github.com/run-llama/liteparse/tree/11a004267b7c3733c55ce957baddb50ef6a512f7
 
 OCRia-nano-1 model release v1.0.0, copyright LlamaIndex, Inc., is supplied under
 its custom OCRia-nano-1 MODEL LICENSE, reproduced without modification at
@@ -15,8 +15,8 @@ Source: https://huggingface.co/llamaindex/OCRia-nano-1/tree/v1.0.0
 
 Only the detector, script router, Latin recognizer and associated metadata are
 bundled. LayoutNet and CJK/RTL/world recognizers are disabled. Build-time SHA-256
-checks and LiteParse's runtime verification enforce release-compatible model
-bytes. The worker loads these assets locally.
+checks enforce the exact v1.0.0 model bytes. LiteParse 2.23.3 pins OCRia 1.5,
+which isn't bundled. The worker loads these assets locally.
 
 PDF processing runs lazily in a dedicated local module worker, in single-page
 batches. Cancellation terminates the worker and releases its document/model
@@ -31,7 +31,7 @@ Synthetic fixtures under e2e/pdf-fixtures were generated for this project; they
 contain invented names/addresses and a reserved example.com email. No customer
 documents or third-party PDF fixtures are redistributed.
 
-Embedded PDFium chromium/8172 and its bundled fonts/libraries have their original
+Embedded PDFium chromium/8193 and its bundled fonts/libraries have their original
 notices in licenses/liteparse/pdfium. Rust dependency notices and pinned source
 inventory are retained in licenses/liteparse/rust; this conservative inventory
 also includes optional/native/build dependencies not used by the WASM target.
