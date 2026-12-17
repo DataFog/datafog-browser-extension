@@ -129,6 +129,27 @@ export function rampartFindings(
   return merged;
 }
 
+/** The most times one check reads the text, hiding what it found before. */
+const MAX_PASSES = 4;
+
+/**
+ * The text with each range replaced by spaces, so places don't move.
+ *
+ * @param text The text.
+ * @param ranges The ranges to hide.
+ * @returns The text with those ranges blank.
+ */
+function blank(
+  text: string,
+  ranges: readonly { start: number; end: number }[],
+): string {
+  let result = text;
+  for (const { start, end } of ranges)
+    result =
+      result.slice(0, start) + " ".repeat(end - start) + result.slice(end);
+  return result;
+}
+
 export class RampartSession implements ModelSession {
   status = "ready";
   private sequence = 0;
@@ -189,12 +210,30 @@ export class RampartSession implements ModelSession {
       [...entities],
       config.deny?.map((entry) => entry.phrase),
     );
-    return {
-      findings: [
-        ...rules,
-        ...rampartFindings(text, await this.request(text), entities),
-      ],
-    };
+    // Masking swaps values for placeholders, which the model doesn't see, so
+    // the next check reads the text with those values gone. Read it that way
+    // now, hiding each value found, until nothing new turns up. The first
+    // read sees the rules' values, as an address needs its ZIP code.
+    const ruled = rules.map((finding) => finding.utf16Range);
+    const hidden: Finding["utf16Range"][] = [];
+    const found: Finding[] = [];
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      const spans = (await this.request(blank(text, hidden))).filter(
+        (span) =>
+          !hidden.some(
+            (range) => span.start < range.end && span.end > range.start,
+          ),
+      );
+      const more = rampartFindings(text, spans, entities);
+      found.push(...more);
+      const newly = [
+        ...(pass === 0 ? ruled : []),
+        ...more.map((finding) => finding.utf16Range),
+      ];
+      if (!newly.length) break;
+      hidden.push(...newly);
+    }
+    return { findings: [...rules, ...found] };
   }
   private fail(): void {
     this.status = "error";

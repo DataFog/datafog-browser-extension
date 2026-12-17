@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Span } from "@nationaldesignstudio/rampart";
+import type { Finding } from "@datafog/wasm";
+import { scanRules } from "./detect";
 import { rampartFindings, RampartSession } from "./rampart";
 
 vi.mock("./detect", () => ({
@@ -170,4 +172,91 @@ test("rejects immediately when scanning a closed RampartSession", async () => {
     "rampart_failed",
   );
   expect(posted).toBe(countBefore);
+});
+
+/**
+ * Open a session whose model answers each text with `answer`.
+ *
+ * @param answer The spans the model finds in a text.
+ * @returns The session and every text the model was given.
+ */
+async function sessionAnswering(
+  answer: (text: string) => Span[],
+): Promise<{ session: RampartSession; seen: string[] }> {
+  const seen: string[] = [];
+  class FakeWorker extends EventTarget {
+    postMessage(data: { id: number; text: string }) {
+      if (data.id > 0) seen.push(data.text);
+      const spans = data.id === 0 ? [] : answer(data.text);
+      queueMicrotask(() =>
+        this.dispatchEvent(
+          new MessageEvent("message", { data: { id: data.id, spans } }),
+        ),
+      );
+    }
+    terminate() {}
+  }
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("chrome", {
+    runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
+  });
+  return { session: await RampartSession.open(), seen };
+}
+
+test("finds in one check what the model sees only once other values are hidden", async () => {
+  const text = "Ann Lee wrote to Bob Kim.";
+  // Like the real model, Bob is clear only once Ann is out of the way
+  const { session, seen } = await sessionAnswering((input) =>
+    input.includes("Ann")
+      ? [span(input, "Ann", "GIVEN_NAME"), span(input, "Lee", "SURNAME")]
+      : input.includes("Bob")
+        ? [span(input, "Bob", "GIVEN_NAME"), span(input, "Kim", "SURNAME")]
+        : [],
+  );
+  const { findings } = await session.scan(text, { entities: ["PERSON"] });
+  expect(findings.map((finding) => finding.matchedText)).toEqual([
+    "Ann Lee",
+    "Bob Kim",
+  ]);
+  expect(seen).toEqual([
+    text,
+    "        wrote to Bob Kim.",
+    "        wrote to        .",
+  ]);
+});
+
+test("hides values the rules found from the model after its first read", async () => {
+  const text = "Ann at ann@example.com";
+  const email = "ann@example.com";
+  const start = text.indexOf(email);
+  const range = { start, end: start + email.length };
+  const found: Finding = {
+    entityType: "EMAIL",
+    matchedText: email,
+    detectorName: "test",
+    utf16Range: range,
+    byteRange: range,
+    codepointRange: range,
+  };
+  vi.mocked(scanRules).mockResolvedValueOnce([found]);
+  const { session, seen } = await sessionAnswering(() => []);
+  await session.scan(text, { entities: ["PERSON", "EMAIL"] });
+  expect(seen).toEqual([text, "Ann at " + " ".repeat(email.length)]);
+});
+
+test("reads the text at most four times in one check", async () => {
+  const text = "Ann Bea Cal Dee Eve Fay";
+  // Always finds the first name still showing
+  const { session, seen } = await sessionAnswering((input) => {
+    const name = input.match(/[A-Z][a-z]+/)?.[0];
+    return name ? [span(input, name, "GIVEN_NAME")] : [];
+  });
+  const { findings } = await session.scan(text, { entities: ["PERSON"] });
+  expect(findings.map((finding) => finding.matchedText)).toEqual([
+    "Ann",
+    "Bea",
+    "Cal",
+    "Dee",
+  ]);
+  expect(seen).toHaveLength(4);
 });
