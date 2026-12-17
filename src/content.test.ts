@@ -2700,3 +2700,74 @@ test("rebinds within one frame when the old composer stays in the DOM but become
   );
   expect(pressEnter(nextBox)).toBe(false);
 });
+
+test("choosing Always flag sends always-flag and shows a message if saving fails", async () => {
+  const seen: Request[] = [];
+  const box = await start(async (request) => {
+    seen.push(request);
+    if (request.type === "scan") {
+      const hasPhrase = request.phrases?.includes("Project Atlas");
+      return {
+        seq: request.seq,
+        enabled: true,
+        blockSends: false,
+        counts: hasPhrase ? { CUSTOM: 1 } : {},
+        previewId: hasPhrase ? "p-flag" : undefined,
+        findings: hasPhrase
+          ? [
+              {
+                entityType: "CUSTOM",
+                original: "Project Atlas",
+                marker: "[[CUSTOM_A]]",
+                start: 0,
+                end: 13,
+                action: "replace",
+                kept: false,
+              },
+            ]
+          : [],
+      };
+    }
+    if (request.type === "apply") {
+      return {
+        text: "[[CUSTOM_A]] is secret",
+        edits: [{ start: 0, end: 13, replacement: "[[CUSTOM_A]]" }],
+        applied: true,
+        replaced: 1,
+        redacted: 0,
+        saved: true,
+      };
+    }
+    if (request.type === "always-flag") return { error: "vault_unavailable" };
+    return {};
+  });
+
+  await type(box, "Project Atlas is secret");
+  badge().dot.click();
+  const root = document.querySelector("datafog-badge")!.shadowRoot!;
+  const addInput = root.querySelector<HTMLInputElement>(".maskadd input")!;
+  addInput.value = "Project Atlas";
+  addInput.dispatchEvent(new Event("input", { bubbles: true }));
+  root
+    .querySelector<HTMLFormElement>(".maskadd")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.advanceTimersByTimeAsync(0);
+
+  const checkbox = root.querySelector<HTMLInputElement>(
+    '.flagopt input[type="checkbox"]',
+  )!;
+  checkbox.checked = true;
+  checkbox.dispatchEvent(new Event("change"));
+
+  panelButton("pseudonymize").click();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(seen).toContainEqual({
+    type: "always-flag",
+    phrases: ["Project Atlas"],
+  });
+  expect(seen.map((request) => request.type)).not.toContain("settings-save");
+  expect(root.querySelector(".progress")!.textContent).toContain(
+    "Couldn't save Always flag. Add the phrase in settings.",
+  );
+});
