@@ -6,6 +6,7 @@
  */
 
 import type { KeyProvider, ProviderIdentity } from "@datafog/fogvault-browser";
+import { coded } from "./messages";
 
 /** How long a remembered device unlocks the vault, as the ADR sets. */
 export const REMEMBER_MS = 30 * 24 * 60 * 60_000;
@@ -90,16 +91,6 @@ export function identityOf(keyId: string): ProviderIdentity {
 }
 
 /**
- * An error carrying only a code.
- *
- * @param code The code.
- * @returns The error.
- */
-function failure(code: string): Error {
-  return Object.assign(new Error(code), { code });
-}
-
-/**
  * The FogVault provider for one device key: AES-GCM, bound to FogVault's
  * authenticated context. A forgotten key can't unwrap.
  *
@@ -111,7 +102,7 @@ function providerFor(record: DeviceRecord): KeyProvider {
     identity: identityOf(record.keyId),
     capability: "NonExportableOperation",
     async wrapSeed(context, seed) {
-      if (!record.key) throw failure("device_forgotten");
+      if (!record.key) throw coded("device_forgotten");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const plain = new Uint8Array(seed);
       const sealed = new Uint8Array(
@@ -132,7 +123,7 @@ function providerFor(record: DeviceRecord): KeyProvider {
       return wrapped;
     },
     async unwrapSeed(context, wrapped) {
-      if (!record.key) throw failure("device_forgotten");
+      if (!record.key) throw coded("device_forgotten");
       return new Uint8Array(
         await crypto.subtle.decrypt(
           {
@@ -157,7 +148,7 @@ function providerFor(record: DeviceRecord): KeyProvider {
 function settle<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.addEventListener("success", () => resolve(request.result));
-    request.addEventListener("error", () => reject(failure("device_storage")));
+    request.addEventListener("error", () => reject(coded("device_storage")));
   });
 }
 
@@ -179,11 +170,9 @@ export class DeviceKeys implements Devices {
         request.result.createObjectStore(SETTINGS);
       });
       request.addEventListener("success", () => resolve(request.result));
-      request.addEventListener("error", () =>
-        reject(failure("device_storage")),
-      );
+      request.addEventListener("error", () => reject(coded("device_storage")));
       request.addEventListener("blocked", () =>
-        reject(failure("device_storage")),
+        reject(coded("device_storage")),
       );
     });
   }
@@ -209,10 +198,10 @@ export class DeviceKeys implements Devices {
       const done = new Promise((resolve, reject) => {
         transaction.addEventListener("complete", resolve);
         transaction.addEventListener("error", () =>
-          reject(failure("device_storage")),
+          reject(coded("device_storage")),
         );
         transaction.addEventListener("abort", () =>
-          reject(failure("device_storage")),
+          reject(coded("device_storage")),
         );
       });
       const result = await work({
@@ -336,7 +325,7 @@ export class DeviceKeys implements Devices {
     const key = this.records.find(
       (record) => record.keyId === envelope.keyId,
     )?.key;
-    if (!key) throw failure("preferences_key_missing");
+    if (!key) throw coded("preferences_key_missing");
     try {
       const bytes = await crypto.subtle.decrypt(
         {
@@ -354,14 +343,14 @@ export class DeviceKeys implements Devices {
         plain.fill(0);
       }
     } catch {
-      throw failure("preferences_unavailable");
+      throw coded("preferences_unavailable");
     }
   }
 
   /** A committed and verified envelope precedes every effective policy change. */
   async writePreferences(value: unknown): Promise<void> {
     const record = this.records.find((item) => item.key);
-    if (!record?.key) throw failure("preferences_key_missing");
+    if (!record?.key) throw coded("preferences_key_missing");
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const plain = new TextEncoder().encode(JSON.stringify(value));
     let ciphertext: ArrayBuffer;
@@ -384,7 +373,7 @@ export class DeviceKeys implements Devices {
       ),
     );
     if (JSON.stringify(await this.readPreferences()) !== JSON.stringify(value))
-      throw failure("preferences_verification_failed");
+      throw coded("preferences_verification_failed");
   }
 
   async forget(): Promise<void> {

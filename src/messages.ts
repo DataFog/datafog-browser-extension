@@ -311,6 +311,16 @@ export interface ErrorResponse {
 }
 
 /**
+ * An error carrying only a code, as every response does.
+ *
+ * @param code The error code.
+ * @returns The error.
+ */
+export function coded(code: string): Error & { code: string } {
+  return Object.assign(new Error(code), { code });
+}
+
+/**
  * The code of a thrown error. A Core error reports its catalog code with
  * the specific failure after it, such as
  * `review.overlapping_findings (review_conflict)`.

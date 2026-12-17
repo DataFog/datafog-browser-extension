@@ -48,7 +48,7 @@ import type {
   VaultRouting,
   VaultStatus,
 } from "./messages";
-import { codeOf } from "./messages";
+import { coded, codeOf } from "./messages";
 import { isolateFailures } from "./isolate";
 import { sameChecks, type Settings } from "./settings";
 import { identityOf, type Devices } from "./device";
@@ -214,16 +214,6 @@ function labelOf(marker: string): string {
 }
 
 /**
- * An error carrying only a code, as every response does.
- *
- * @param code The code.
- * @returns The error.
- */
-function failure(code: string): Error {
-  return Object.assign(new Error(code), { code });
-}
-
-/**
  * Where a review finding is in its text, as the chat box counts.
  *
  * @param text The text.
@@ -364,17 +354,17 @@ export class VaultHost<V extends Vault = Vault> {
   async automaticAccess(routing: VaultRouting | null): Promise<void> {
     this.automatic = true;
     clearTimeout(this.idle);
-    if (!routing) throw failure("no_vault");
+    if (!routing) throw coded("no_vault");
     if (this.owner && !this.owner.closed) return;
     // Retain legacy keys even when an old pause/expiry prevented use. They are
     // promoted only after a successful unwrap; no credential is fabricated.
     await this.unlockWithDevice(routing);
-    if (!this.owner || this.owner.closed) throw failure("vault_key_missing");
+    if (!this.owner || this.owner.closed) throw coded("vault_key_missing");
     await this.deps.devices.promote?.();
   }
 
   async allowValue(entityType: string, value: string): Promise<void> {
-    if (!this.owner || this.owner.closed) throw failure("vault_unavailable");
+    if (!this.owner || this.owner.closed) throw coded("vault_unavailable");
     this.drop();
     await this.saveChoice(this.owner, entityType, value, "not_sensitive");
     this.deps.notify();
@@ -397,13 +387,12 @@ export class VaultHost<V extends Vault = Vault> {
     settings: Settings,
   ): Promise<{ findings: PdfFinding[]; unresolved: UnresolvedSpan[] }> {
     const owner = this.owner;
-    if (!owner || owner.closed) throw failure("vault_unavailable");
+    if (!owner || owner.closed) throw coded("vault_unavailable");
     const found = await (this.deps.pdfFindings ?? this.deps.findings)(
       text,
       settings,
     );
-    if (owner !== this.owner || owner.closed)
-      throw failure("vault_unavailable");
+    if (owner !== this.owner || owner.closed) throw coded("vault_unavailable");
     // Core selects nothing while any conflict remains, so treat one as failing
     const review = async (items: WorkspaceFinding[]) => {
       const result = owner.review({
@@ -411,7 +400,7 @@ export class VaultHost<V extends Vault = Vault> {
         scannerFindings: items,
         userSelections: [],
       });
-      if (result.conflicts.length) throw failure("pdf_conflicting_findings");
+      if (result.conflicts.length) throw coded("pdf_conflicting_findings");
       return result;
     };
     const { result, failed } = await isolateFailures(found, review);
@@ -447,7 +436,7 @@ export class VaultHost<V extends Vault = Vault> {
     owner: Owner,
     inputs: Parameters<Owner["prepareBatch"]>[0],
   ) {
-    if (!manualCapable(owner)) throw failure("pdf_review_expired");
+    if (!manualCapable(owner)) throw coded("pdf_review_expired");
     return owner.prepareRestoreOnlyBatch(inputs, this.deps.randomId());
   }
   /** Reserve a whole file in one Core batch; this does not commit any mapping. */
@@ -458,7 +447,7 @@ export class VaultHost<V extends Vault = Vault> {
     policyVersion: string,
   ): Promise<PdfPreviewResponse> {
     const owner = this.owner;
-    if (!owner || owner.closed) throw failure("vault_unavailable");
+    if (!owner || owner.closed) throw coded("vault_unavailable");
     if (
       !Array.isArray(chunks) ||
       !chunks.length ||
@@ -473,7 +462,7 @@ export class VaultHost<V extends Vault = Vault> {
       ) ||
       chunks.reduce((total, chunk) => total + chunk.text.length, 0) > 1_000_000
     )
-      throw failure("pdf_review_expired");
+      throw coded("pdf_review_expired");
     const inputs: { text: string; findings: WorkspaceFinding[] }[] = [];
     validateManual(chunks);
     const redactions: RedactEdit[][] = [];
@@ -498,7 +487,7 @@ export class VaultHost<V extends Vault = Vault> {
             ),
         )
       )
-        throw failure("pdf_review_expired");
+        throw coded("pdf_review_expired");
       const manual = chunk.manual ?? [];
       const active = chunk.findings.filter(
         (f) => !manual.some((m) => covers(m, f)),
@@ -518,7 +507,7 @@ export class VaultHost<V extends Vault = Vault> {
         }));
       const selected = manual.filter((m) => m.action === "replace");
       if (selected.length && !manualCapable(owner))
-        throw failure("pdf_review_expired");
+        throw coded("pdf_review_expired");
       replaced += findings.length + selected.length;
       inputs.push({
         text: chunk.text,
@@ -556,8 +545,7 @@ export class VaultHost<V extends Vault = Vault> {
           })),
       ]);
     }
-    if (owner !== this.owner || owner.closed)
-      throw failure("vault_unavailable");
+    if (owner !== this.owner || owner.closed) throw coded("vault_unavailable");
     this.drop();
     const reversible = chunks.some((c) =>
       c.manual?.some((m) => m.action === "replace"),
@@ -577,8 +565,7 @@ export class VaultHost<V extends Vault = Vault> {
     );
     try {
       const previews = plan.previews();
-      if (previews.length !== chunks.length)
-        throw failure("pdf_review_expired");
+      if (previews.length !== chunks.length) throw coded("pdf_review_expired");
       const response: PdfPreviewResponse = {
         previewId: crypto.randomUUID(),
         policyVersion,
@@ -628,7 +615,7 @@ export class VaultHost<V extends Vault = Vault> {
       reserved.draftKey !== JSON.stringify(draft) ||
       !sameChecks(reserved.settings, settings)
     )
-      throw failure("pdf_review_expired");
+      throw coded("pdf_review_expired");
     this.pdfReservation = null;
     if (reserved.replaced) await this.save(owner, reserved.plan);
     else reserved.plan.discard();
@@ -661,7 +648,7 @@ export class VaultHost<V extends Vault = Vault> {
     ) {
       await this.pseudonymize(text, tabId, settings);
     }
-    if (this.error && this.error !== "nothing_found") throw failure(this.error);
+    if (this.error && this.error !== "nothing_found") throw coded(this.error);
     const findings =
       (this.review?.all?.items ?? this.review?.items)?.map((item) => ({
         ...item,
@@ -736,7 +723,7 @@ export class VaultHost<V extends Vault = Vault> {
       this.reservation.policyVersion !== policyVersion ||
       !sameChecks(review.settings, settings)
     )
-      throw failure("preview_expired");
+      throw coded("preview_expired");
     const reservation = this.reservation;
     const all = review.all ?? { items: review.items, ranges: review.ranges };
     if (
@@ -752,13 +739,13 @@ export class VaultHost<V extends Vault = Vault> {
           ),
       )
     )
-      throw failure("selection_invalid");
+      throw coded("selection_invalid");
     const modes = [...keep, ...redactions];
     if (
       new Set(modes.map((place) => `${place.start}:${place.end}`)).size !==
       modes.length
     )
-      throw failure("selection_invalid");
+      throw coded("selection_invalid");
     const items = all.items.map<ReviewItem>((item) => ({
       ...item,
       kept: keep.some(
@@ -812,7 +799,7 @@ export class VaultHost<V extends Vault = Vault> {
     try {
       const preview = plan.preview();
       if (preview.transformations.length !== chosen.length)
-        throw failure("preview_expired");
+        throw coded("preview_expired");
       for (const change of preview.transformations) {
         const item = items.find(
           (candidate) =>
@@ -820,7 +807,7 @@ export class VaultHost<V extends Vault = Vault> {
             candidate.start === change.sourceUtf16Range.start &&
             candidate.end === change.sourceUtf16Range.end,
         );
-        if (!item) throw failure("preview_expired");
+        if (!item) throw coded("preview_expired");
         item.marker = preview.text.slice(
           change.outputUtf16Range.start,
           change.outputUtf16Range.end,
@@ -845,11 +832,11 @@ export class VaultHost<V extends Vault = Vault> {
   /** Retire one exact saved marker through Core's durable commit boundary. */
   async forget(marker: string): Promise<void> {
     const owner = this.owner;
-    if (!owner || owner.closed) throw failure("vault_unavailable");
+    if (!owner || owner.closed) throw coded("vault_unavailable");
     const code = /^\[\[[A-Z][A-Z0-9_]*_([0-9A-HJKMNP-TV-Z]{6})\]\]$/.exec(
       marker,
     )?.[1];
-    if (!code) throw failure("invalid_marker");
+    if (!code) throw coded("invalid_marker");
     this.drop();
     await this.save(owner, owner.prepareForget([code], this.deps.randomId()));
     this.deps.notify();
@@ -871,12 +858,12 @@ export class VaultHost<V extends Vault = Vault> {
         this.reservation.policyVersion !== policyVersion ||
         !sameChecks(this.review.settings, settings)
       )
-        throw failure("preview_expired");
+        throw coded("preview_expired");
     } else {
       await this.pseudonymize(text, tabId, settings);
     }
     if (!this.review || this.review.items.length === 0)
-      throw failure(this.error ?? "nothing_found");
+      throw coded(this.error ?? "nothing_found");
     const saved = await this.approve(settings);
     this.reservation = null;
     return { ...saved.response, saved: true };
@@ -901,7 +888,7 @@ export class VaultHost<V extends Vault = Vault> {
       this.reservation.policyVersion !== policyVersion ||
       !sameChecks(review.settings, settings)
     )
-      throw failure("preview_expired");
+      throw coded("preview_expired");
     const items = review.all?.items ?? review.items;
     const redactions: RedactEdit[] = items
       .filter((item) => item.action === "redact")
@@ -914,7 +901,7 @@ export class VaultHost<V extends Vault = Vault> {
     const edits = [...planned, ...redactions].toSorted(
       (a, b) => a.start - b.start,
     );
-    if (!edits.length) throw failure("nothing_found");
+    if (!edits.length) throw coded("nothing_found");
     if (
       edits.some(
         (edit, index) =>
@@ -926,7 +913,7 @@ export class VaultHost<V extends Vault = Vault> {
           (index > 0 && edits[index - 1].end > edit.start),
       )
     )
-      throw failure("selection_invalid");
+      throw coded("selection_invalid");
     let response: RedactResponse;
     if (planned.length)
       response = await this.replace(
@@ -978,7 +965,7 @@ export class VaultHost<V extends Vault = Vault> {
    */
   async clearChoice(choice: ValueChoice): Promise<void> {
     const owner = this.owner;
-    if (!owner || owner.closed) throw failure("vault_locked");
+    if (!owner || owner.closed) throw coded("vault_locked");
     if (this.review) {
       this.waiting = again(this.review);
       this.drop();
@@ -1137,7 +1124,7 @@ export class VaultHost<V extends Vault = Vault> {
       this.deps.notify();
     } catch {
       // Preserve keys on corruption/transient failures: retries must be safe.
-      throw failure("vault_access_failed");
+      throw coded("vault_access_failed");
     }
   }
 
@@ -1179,7 +1166,7 @@ export class VaultHost<V extends Vault = Vault> {
     routing: VaultRouting | null,
     remember: boolean,
   ): Promise<CreatedVault> {
-    if (routing) throw failure("vault_exists");
+    if (routing) throw coded("vault_exists");
     const hadDevice = Boolean(
       this.deps.devices.existing?.() ||
       this.deps.devices.active(this.deps.now()) ||
@@ -1284,7 +1271,7 @@ export class VaultHost<V extends Vault = Vault> {
   /** Existing extension-only Originals list. No chat request may use this lookup. */
   localOriginal(marker: string): RestoredValue | undefined {
     const owner = this.owner;
-    if (!owner || owner.closed) throw failure("vault_locked");
+    if (!owner || owner.closed) throw coded("vault_locked");
     this.touch();
     if (!/^\[\[[A-Z0-9_]+\]\]$/.test(marker)) return undefined;
     const original = owner.restoreReport(marker).text;
@@ -1294,7 +1281,7 @@ export class VaultHost<V extends Vault = Vault> {
   }
 
   restore(text: string): RestoredWithValues {
-    if (SCOPED_RESTORATION) throw failure("unverified_conversation");
+    if (SCOPED_RESTORATION) throw coded("unverified_conversation");
     return this.readOriginals(text);
   }
 
@@ -1308,7 +1295,7 @@ export class VaultHost<V extends Vault = Vault> {
    */
   private readOriginals(text: string): RestoredWithValues {
     const owner = this.owner;
-    if (!owner || owner.closed) throw failure("vault_locked");
+    if (!owner || owner.closed) throw coded("vault_locked");
     this.touch();
     const values: RestoredValue[] = [];
     for (const marker of new Set(text.match(/\[\[[A-Z0-9_]+\]\]/g))) {
@@ -1380,12 +1367,12 @@ export class VaultHost<V extends Vault = Vault> {
   async approve(settings: Settings): Promise<Pseudonymized> {
     const review = this.review;
     const owner = this.owner;
-    if (!review || !owner) throw failure("no_review");
+    if (!review || !owner) throw coded("no_review");
     if (!sameChecks(review.settings, settings)) {
       this.drop();
       this.error = "settings_changed";
       this.deps.notify();
-      throw failure("settings_changed");
+      throw coded("settings_changed");
     }
     this.review = null;
     const saved = await this.save(owner, review.plan);
