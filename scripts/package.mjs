@@ -65,6 +65,22 @@ export function verifyArchiveEntries(entries) {
 }
 
 /**
+ * List and verify the finished zip, removing it before rethrowing if either
+ * step fails so release/ never keeps an unverified archive.
+ *
+ * @param archive Path to the zip file.
+ * @param list Archive listing function.
+ */
+export function verifyArchive(archive, list = listArchiveEntries) {
+  try {
+    verifyArchiveEntries(list(archive));
+  } catch (error) {
+    rmSync(archive, { force: true });
+    throw error;
+  }
+}
+
+/**
  * Build into an isolated temporary root, package release/datafog-<version>.zip,
  * and verify the finished archive before removing the temporary root.
  *
@@ -91,7 +107,7 @@ export function packageExtension() {
       stdio: "inherit",
     });
     if (!existsSync(out)) throw new Error(`Packaging didn't create ${out}.`);
-    verifyArchiveEntries(listArchiveEntries(out));
+    verifyArchive(out);
     console.log(`Packaged ${path.relative(process.cwd(), out)}`);
     return out;
   } finally {
