@@ -55,7 +55,7 @@ it("builds live fixtures in owned temporary output and preserves installed outpu
     expect(
       JSON.parse(await readFile(path.join(owned, "dist/manifest.json"), "utf8"))
         .name,
-    ).toBe("datafog");
+    ).toBe(JSON.parse(await readFile("manifest.json", "utf8")).name);
     expect(await installedManifest()).toEqual(installed);
     const inode = (await stat(path.join(owned, "dist"))).ino;
     await runNode(["build.mjs", "--output-root", owned]);

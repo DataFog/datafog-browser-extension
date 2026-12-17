@@ -1,6 +1,6 @@
 {
   "name": "datafog-browser-extension",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Local datafog checks for prompts typed into ChatGPT, Claude, Gemini, Grok and DeepSeek",
   "license": "MIT",
