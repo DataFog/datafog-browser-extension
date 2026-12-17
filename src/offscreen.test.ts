@@ -1,6 +1,6 @@
 /** The offscreen boundary serializes encrypted state and fails closed. */
 import { beforeEach, expect, test, vi } from "vitest";
-import { checkFindings, redact, workspaceFindings } from "./detect";
+import { checkFindings, workspaceFindings } from "./detect";
 import type { OffscreenRequest, PdfFinding, Request } from "./messages";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
@@ -42,7 +42,6 @@ vi.mock("./detect", () => ({
   ready: vi.fn(async () => {}),
   checkFindings: vi.fn(async () => ({ counts: { EMAIL: 1 }, unresolved: [] })),
   unresolvedSpans: vi.fn((spans: unknown[]) => spans),
-  redact: vi.fn(async () => ({ text: "[EMAIL]", edits: [] })),
   maskFindings: vi.fn(async (text: string) => ({
     findings: text.includes("a@b.co")
       ? [
@@ -450,17 +449,17 @@ test("encrypted corruption does not fall back to defaults or overwrite data", as
 });
 test("logs codes without prompt content", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.mocked(redact).mockRejectedValueOnce(
+  vi.mocked(checkFindings).mockRejectedValueOnce(
     Object.assign(new Error("a@b.co"), {
       code: "scan.invalid_settings",
       detail: "invalid_configuration",
     }),
   );
-  expect(await forward({ type: "redact", text: "a@b.co" })).toEqual({
+  expect(await forward({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
     error: "scan.invalid_settings (invalid_configuration)",
   });
   expect(warn).toHaveBeenCalledWith(
-    "datafog redact failed: scan.invalid_settings (invalid_configuration)",
+    "datafog scan failed: scan.invalid_settings (invalid_configuration)",
   );
   expect(JSON.stringify(warn.mock.calls)).not.toContain("a@b.co");
   warn.mockRestore();
@@ -552,7 +551,7 @@ test("an ambiguously saved policy revokes its old cache until durable readback r
   expect(state.write).toHaveBeenCalledTimes(2); // Reconciliation reads, never overwrites.
 });
 
-test("selection uses the committed policy and keeps occurrence redaction local", async () => {
+test("selection uses the committed policy", async () => {
   const keep = [{ start: 0, end: 6 }];
   const response = await forward({
     type: "select",
@@ -573,13 +572,6 @@ test("selection uses the committed policy and keeps occurrence redaction local",
     expect.any(String),
     keep,
     undefined,
-  );
-  await forward({ type: "redact", text: "a@b.co", keep });
-  expect(redact).toHaveBeenCalledWith(
-    "a@b.co",
-    expect.any(Object),
-    expect.any(Function),
-    keep,
   );
 });
 

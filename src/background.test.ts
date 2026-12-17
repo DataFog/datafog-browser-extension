@@ -23,7 +23,11 @@ interface Sender {
 }
 
 type Listener = (
-  request: Request | PanelRequest | PanelNotice,
+  request:
+    | Request
+    | PanelRequest
+    | PanelNotice
+    | { type: string; [key: string]: unknown },
   sender: Sender,
   respond: (response: unknown) => void,
 ) => boolean;
@@ -110,7 +114,7 @@ function fromPage(url: string): Sender {
  * @returns The service worker's response.
  */
 function send(
-  request: Request | PanelRequest,
+  request: Request | PanelRequest | { type: string; [key: string]: unknown },
   sender: Sender = { tab: { id: 7, windowId: 3 } },
 ): Promise<unknown> {
   return new Promise((resolve) => listener(request, sender, resolve));
@@ -319,11 +323,25 @@ test("answers and logs a code when the offscreen document fails", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   sendMessage.mockRejectedValueOnce(new Error("a@b.co"));
 
-  expect(await send({ type: "redact", text: "a@b.co" })).toEqual({
+  expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
     error: "datafog_failed",
   });
-  expect(warn).toHaveBeenCalledWith("datafog redact failed: datafog_failed");
+  expect(warn).toHaveBeenCalledWith("datafog scan failed: datafog_failed");
   expect(JSON.stringify(warn.mock.calls)).not.toContain("a@b.co");
+  warn.mockRestore();
+});
+
+test("refuses unknown and removed request types from a content script before forwarding", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  expect(
+    await send({ type: "unknown-request" }, fromPage("https://chatgpt.com/")),
+  ).toEqual({ error: "not_allowed" });
+  expect(
+    await send({ type: "review-approve" }, fromPage("https://chatgpt.com/")),
+  ).toEqual({ error: "not_allowed" });
+  expect(createDocument).not.toHaveBeenCalled();
+  expect(sendMessage).not.toHaveBeenCalled();
   warn.mockRestore();
 });
 
@@ -360,22 +378,19 @@ test("forwards the side panel's requests with the vault's routing", async () => 
 
 test("passes not sensitive choices on from the side panel only", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const mark = { type: "review-not-sensitive", index: 0 } as const;
   const clear = {
     type: "choice-clear",
     entityType: "PERSON",
     value: "Ann",
   } as const;
 
-  expect(await send(mark)).toEqual({ error: "not_allowed" });
   expect(await send(clear)).toEqual({ error: "not_allowed" });
   expect(sendMessage).not.toHaveBeenCalled();
 
   sendMessage.mockResolvedValue({ state: "unlocked" });
-  await send(mark, PANEL);
   await send(clear, PANEL);
   const sent = sendMessage.mock.calls.map(([message]) => message.request);
-  expect(sent).toEqual([mark, clear]);
+  expect(sent).toEqual([clear]);
   warn.mockRestore();
 });
 
@@ -384,33 +399,14 @@ test("has every tab check again once a not sensitive choice changes", async () =
   sendMessage.mockResolvedValue({ state: "unlocked" });
   tabMessage.mockRejectedValueOnce(new Error("no content script"));
 
-  await send({ type: "review-not-sensitive", index: 0 }, PANEL);
-  await vi.waitFor(() =>
-    expect(tabMessage).toHaveBeenCalledWith(8, { type: "recheck" }),
-  );
-  expect(tabMessage).toHaveBeenCalledWith(7, { type: "recheck" });
-
-  tabMessage.mockClear();
   await send(
     { type: "choice-clear", entityType: "PERSON", value: "Ann" },
     PANEL,
   );
-  await vi.waitFor(() => expect(tabMessage).toHaveBeenCalledTimes(2));
-});
-
-test("stores a new vault's routing, and passes on its status", async () => {
-  sendMessage.mockResolvedValueOnce({
-    status: { state: "unlocked" },
-    routing: ROUTING,
-  });
-
-  expect(
-    await send(
-      { type: "vault-create", password: "correct horse", remember: false },
-      PANEL,
-    ),
-  ).toEqual({ state: "unlocked" });
-  expect(setStorage).toHaveBeenCalledWith({ vault: ROUTING });
+  await vi.waitFor(() =>
+    expect(tabMessage).toHaveBeenCalledWith(8, { type: "recheck" }),
+  );
+  expect(tabMessage).toHaveBeenCalledWith(7, { type: "recheck" });
 });
 
 test("forgets the vault's routing once it's deleted", async () => {
@@ -480,175 +476,10 @@ test("replaces directly without opening the side panel", async () => {
   );
 });
 
-/**
- * Answer the offscreen document's vault requests during an approval.
- *
- * @param message The forwarded request.
- * @returns Its response.
- */
-async function offscreenForApproval(
-  message: OffscreenRequest,
-): Promise<unknown> {
-  switch (message.request.type) {
-    case "review-source":
-      return { source: { tabId: 7, text: "a@b.co" } };
-    case "review-approve":
-      return {
-        tabId: 7,
-        text: "a@b.co",
-        response: { text: "[[EMAIL_7KQ4ZM]]", edits: [] },
-      };
-    default:
-      return { state: "unlocked" };
-  }
-}
-
-test("saves an approved review and has the tab apply it", async () => {
-  sendMessage.mockImplementation(offscreenForApproval);
-  tabMessage.mockImplementation(async (_tabId, request) =>
-    request.type === "chat-text" ? { text: "a@b.co" } : {},
-  );
-
-  expect(await send({ type: "review-approve" }, PANEL)).toEqual({
-    state: "unlocked",
-  });
-  expect(tabMessage).toHaveBeenLastCalledWith(7, {
-    type: "apply-pseudonyms",
-    before: "a@b.co",
-    response: { text: "[[EMAIL_7KQ4ZM]]", edits: [] },
-  });
-});
-
-test("saves one reviewed value, applies it, and reviews the values left", async () => {
-  const marked = "a@b.co and [[EMAIL_7KQ4ZM]]";
-  sendMessage.mockImplementation(async (message: OffscreenRequest) => {
-    switch (message.request.type) {
-      case "review-source":
-        return { source: { tabId: 7, text: "a@b.co and c@d.co" } };
-      case "review-mark-sensitive":
-        return {
-          tabId: 7,
-          text: "a@b.co and c@d.co",
-          response: {
-            text: marked,
-            edits: [{ start: 11, end: 17, replacement: "[[EMAIL_7KQ4ZM]]" }],
-          },
-          remaining: 1,
-        };
-      default:
-        return { state: "unlocked" };
-    }
-  });
-  let chatText = "a@b.co and c@d.co";
-  tabMessage.mockImplementation(async (_tabId, request) => {
-    if (request.type === "apply-pseudonyms") chatText = request.response.text;
-    return request.type === "chat-text" ? { text: chatText } : {};
-  });
-
-  expect(
-    await send({ type: "review-mark-sensitive", index: 1 }, PANEL),
-  ).toEqual({ state: "unlocked" });
-  const sent = sendMessage.mock.calls.map(([message]) => message.request);
-  expect(sent).toContainEqual({ type: "review-mark-sensitive", index: 1 });
-  expect(sent).toContainEqual({ type: "pseudonymize", text: marked, tabId: 7 });
-});
-
-test("refuses to mark a value sensitive for a web page", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(await send({ type: "review-mark-sensitive", index: 0 })).toEqual({
-    error: "not_allowed",
-  });
-  expect(sendMessage).not.toHaveBeenCalled();
-  warn.mockRestore();
-});
-
-test("drops the review when the chat box changed since", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  sendMessage.mockImplementation(offscreenForApproval);
-  tabMessage.mockResolvedValue({ text: "a@b.co and more" });
-
-  expect(await send({ type: "review-approve" }, PANEL)).toEqual({
-    error: "chat_box_changed",
-  });
-  const sent = sendMessage.mock.calls.map(([message]) => message.request.type);
-  expect(sent).toContain("review-cancel");
-  expect(sent).not.toContain("review-approve");
-  warn.mockRestore();
-});
-
-test("restores the latest answer, showing the values in the page", async () => {
-  tabMessage
-    .mockResolvedValueOnce({ text: "Hi [[EMAIL_7KQ4ZM]]" })
-    .mockResolvedValueOnce({ shown: 1 });
-  const values = [{ marker: "[[EMAIL_7KQ4ZM]]", original: "a@b.co" }];
-  const restored = { text: "Hi a@b.co", restored: 1, unrestored: 0 };
-  sendMessage.mockResolvedValueOnce({ ...restored, values });
-
-  expect(await send({ type: "restore-latest", windowId: 3 }, PANEL)).toEqual({
-    ...restored,
-    shown: 1,
-  });
-  expect(queryTabs).toHaveBeenCalledWith({ active: true, windowId: 3 });
-  expect(tabMessage).toHaveBeenCalledWith(7, { type: "latest-answer" });
-  expect(tabMessage).toHaveBeenCalledWith(7, {
-    type: "show-originals",
-    values,
-  });
-  expect(sendMessage).toHaveBeenCalledWith(
-    expect.objectContaining({
-      request: { type: "restore", text: "Hi [[EMAIL_7KQ4ZM]]" },
-    }),
-  );
-});
-
-test("says when there's no chat or answer to restore", async () => {
-  tabMessage.mockRejectedValueOnce(new Error("Receiving end does not exist"));
-  expect(await send({ type: "restore-latest", windowId: 3 }, PANEL)).toEqual({
-    error: "no_chat",
-  });
-
-  tabMessage.mockResolvedValueOnce({ text: null });
-  expect(await send({ type: "restore-latest", windowId: 3 }, PANEL)).toEqual({
-    error: "no_answer",
-  });
-});
-
-test("refuses restore requests from a web page", async () => {
-  expect(await send({ type: "restore-latest", windowId: 3 })).toEqual({
-    error: "not_allowed",
-  });
-  expect(tabMessage).not.toHaveBeenCalled();
-});
-
-test("hides the values in the page when asked", async () => {
-  expect(await send({ type: "hide-originals", windowId: 3 }, PANEL)).toEqual(
-    {},
-  );
-  expect(tabMessage).toHaveBeenCalledWith(7, { type: "hide-originals" });
-});
-
 test("status notices do not trigger recursive access or page reveals", () => {
   listener({ target: "panel", type: "vault-changed" }, PANEL, () => {});
   expect(sendMessage).not.toHaveBeenCalled();
   expect(tabMessage).not.toHaveBeenCalled();
-});
-
-test("says when the latest answer has no markers", async () => {
-  tabMessage.mockResolvedValueOnce({ text: "Nothing to restore" });
-  sendMessage.mockResolvedValueOnce({
-    text: "Nothing to restore",
-    restored: 0,
-    unrestored: 0,
-    values: [],
-  });
-
-  expect(await send({ type: "restore-latest", windowId: 3 }, PANEL)).toEqual({
-    error: "no_markers",
-  });
-  expect(tabMessage).not.toHaveBeenCalledWith(
-    7,
-    expect.objectContaining({ type: "show-originals" }),
-  );
 });
 
 test("removes legacy plaintext only after verified encrypted migration", async () => {

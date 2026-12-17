@@ -36,7 +36,6 @@ export type Request =
       redact?: KeepPlace[];
       phrases?: string[];
     }
-  | { type: "redact"; text: string; keep?: KeepPlace[] }
   | { type: "pseudonymize"; text: string; previewId?: string }
   | { type: "apply"; phrases?: string[]; text: string; previewId: string }
   | { type: "protection"; protected: boolean }
@@ -99,13 +98,6 @@ export type PdfRequest =
   | { type: "pdf-target"; windowId: number }
   | { type: "pdf-check-target"; draft: PdfDraft }
   | { type: "pdf-scan"; text: string; draft: PdfDraft }
-  | {
-      type: "pdf-commit";
-      text: string;
-      draft: PdfDraft;
-      findings: PdfFinding[];
-      policyVersion: string;
-    }
   | { type: "pdf-insert"; draft: PdfDraft; text: string };
 
 export type PanelRequest =
@@ -113,34 +105,14 @@ export type PanelRequest =
   /** autoUnlock: the panel just opened, so a remembered device may unlock. */
   | { type: "vault-status"; autoUnlock?: boolean }
   | { type: "update-status" }
-  | { type: "vault-create"; password: string; remember: boolean }
-  | { type: "vault-lock" }
-  | { type: "device-forget" }
   | { type: "vault-delete" }
   | { type: "forget-original"; marker: string }
-  | { type: "review-approve" }
-  | { type: "review-cancel" }
-  /** Pseudonymize only the review's value at this index. */
-  | { type: "review-mark-sensitive"; index: number }
-  /** Remember the review's value at this index as not sensitive. */
-  | { type: "review-not-sensitive"; index: number }
   /** Replace a value remembered as not sensitive again. */
-  | { type: "choice-clear"; entityType: string; value: string }
-  | { type: "restore-latest"; windowId: number }
-  | { type: "hide-originals"; windowId: number };
+  | { type: "choice-clear"; entityType: string; value: string };
 
 /** A vault request the service worker forwards to the offscreen document. */
 export type VaultRequest =
-  | Exclude<
-      PanelRequest,
-      {
-        type:
-          | "review-approve"
-          | "review-mark-sensitive"
-          | "restore-latest"
-          | "hide-originals";
-      }
-    >
+  | PanelRequest
   | { type: "restore"; text: string }
   | { type: "pseudonymize"; text: string; tabId: number; previewId?: string }
   | {
@@ -152,10 +124,7 @@ export type VaultRequest =
     }
   | { type: "always-allow"; entityType: string; value: string }
   | { type: "settings-get" }
-  | { type: "settings-save"; settings: Settings }
-  | { type: "review-source" }
-  | { type: "review-approve" }
-  | { type: "review-mark-sensitive"; index: number };
+  | { type: "settings-save"; settings: Settings };
 
 /**
  * A request the service worker forwards to the offscreen document. Offscreen
@@ -176,15 +145,10 @@ export type TabRequest =
   | { type: "pdf-draft" }
   | { type: "pdf-check"; draft: PdfDraft }
   | { type: "pdf-insert-approved"; draft: PdfDraft; text: string }
-  | { type: "chat-text" }
   /** Mask selection was chosen from the right-click menu. */
   | { type: "mask-selection" }
-  | { type: "latest-answer" }
-  | { type: "show-originals"; values: RestoredValue[] }
-  | { type: "hide-originals" }
   /** Values marked not sensitive changed; check the chat box again. */
-  | { type: "recheck"; policyVersion?: string }
-  | { type: "apply-pseudonyms"; before: string; response: RedactResponse };
+  | { type: "recheck"; policyVersion?: string };
 
 /** Tells an open side panel the vault or its review changed. */
 export interface PanelNotice {
@@ -275,11 +239,6 @@ export interface RestoredWithValues extends Restored {
   values: RestoredValue[];
 }
 
-/** A restored answer, and how many values now show in the page. */
-export interface RestoredInPage extends Restored {
-  shown: number;
-}
-
 export interface ReviewSource {
   tabId: number;
   text: string;
@@ -288,11 +247,6 @@ export interface ReviewSource {
 /** A saved Pseudonymize, ready to apply to its tab's chat box. */
 export interface Pseudonymized extends ReviewSource {
   response: RedactResponse;
-}
-
-/** One value pseudonymized from a review, and how many the review had left. */
-export interface MarkedSensitive extends Pseudonymized {
-  remaining: number;
 }
 
 /**

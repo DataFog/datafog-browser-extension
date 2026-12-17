@@ -1,10 +1,8 @@
-import { SCOPED_RESTORATION } from "./scoped-restoration";
 /**
  * Content script on each chat site: watches the chat box as the user types.
  *
  * Redact and Pseudonymize edit the chat box; Dismiss hides the warning, and the
- * user sends with ChatGPT's own button. Pseudonymize is reviewed in the side
- * panel, and its markers come back from the service worker once approved.
+ * user sends with ChatGPT's own button.
  */
 
 import { Badge } from "./badge";
@@ -19,12 +17,7 @@ import {
   type ScanResponse,
   type TabRequest,
 } from "./messages";
-import {
-  hideOriginals,
-  MARKER,
-  showOriginals,
-  watchAnswers,
-} from "./originals";
+import { watchAnswers } from "./originals";
 import { clickSend, watchPage } from "./page";
 import { phraseMatches, type MaskAction } from "./mask-controls";
 import { loadSettings, saveSettings } from "./settings";
@@ -1218,54 +1211,8 @@ async function refreshPolicy(): Promise<void> {
 }
 
 /**
- * The last element on the page with a marker in it, outside the chat box: a
- * fallback for when the site's answers can't be found by name.
- *
- * @returns The element, or null if no marker is on the page.
- */
-function lastMarkedBlock(): Element | null {
-  const box = composer?.closest(site.box) ?? composer;
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  let found: Element | null = null;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const parent = node.parentElement;
-    if (!parent || box?.contains(parent) || parent.closest("datafog-badge"))
-      continue;
-    if (MARKER.test(node.textContent ?? "")) found = parent;
-  }
-  // The answer's whole text block, not only the run with the marker
-  return found?.closest("article, li, p, pre, div") ?? found;
-}
-
-/**
- * The chat's latest answer.
- *
- * @returns Its element, or null if there's no answer yet.
- */
-function latestAnswer(): HTMLElement | null {
-  for (const selector of site.answers) {
-    const answers = document.querySelectorAll<HTMLElement>(selector);
-    const last = answers.item(answers.length - 1);
-    if (last?.innerText.trim()) return last;
-  }
-  const block = lastMarkedBlock();
-  return block instanceof HTMLElement ? block : null;
-}
-
-/**
- * An answer's text, without the runs of blank lines tables leave.
- *
- * @param element The answer's element.
- * @returns Its text, or null if it has none.
- */
-function answerText(element: HTMLElement | null): string | null {
-  const text = element?.innerText.replaceAll(/\n{3,}/g, "\n\n").trim();
-  return text ? text : null;
-}
-
-/**
- * Answer the service worker: the chat box's text, the latest answer,
- * or markers to put in the chat box.
+ * Answer the service worker: PDF target checks/insertion, selection masking,
+ * or policy rechecks.
  *
  * @param request The request.
  * @returns The response.
@@ -1322,29 +1269,10 @@ async function answer(request: TabRequest): Promise<object> {
     if (composer && sameText(readText(composer), text)) badge.inserted();
     return { inserted: true };
   }
-  if (request.type === "chat-text") {
-    return { text: composer ? readText(composer) : null };
-  }
   if (request.type === "mask-selection") {
     const phrase = selectedText();
     if (composer && enabled && !isRetired() && phrase)
       badge.addSelection(phrase);
-    return {};
-  }
-  if (request.type === "latest-answer") {
-    // Shown values aren't in the page's text; read the markers under them
-    hideOriginals();
-    return { text: answerText(latestAnswer()) };
-  }
-  if (request.type === "show-originals") {
-    if (SCOPED_RESTORATION) return { shown: 0 };
-    const latest = latestAnswer();
-    const shown = latest ? showOriginals(latest, request.values) : 0;
-    if (shown) recordUsage("restoration_completed");
-    return { shown };
-  }
-  if (request.type === "hide-originals") {
-    hideOriginals();
     return {};
   }
   if (request.type === "recheck") {
@@ -1352,21 +1280,7 @@ async function answer(request: TabRequest): Promise<object> {
     void refreshPolicy();
     return {};
   }
-  // Approved in the side panel for this text; anything since wins
-  if (!composer || readText(composer) !== request.before) {
-    return { error: "chat_box_changed" };
-  }
-  const applied = await replaceFound(
-    composer,
-    request.before,
-    request.response,
-  );
-  if (!applied) recordUsage("masking_error");
-  else if (request.response.edits.length) {
-    recordUsage("mask_applied");
-    recordUsage("reversible_masking_used");
-  }
-  return {};
+  return { error: "unknown_request" };
 }
 
 /**

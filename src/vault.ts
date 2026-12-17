@@ -36,7 +36,6 @@ import type {
   PdfPreviewResponse,
   CreatedVault,
   KeepPlace,
-  MarkedSensitive,
   Pseudonymized,
   RestoredValue,
   RestoredWithValues,
@@ -972,28 +971,6 @@ export class VaultHost<V extends Vault = Vault> {
   }
 
   /**
-   * Remember a reviewed value as not sensitive, and prepare the review again
-   * without it. Core leaves the value as is from then on.
-   *
-   * @param index The value's place in the review.
-   */
-  async markNotSensitive(index: number): Promise<void> {
-    const review = this.review;
-    const owner = this.owner;
-    const item = review?.items[index];
-    if (!review || !owner || !item) throw failure("no_review");
-    this.drop();
-    this.waiting = again(review);
-    await this.saveChoice(
-      owner,
-      item.entityType,
-      item.original,
-      "not_sensitive",
-    );
-    await this.prepareWaiting();
-  }
-
-  /**
    * Forget that a value is not sensitive, so it's replaced again. An open
    * review is prepared again, since the value may be in it.
    *
@@ -1242,19 +1219,6 @@ export class VaultHost<V extends Vault = Vault> {
   }
 
   /**
-   * Forget this device, so the vault needs the password again.
-   *
-   * @param routing Where the workspace lives.
-   * @returns The status.
-   */
-  async forgetDevice(routing: VaultRouting | null): Promise<VaultStatus> {
-    await this.deps.devices.forget();
-    // Without the device, an open vault locks after idling again
-    if (this.owner && !this.owner.closed) this.touch();
-    return this.status(routing);
-  }
-
-  /**
    * Lock the vault, dropping any review. Locking by hand also pauses the
    * remembered device until the next password unlock.
    *
@@ -1408,17 +1372,6 @@ export class VaultHost<V extends Vault = Vault> {
   }
 
   /**
-   * The text the review was prepared from, to check the chat box still has it.
-   *
-   * @returns The source, or null if there's no review.
-   */
-  source(): ReviewSource | null {
-    return this.review
-      ? { tabId: this.review.tabId, text: this.review.text }
-      : null;
-  }
-
-  /**
    * Save the approved review to the vault, and say how to apply it.
    *
    * @param settings The settings now; a review found under others is dropped.
@@ -1441,61 +1394,6 @@ export class VaultHost<V extends Vault = Vault> {
       text: review.text,
       response: editsOf(saved.previews[0], review.text),
     };
-  }
-
-  /**
-   * Pseudonymize one value from the review on its own, and save it to the
-   * vault. The review is dropped; the caller prepares one of the values left
-   * once the chat box has changed.
-   *
-   * @param index The value's place in the review.
-   * @param settings The settings now; a review found under others is dropped.
-   * @returns The tab, its original text, the edit that pseudonymizes the value,
-   *   and how many values the review had left.
-   */
-  async markSensitive(
-    index: number,
-    settings: Settings,
-  ): Promise<MarkedSensitive> {
-    const review = this.review;
-    const owner = this.owner;
-    const item = review?.items[index];
-    const range = review?.ranges[index];
-    if (!review || !owner || !item || !range) throw failure("no_review");
-    if (!sameChecks(review.settings, settings)) {
-      this.drop();
-      this.error = "settings_changed";
-      this.deps.notify();
-      throw failure("settings_changed");
-    }
-    // The adapter holds one prepared change at a time. A new value's marker
-    // depends on its place among the values saved, so saved on its own it
-    // may differ from the one the review showed
-    this.drop();
-    const plan = prepareAround([review.text], ([safe]) =>
-      recognitionWriter(owner).prepare(
-        safe,
-        [findingAt(review.found, range, item)],
-        this.deps.randomId(),
-      ),
-    );
-    const saved = await this.save(owner, plan);
-    return {
-      tabId: review.tabId,
-      text: review.text,
-      response: editsOf(saved.previews[0], review.text),
-      remaining: review.items.length - 1,
-    };
-  }
-
-  /** Drop the review, and any Pseudonymize waiting for an unlock. */
-  cancel(): void {
-    this.turn++;
-    this.unresolved = null;
-    this.drop();
-    this.waiting = null;
-    this.error = null;
-    this.deps.notify();
   }
 
   /** Discard the review's plan, freeing the adapter's one slot. */

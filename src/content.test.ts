@@ -19,7 +19,7 @@ vi.mock("./usage-events", () => ({ recordUsage }));
 type Reply = (request: Request) => Promise<unknown>;
 
 type TabListener = (
-  request: TabRequest,
+  request: TabRequest | { type: string; [key: string]: unknown },
   sender: object,
   respond: (response: unknown) => void,
 ) => boolean;
@@ -870,7 +870,9 @@ test("stops offering undo once the text changes", async () => {
  * @param request The request.
  * @returns The content script's response.
  */
-function fromWorker(request: TabRequest): Promise<unknown> {
+function fromWorker(
+  request: TabRequest | { type: string; [key: string]: unknown },
+): Promise<unknown> {
   return new Promise((resolve) => tabListener(request, {}, resolve));
 }
 
@@ -926,16 +928,7 @@ test("shows a failure when Pseudonymize can't be asked for", async () => {
   ).toContain("draft is unchanged");
 });
 
-test("tells the service worker what's in the chat box", async () => {
-  const box = await start(coreForTwoEmails);
-  await type(box, TWO_EMAILS);
-
-  expect(await fromWorker({ type: "chat-text" })).toEqual({
-    text: TWO_EMAILS,
-  });
-});
-
-test("puts approved markers in the chat box, and can undo them", async () => {
+test("returns an error for unknown tab requests without editing the chat box", async () => {
   const box = await start(coreForTwoEmails);
   await type(box, TWO_EMAILS);
 
@@ -945,31 +938,13 @@ test("puts approved markers in the chat box, and can undo them", async () => {
       before: TWO_EMAILS,
       response: markers(),
     }),
-  ).toEqual({});
-  await vi.advanceTimersByTimeAsync(400);
-  expect(box.value).toBe(MARKED);
-  expect(recordUsage.mock.calls).toEqual([
-    ["mask_applied"],
-    ["reversible_masking_used"],
-  ]);
-  expect(badge().dot.className).toBe("dot clean");
-
-  await press("undo");
+  ).toEqual({ error: "unknown_request" });
+  expect(
+    await fromWorker({
+      type: "unknown-request",
+    }),
+  ).toEqual({ error: "unknown_request" });
   expect(box.value).toBe(TWO_EMAILS);
-});
-
-test("leaves the chat box alone when it changed since the review", async () => {
-  const box = await start(coreForTwoEmails);
-  await type(box, `${TWO_EMAILS}!`);
-
-  expect(
-    await fromWorker({
-      type: "apply-pseudonyms",
-      before: TWO_EMAILS,
-      response: markers(),
-    }),
-  ).toEqual({ error: "chat_box_changed" });
-  expect(box.value).toBe(`${TWO_EMAILS}!`);
   expect(recordUsage).not.toHaveBeenCalled();
 });
 
@@ -1198,96 +1173,6 @@ test("offers Send anyway when a scan never answers", async () => {
 
   expect(badge().dot.className).toBe("dot failed");
   expect(panelButton("send").hidden).toBe(false);
-});
-
-test("reads the latest answer for restore", async () => {
-  await start(
-    async () => ({}),
-    `${PAGE}
-    <div data-message-author-role="assistant">First</div>
-    <div data-message-author-role="user">[[EMAIL_7KQ4ZM]]</div>
-    <div data-message-author-role="assistant">Write to [[EMAIL_7KQ4ZM]]</div>`,
-  );
-
-  expect(await fromWorker({ type: "latest-answer" })).toEqual({
-    text: "Write to [[EMAIL_7KQ4ZM]]",
-  });
-});
-
-test("says when there's no answer yet", async () => {
-  await start(async () => ({}));
-
-  expect(await fromWorker({ type: "latest-answer" })).toEqual({ text: null });
-});
-
-test("falls back to the last text with a marker, outside the chat box", async () => {
-  const box = await start(
-    async () => ({}),
-    `<main>
-      <section><p>Earlier: [[EMAIL_N3PX2D]]</p></section>
-      <section><p>Write to [[EMAIL_7KQ4ZM]] today</p></section>
-    </main>${PAGE}`,
-  );
-  box.value = "Draft for [[EMAIL_ZZZZZZ]]";
-
-  expect(await fromWorker({ type: "latest-answer" })).toEqual({
-    text: "Write to [[EMAIL_7KQ4ZM]] today",
-  });
-});
-
-test("reads the latest answer from ChatGPT's response containers", async () => {
-  await start(
-    async () => ({}),
-    `<main>
-      <div data-user-message-bubble>Ask [[EMAIL_7KQ4ZM]]</div>
-      <div data-dil-response>First answer</div>
-      <div data-user-message-bubble>And again</div>
-      <div data-dil-response><p>Write to [[EMAIL_7KQ4ZM]]</p></div>
-    </main>${PAGE}`,
-  );
-
-  expect(await fromWorker({ type: "latest-answer" })).toEqual({
-    text: "Write to [[EMAIL_7KQ4ZM]]",
-  });
-});
-
-test("shows the original values in the latest answer, and hides them", async () => {
-  await start(
-    async () => ({}),
-    `<main>
-      <div data-dil-response><p>Old [[EMAIL_7KQ4ZM]]</p></div>
-      <div data-dil-response><p>Write to [[EMAIL_7KQ4ZM]]</p></div>
-    </main>${PAGE}`,
-  );
-  const [older, latest] = document.querySelectorAll("[data-dil-response]");
-  const values = [{ marker: "[[EMAIL_7KQ4ZM]]", original: "jane@example.com" }];
-
-  expect(await fromWorker({ type: "show-originals", values })).toEqual({
-    shown: 1,
-  });
-  expect(document.querySelector("datafog-original")).not.toBeNull();
-  expect(latest.textContent).toContain("[[EMAIL_");
-  expect(older.querySelector("datafog-original")).toBeNull();
-
-  await fromWorker({ type: "hide-originals" });
-  expect(latest.textContent).toBe("Write to [[EMAIL_7KQ4ZM]]");
-  expect(recordUsage.mock.calls).toEqual([["restoration_completed"]]);
-});
-
-test("reads the markers under shown values, so Restore works again", async () => {
-  await start(
-    async () => ({}),
-    `<main><div data-dil-response><p>Write to [[EMAIL_7KQ4ZM]]</p></div></main>${PAGE}`,
-  );
-  const values = [{ marker: "[[EMAIL_7KQ4ZM]]", original: "jane@example.com" }];
-  await fromWorker({ type: "show-originals", values });
-
-  expect(await fromWorker({ type: "latest-answer" })).toEqual({
-    text: "Write to [[EMAIL_7KQ4ZM]]",
-  });
-  expect(await fromWorker({ type: "show-originals", values })).toEqual({
-    shown: 1,
-  });
 });
 
 test("popup has no redundant sidebar entry point or floating tab", async () => {
@@ -2588,20 +2473,20 @@ test("retiring clears timers and detaches Chrome listeners, and onMessage catche
   );
 
   // Trigger a thrown error inside answer() to verify onMessage catches it
-  const walker = vi
-    .spyOn(document, "createTreeWalker")
+  const selection = vi
+    .spyOn(window, "getSelection")
     .mockImplementationOnce(() => {
       throw new Error("boom");
     });
-  const bad = await fromWorker({ type: "latest-answer" });
-  walker.mockRestore();
+  const bad = await fromWorker({ type: "mask-selection" });
+  selection.mockRestore();
   expect(bad).toEqual({ error: "content_failed" });
 
   // Retire the copy before FIND_TIMEOUT_MS fires
   document.dispatchEvent(new Event("datafog-content-hello"));
   expect(removeMessage).toHaveBeenCalledWith(tabListener);
   expect(removeStorage).toHaveBeenCalledWith(storageListener);
-  expect(tabListener({ type: "chat-text" }, {}, () => {})).toBe(false);
+  expect(tabListener({ type: "pdf-draft" }, {}, () => {})).toBe(false);
 
   seen.length = 0;
   await vi.advanceTimersByTimeAsync(15_000);
