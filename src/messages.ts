@@ -354,6 +354,28 @@ export function codeOf(error: unknown): string {
 }
 
 /**
+ * Send a request to the service worker, returning an error response instead of
+ * throwing when the extension reloaded or gave no answer.
+ *
+ * @param request The request.
+ * @returns The response, or an error code if messaging failed.
+ */
+export async function ask<T>(
+  request: Request | PanelRequest,
+): Promise<T | ErrorResponse> {
+  try {
+    const response = await chrome.runtime.sendMessage<
+      Request | PanelRequest,
+      T | ErrorResponse | undefined
+    >(request);
+    return response ?? { error: "no_response" };
+  } catch {
+    // The extension was reloaded or the service worker couldn't be reached
+    return { error: "extension_reloaded" };
+  }
+}
+
+/**
  * Reduce a failure to a code, so prompt text never lands in a log.
  *
  * @param error What was thrown.

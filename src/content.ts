@@ -8,12 +8,11 @@
 import { Badge } from "./badge";
 import { MODEL_DOWN, VAULT_DOWN } from "./notices";
 import {
+  ask,
   type BlockSendsResponse,
-  type ErrorResponse,
   type KeepPlace,
   type ReviewItem,
   type RedactResponse,
-  type Request,
   type ScanResponse,
   type TabRequest,
 } from "./messages";
@@ -225,27 +224,6 @@ function newContent(element: HTMLElement): string | null {
   if (content === lastContent) return null;
   lastContent = content;
   return content;
-}
-
-/**
- * Send a request to the service worker.
- *
- * @param request The request.
- * @returns The response, or an error code if it failed.
- */
-async function ask<T extends object>(
-  request: Request,
-): Promise<T | ErrorResponse> {
-  try {
-    const response = await chrome.runtime.sendMessage<
-      Request,
-      T | ErrorResponse | undefined
-    >(request);
-    return response ?? { error: "no_response" };
-  } catch {
-    // The extension was reloaded under this page; the old script is orphaned
-    return { error: "extension_reloaded" };
-  }
 }
 
 /**

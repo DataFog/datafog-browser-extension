@@ -2,9 +2,13 @@
  * Failures reduce to a code that can be shown and reported, never to text.
  */
 
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
-import { applyEdits, coded, codeOf, toError } from "./messages";
+import { applyEdits, ask, coded, codeOf, toError } from "./messages";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 test("reports a Core error's catalog code with its specific failure", () => {
   const error = Object.assign(new Error("The findings overlap."), {
@@ -51,4 +55,23 @@ test("applyEdits replaces spans sorted by start without mutating edits", () => {
   );
   expect(edits.map((edit) => edit.start)).toEqual([4, 15]);
   expect(applyEdits("unchanged", [])).toBe("unchanged");
+});
+
+test("ask forwards requests and reports missing or failed responses", async () => {
+  const sendMessage = vi
+    .fn()
+    .mockResolvedValueOnce({ ready: true })
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("disconnected"));
+  vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+  expect(await ask<{ ready: boolean }>({ type: "update-status" })).toEqual({
+    ready: true,
+  });
+  expect(await ask({ type: "update-status" })).toEqual({
+    error: "no_response",
+  });
+  expect(await ask({ type: "update-status" })).toEqual({
+    error: "extension_reloaded",
+  });
 });
