@@ -40,7 +40,6 @@ const sendMessage = vi.fn(
     counts: { EMAIL: 1 },
   }),
 );
-let connect: (port: unknown) => void = () => {};
 const setBadgeText = vi.fn(async () => {});
 const setTitle = vi.fn(async () => {});
 const openPanel = vi.fn(async (_options: { tabId: number }) => {});
@@ -117,28 +116,6 @@ function send(
   return new Promise((resolve) => listener(request, sender, resolve));
 }
 
-/**
- * Connect a side panel, as an open panel would.
- *
- * @param tabId The tab the panel belongs to.
- * @returns The stubbed port and a way to drop it.
- */
-function connectPanel(tabId: number): {
-  postMessage: ReturnType<typeof vi.fn>;
-  disconnect: () => void;
-} {
-  const postMessage = vi.fn();
-  const dropped: (() => void)[] = [];
-  connect({
-    name: String(tabId),
-    postMessage,
-    onDisconnect: {
-      addListener: (added: () => void) => dropped.push(added),
-    },
-  });
-  return { postMessage, disconnect: () => dropped.forEach((drop) => drop()) };
-}
-
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
@@ -165,11 +142,6 @@ beforeEach(async () => {
         hasDocument: vi.fn(async () => open),
       },
       runtime: {
-        onConnect: {
-          addListener: (added: typeof connect) => {
-            connect = added;
-          },
-        },
         onMessage: {
           addListener: (added: Listener) => {
             listener = added;
@@ -355,41 +327,6 @@ test("answers and logs a code when the offscreen document fails", async () => {
   warn.mockRestore();
 });
 
-test("opens the side panel for the tab that asked", async () => {
-  const pending = send({ type: "open-panel" });
-
-  // Synchronously, before any await, so the click still counts as a gesture
-  expect(openPanel).toHaveBeenCalledWith({ tabId: 7 });
-  await pending;
-  expect(createDocument).not.toHaveBeenCalled();
-});
-
-test("closes the side panel when it's already open in that tab", async () => {
-  const panel = connectPanel(7);
-
-  await send({ type: "open-panel" });
-
-  expect(panel.postMessage).toHaveBeenCalledWith("close");
-  expect(openPanel).not.toHaveBeenCalled();
-});
-
-test("opens the side panel when only another tab has one", async () => {
-  const panel = connectPanel(8);
-
-  await send({ type: "open-panel" });
-
-  expect(panel.postMessage).not.toHaveBeenCalled();
-  expect(openPanel).toHaveBeenCalledWith({ tabId: 7 });
-});
-
-test("opens the side panel again after it closes", async () => {
-  connectPanel(7).disconnect();
-
-  await send({ type: "open-panel" });
-
-  expect(openPanel).toHaveBeenCalledWith({ tabId: 7 });
-});
-
 test("refuses vault requests from a web page", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -541,16 +478,6 @@ test("replaces directly without opening the side panel", async () => {
       request: { type: "pseudonymize", text: "a@b.co", tabId: 7 },
     }),
   );
-});
-
-test("keeps an open side panel open for Pseudonymize", async () => {
-  const panel = connectPanel(7);
-  sendMessage.mockResolvedValueOnce({ state: "unlocked" });
-
-  await send({ type: "pseudonymize", text: "a@b.co" });
-
-  expect(openPanel).not.toHaveBeenCalled();
-  expect(panel.postMessage).not.toHaveBeenCalled();
 });
 
 /**

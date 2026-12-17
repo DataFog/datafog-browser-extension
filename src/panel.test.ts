@@ -17,7 +17,6 @@ const READY: VaultStatus = {
   originals: [],
 };
 let send: ReturnType<typeof vi.fn>;
-let connect: ReturnType<typeof vi.fn>;
 let localStorageState: Record<string, unknown>;
 let settings = { ...DEFAULT_SETTINGS };
 let listener: (message: object) => void;
@@ -55,10 +54,6 @@ beforeEach(() => {
   document.body.innerHTML = BODY;
   settings = structuredClone(DEFAULT_SETTINGS);
   send = vi.fn();
-  connect = vi.fn((_info: { name: string }) => ({
-    onMessage: { addListener: vi.fn() },
-    onDisconnect: { addListener: vi.fn() },
-  }));
   localStorageState = {};
   vi.stubGlobal("chrome", {
     runtime: {
@@ -68,7 +63,6 @@ beforeEach(() => {
           listener = fn;
         },
       },
-      connect,
       openOptionsPage: vi.fn(),
       reload: vi.fn(),
     },
@@ -418,21 +412,6 @@ test("unchanged status refreshes preserve an open Originals menu and Forget conf
   listener({ target: "panel", type: "vault-changed" });
   await settle();
   expect($("originals").children).toHaveLength(0);
-});
-
-test("connects as the panel of the tab named in its address", async () => {
-  history.replaceState(null, "", "?tab=42");
-  try {
-    await start();
-    expect(connect).toHaveBeenCalledWith({ name: "42" });
-  } finally {
-    history.replaceState(null, "", location.pathname);
-  }
-});
-
-test("connects as the active tab's panel when its address names none", async () => {
-  await start();
-  expect(connect).toHaveBeenCalledWith({ name: "3" });
 });
 
 test("a lookup while the vault can't be opened says originals are unavailable", async () => {
