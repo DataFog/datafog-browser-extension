@@ -8,13 +8,12 @@
  * into the page. Values stay inside the closed shadow root.
  */
 
+import { renderPreview, type PreviewItem } from "./badge-preview";
 import { STYLE } from "./badge-styles";
 import { icon, iconLabel } from "./icons";
 import {
-  actionControl,
   addField,
   heading as findingHeading,
-  explanation,
   type MaskAction,
 } from "./mask-controls";
 import { MARK } from "./logo";
@@ -103,17 +102,6 @@ function visibleBox(element: Element): Box | null {
   return bottom > top && right > left ? { top, right, bottom, left } : null;
 }
 
-interface PreviewItem {
-  original: string;
-  marker: string;
-  entityType?: string;
-  kept?: boolean;
-  action?: MaskAction;
-  added?: string;
-}
-function modeOf(item: PreviewItem) {
-  return item.kept ? "keep" : (item.action ?? "replace");
-}
 /**
  * Say on a Reversible mask button why it's off while the vault can't be
  * opened, as a tooltip and to screen readers.
@@ -719,111 +707,25 @@ export class Badge {
 
   /** Group repeated values for display only. Core still reviews every occurrence. */
   preview(findings: readonly PreviewItem[]): void {
-    const groups = new Map<string, PreviewItem[]>();
-    for (const finding of findings) {
-      const key = finding.added ?? finding.original;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(finding);
-    }
-    this.chosen = findings.filter((item) => modeOf(item) !== "keep").length;
-    this.added = findings.filter((item) => item.added).length;
-    const ordered = Array.from(groups.values()).toSorted(
-      ([a], [b]) =>
-        Number(!!a.added) - Number(!!b.added) ||
-        (groups.size > 6
-          ? (a.entityType ?? "").localeCompare(b.entityType ?? "")
-          : 0),
+    const { chosen, added } = renderPreview(
+      this.previewList,
+      this.panel.querySelector<HTMLElement>(".bulk")!,
+      findings,
+      {
+        isFlagged: (phrase) => this.flagged.has(phrase),
+        onFlag: (phrase, checked) => {
+          if (checked) this.flagged.add(phrase);
+          else this.flagged.delete(phrase);
+        },
+        onFocusTarget: (selector) => {
+          this.restoreFocus = selector;
+        },
+        onMode: this.mode,
+        onModeAll: this.modeAll,
+      },
     );
-    this.previewList.hidden = !findings.length;
-    this.previewList.replaceChildren();
-    let previousType: string | undefined;
-    for (const [index, items] of ordered.entries()) {
-      const { original, entityType, added, marker } = items[0];
-      const mode = modeOf(items[0]);
-      const row = document.createElement("li");
-      const details = document.createElement("div");
-      details.className = "detail";
-      const type = document.createElement("span");
-      type.className = "type";
-      const label = added
-        ? "Added by you"
-        : entityType
-          ? (LABELS[entityType] ?? entityType)
-          : "";
-      if (groups.size <= 6 || label !== previousType || added)
-        type.textContent = label;
-      previousType = label;
-      if (items.length > 1) {
-        const repeat = document.createElement("span");
-        repeat.className = "repeat";
-        repeat.textContent = "×" + items.length;
-        type.append(repeat);
-      }
-      const pair = document.createElement("div");
-      pair.className = "value-pair";
-      const value = document.createElement("span");
-      value.className = "original";
-      value.title = value.textContent = original;
-      const to = document.createElement("span");
-      to.className = "to";
-      const token = document.createElement("span");
-      if (mode === "keep") {
-        token.className = "kept-token";
-        token.textContent = "kept as typed";
-      } else {
-        to.innerHTML = icon("arrow", 14) + '<span class="sr"> → </span>';
-        token.className = "token";
-        token.title = token.textContent = marker;
-      }
-      to.append(token);
-      pair.append(value, to);
-      details.append(type, pair);
-      row.dataset.kept = String(mode === "keep");
-      row.dataset.row = String(index);
-      row.append(
-        details,
-        actionControl("Action for " + original, mode, (choice) => {
-          this.restoreFocus = `[data-row="${index}"] [data-mode="${choice}"]`;
-          this.mode?.(original, choice);
-        }),
-      );
-      if (added) {
-        const flag = document.createElement("label");
-        flag.className = "flagopt";
-        const box = document.createElement("input");
-        box.type = "checkbox";
-        box.checked = this.flagged.has(added);
-        box.addEventListener("change", () => {
-          if (box.checked) this.flagged.add(added);
-          else this.flagged.delete(added);
-        });
-        flag.append(box, "Always flag this phrase");
-        row.append(flag);
-      }
-      this.previewList.append(row);
-    }
-    const bulk = this.panel.querySelector<HTMLElement>(".bulk")!;
-    bulk.hidden = groups.size < 2;
-    bulk.replaceChildren();
-    if (!bulk.hidden) {
-      const current = findings.every(
-        (item) => modeOf(item) === modeOf(findings[0]),
-      )
-        ? modeOf(findings[0])
-        : undefined;
-      const note = document.createElement("p");
-      note.textContent = explanation(current);
-      const title = document.createElement("strong");
-      title.textContent = "All";
-      bulk.append(
-        title,
-        actionControl("Action for all", current, (choice) => {
-          this.restoreFocus = `.bulk [data-mode="${choice}"]`;
-          this.modeAll?.(choice);
-        }),
-        note,
-      );
-    }
+    this.chosen = chosen;
+    this.added = added;
     this.showActions();
     this.place();
   }
