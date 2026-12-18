@@ -572,6 +572,7 @@ test("welcome walks a new install through an unsent review, PDF and setup", asyn
     "M",
     "R",
     "Space",
+    "Enter",
   ]);
   await checkWelcomeClip(welcome, "inline");
   await expect(inline.locator("figcaption")).toHaveText("Pause demonstration");

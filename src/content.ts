@@ -15,6 +15,7 @@ import {
   type ReviewItem,
   type RedactResponse,
   type Request,
+  type PreviewResponse,
   type ScanResponse,
   type TabRequest,
 } from "./messages";
@@ -197,7 +198,7 @@ const inline = new InlineReview({
     updateAction({ kind: "idle" });
     badge.reviewing(true);
   },
-  preview: (request) => ask<ScanResponse>(request),
+  preview: (request) => ask<PreviewResponse>(request),
   nextSeq: () => ++seq,
   rescan: (error) => {
     previewId = undefined;
@@ -1147,7 +1148,17 @@ async function transform(
   }
   const flags = review ? [] : badge.flags();
   // replaceFound rescans the new draft, clearing the previous choices.
-  const dismissed = (review?.items ?? findings).some(keptAutomatic);
+  // The vault also skips undecided occurrences during partial Apply.
+  // Count a dismissal only for an explicit Keep on a detected detail.
+  const dismissed = review
+    ? review.items.some(
+        (item) =>
+          keptAutomatic(item) &&
+          review.kept.some(
+            (place) => place.start === item.start && place.end === item.end,
+          ),
+      )
+    : findings.some(keptAutomatic);
   const manual =
     review?.manual ||
     (phrases.length > 0 &&

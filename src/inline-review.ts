@@ -12,7 +12,7 @@ import type {
   RedactEdit,
   Request,
   ReviewItem,
-  ScanResponse,
+  PreviewResponse,
 } from "./messages";
 
 interface Draft {
@@ -32,7 +32,7 @@ interface Hooks {
   rescan(error?: string): Promise<void>;
   preview(
     request: Extract<Request, { type: "scan" | "select" }>,
-  ): Promise<ScanResponse | ErrorResponse>;
+  ): Promise<PreviewResponse | ErrorResponse>;
   nextSeq(): number;
   commit(review: InlineCommit): Promise<readonly RedactEdit[] | undefined>;
   undo(): void;
@@ -40,6 +40,8 @@ interface Hooks {
 }
 
 export interface InlineCommit {
+  /** Explicit Keep decisions. The vault also skips every undecided range. */
+  kept: KeepPlace[];
   previewId: string;
   items: ReviewItem[];
   phrases: string[];
@@ -50,15 +52,13 @@ type Occurrence = ReviewItem & KeepPlace;
 interface Session {
   draft: Draft;
   items: Occurrence[];
-  choices: MaskAction[];
-  decided: Set<number>;
+  choices: (MaskAction | undefined)[];
   index: number;
   id: string;
   manual?: KeepPlace;
   flagged: boolean;
-  changed: boolean;
-  pending: boolean;
-  applying: boolean;
+  reservationChanged: boolean;
+  phase: "loading" | "review" | "reserving" | "applying";
   restore?: (edits: readonly RedactEdit[]) => void;
 }
 
@@ -76,6 +76,19 @@ function valid(text: string, items: ReviewItem[]): items is Occurrence[] {
 function mode(item: ReviewItem): MaskAction {
   return item.kept ? "keep" : (item.action ?? "replace");
 }
+function editCount(s: Session) {
+  return s.choices.filter((c) => c === "replace" || c === "redact").length;
+}
+
+// A partial selection can change the vault's token allocation. Never promise
+// an exact ID before reserving the chosen occurrences together on Apply.
+function stagedPreview(item: ReviewItem, choice?: MaskAction) {
+  if (choice === "keep") return item.original;
+  if (choice === "replace") return `[[${item.entityType}_••••••]]`;
+  if (choice === "redact") return `[${item.entityType}]`;
+  return undefined;
+}
+
 function samePlace(a: KeepPlace, b: KeepPlace) {
   return a.start === b.start && a.end === b.end;
 }
@@ -99,7 +112,6 @@ export class InlineReview {
       this.hooks.undo();
     },
     tooltip: comparisonTooltip,
-    activeRect: () => this.highlights.activeRect(),
   });
   private session?: Session;
   // Escape can consume a reservation. Remember a fresh start request while
@@ -196,13 +208,11 @@ export class InlineReview {
       index,
       manual,
       items: draft.items,
-      choices: draft.items.map(mode),
-      decided: new Set(),
+      choices: draft.items.map(() => undefined),
       id: draft.previewId ?? "",
       flagged: false,
-      changed: false,
-      pending: false,
-      applying: false,
+      reservationChanged: false,
+      phase: "review",
       restore: captureCaret(draft.editor, draft.text),
     };
     this.session = s;
@@ -213,7 +223,7 @@ export class InlineReview {
   start(index = 0) {
     const current = this.session;
     if (current) {
-      if (!current.applying && current.items[index]) {
+      if (current.phase === "review" && current.items[index]) {
         current.index = index;
         this.render(current);
       }
@@ -242,8 +252,8 @@ export class InlineReview {
         { ...range, original: phrase, entityType: "Manual", marker: "" },
       ];
       s.choices = [draft.maskOnly ? "redact" : "replace"];
-      s.changed = true;
-      s.pending = true;
+      s.reservationChanged = true;
+      s.phase = "loading";
       s.id = "";
       this.render(s);
       void this.loadManual(s, range);
@@ -265,20 +275,15 @@ export class InlineReview {
       );
       return;
     }
-    s.pending = false;
-    const staged = s.decided.has(0) ? s.choices[0] : undefined;
-    s.decided.clear();
-    if (staged) s.decided.add(index);
-    this.manualReady(s, index, staged);
+    this.manualReady(s, index, s.choices[0]);
   }
   private manualReady(s: Session, index: number, staged?: MaskAction) {
     s.index = index;
-    s.choices = s.items.map((_, i) =>
-      i !== index
-        ? "keep"
-        : (staged ?? (s.draft.maskOnly ? "redact" : "replace")),
-    );
-    this.refresh(s);
+    s.phase = "review";
+    // Invoking Mask selection explicitly chooses only the selected range.
+    s.choices = s.items.map(() => undefined);
+    s.choices[index] = staged ?? (s.draft.maskOnly ? "redact" : "replace");
+    this.render(s);
   }
   private render(s: Session) {
     const { items, index, choices, draft } = s;
@@ -290,13 +295,7 @@ export class InlineReview {
       items.map((item, i) => ({
         start: item.start,
         end: item.end,
-        preview: !s.decided.has(i)
-          ? undefined
-          : choices[i] === "keep"
-            ? item.original
-            : mode(item) === choices[i]
-              ? item.marker
-              : undefined,
+        preview: stagedPreview(item, choices[i]),
       })),
       index,
       this.blur,
@@ -307,18 +306,18 @@ export class InlineReview {
       total: items.length,
       entityType: manual ? "Manual" : active.entityType,
       action: choices[index],
-      count: choices.filter((c) => c !== "keep").length,
+      count: editCount(s),
       shortcuts: this.shortcuts,
-      busy: s.applying,
+      busy: s.phase === "reserving" || s.phase === "applying",
       maskOnly: draft.maskOnly,
       manual,
       flagged: s.flagged,
-      pending: s.pending,
+      pending: s.phase === "loading" || s.phase === "reserving",
     });
   }
   private move(step: number) {
     const s = this.session;
-    if (!s || s.applying || !s.items.length) return;
+    if (!s || s.phase !== "review" || !s.items.length) return;
     s.index = (s.index + step + s.items.length) % s.items.length;
     this.render(s);
   }
@@ -326,33 +325,28 @@ export class InlineReview {
     const s = this.session;
     if (
       !s ||
-      s.applying ||
+      s.phase === "applying" ||
+      s.phase === "reserving" ||
       !s.items.length ||
       (choice === "replace" && s.draft.maskOnly)
     )
       return;
     s.choices[s.index] = choice;
-    s.decided.add(s.index);
     if (s.index + 1 < s.items.length) s.index++;
-    this.refresh(s);
-  }
-  /** Coalesce rapid keypresses. Each select consumes the previous reservation. */
-  private refresh(s: Session) {
-    if (!s.pending && s.items.some((item, i) => mode(item) !== s.choices[i])) {
-      s.pending = true;
-      s.changed = true;
-      void this.select(s);
-    }
     this.render(s);
   }
-  private async select(s: Session) {
-    const choices = s.choices.slice();
+  /** One authoritative reservation per Apply, never one per shortcut. */
+  private async select(s: Session, choices: MaskAction[]) {
+    s.phase = "reserving";
+    s.reservationChanged = true;
+    this.render(s);
     const places = (choice: MaskAction) =>
       s.items.flatMap(({ start, end }, i) =>
         choices[i] === choice ? [{ start, end }] : [],
       );
     const result = await this.hooks.preview({
       type: "select",
+      previewOnly: true,
       text: s.draft.text,
       seq: this.hooks.nextSeq(),
       previewId: s.id,
@@ -361,23 +355,26 @@ export class InlineReview {
       redact: places("redact"),
     });
     const before = s.items;
-    if (!this.accept(s, result)) return;
+    if (!this.accept(s, result)) return false;
     if (
       s.items.length !== before.length ||
       s.items.some(
-        (item, i) => !samePlace(item, before[i]) || mode(item) !== choices[i],
+        (item, i) =>
+          !samePlace(item, before[i]) ||
+          item.entityType !== before[i].entityType ||
+          mode(item) !== choices[i] ||
+          (choices[i] !== "keep" && !item.marker),
       )
     ) {
       this.cancel(
         true,
         "The preview changed. Review the refreshed details before applying.",
       );
-      return;
+      return false;
     }
-    s.pending = false;
-    this.refresh(s);
+    return true;
   }
-  private accept(s: Session, result: ScanResponse | ErrorResponse) {
+  private accept(s: Session, result: PreviewResponse | ErrorResponse) {
     if (this.session !== s) return false;
     const items = "findings" in result ? result.findings : undefined;
     if (
@@ -403,13 +400,13 @@ export class InlineReview {
   }
   private cancel(restore = true, error?: string) {
     const s = this.session;
-    if (!s || s.applying) return;
+    if (!s || s.phase === "applying") return;
     this.clear();
     if (restore) {
       s.draft.editor.focus({ preventScroll: true });
       s.restore?.([]);
     }
-    if (!s.changed) {
+    if (!s.reservationChanged) {
       this.sync();
       return;
     }
@@ -424,22 +421,33 @@ export class InlineReview {
   }
   private async apply() {
     const s = this.session;
-    if (!s || s.applying || s.pending || !s.items.length) return;
+    if (!s || s.phase !== "review" || !s.items.length) return;
     if (this.hooks.current()?.text !== s.draft.text) {
       this.cancel();
       return;
     }
-    const count = s.choices.filter((c) => c !== "keep").length;
+    const count = editCount(s);
+    const kept = s.items.flatMap(({ start, end }, i) =>
+      s.choices[i] === "keep" ? [{ start, end }] : [],
+    );
+    // Undecided means do not edit. Only this reservation treats these
+    // occurrences as kept; the next scan must still flag them.
+    const choices = s.choices.map((choice) => choice ?? "keep");
+    if (count && s.items.some((item, i) => mode(item) !== choices[i])) {
+      const ready = await this.select(s, choices);
+      if (!ready || s !== this.session) return;
+    }
     const flags =
       s.flagged && s.manual
         ? [s.draft.text.slice(s.manual.start, s.manual.end)]
         : [];
-    s.applying = true;
+    s.phase = "applying";
     this.render(s);
     const edits = count
       ? await this.hooks.commit({
           previewId: s.id,
           items: s.items,
+          kept,
           phrases: s.draft.phrases,
           manual: !!s.manual,
         })
@@ -454,12 +462,12 @@ export class InlineReview {
     }
     s.draft.editor.focus({ preventScroll: true });
     s.restore?.(edits);
-    if (!count && s.changed) void this.hooks.rescan();
+    if (!count && s.reservationChanged) void this.hooks.rescan();
     if (flags.length) this.hooks.flag(flags);
     this.controls.render({
       kind: "done",
       protected: count,
-      kept: s.items.length - count,
+      kept: kept.length,
     });
     this.done = window.setTimeout(() => {
       this.done = 0;

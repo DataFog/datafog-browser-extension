@@ -22,6 +22,7 @@ import {
   toError,
   type OffscreenRequest,
   type PanelNotice,
+  type PreviewResponse,
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
@@ -421,7 +422,10 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
           maskOnly: true,
         };
       }
-      const checked = await checkFindings(request.text, settings, scanner);
+      const checked =
+        request.type === "select" && request.previewOnly === true
+          ? undefined
+          : await checkFindings(request.text, settings, scanner);
       const preview =
         request.type === "select"
           ? maskOnly.select(
@@ -438,15 +442,19 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
               version,
               request.keep,
             );
-      return {
+      const reservation: PreviewResponse = {
         seq: request.seq,
         enabled: true,
-        counts: checked.counts,
-        unresolved: unresolvedSpans(checked.unresolved),
         ...preview,
         policyVersion: version,
-        blockSends: blockingSends(settings),
         maskOnly: true,
+      };
+      if (!checked) return reservation;
+      return {
+        ...reservation,
+        counts: checked.counts,
+        unresolved: unresolvedSpans(checked.unresolved),
+        blockSends: blockingSends(settings),
       };
     }
     case "apply":
@@ -650,12 +658,23 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
               request.redact,
             )
         : { findings: [] };
+      const reservation: PreviewResponse = {
+        seq: request.seq,
+        enabled: settings.enabled,
+        ...preview,
+        policyVersion: version,
+      };
+      // Inline Apply needs the validated reservation only. The badge and
+      // post-edit scan still need fresh counts and unresolved findings.
+      if (request.type === "select" && request.previewOnly === true) {
+        result = reservation;
+        break;
+      }
       const checked = settings.enabled
         ? await checkFindings(request.text, settings, scanner)
         : { counts: {}, unresolved: [] };
       result = {
-        seq: request.seq,
-        enabled: settings.enabled,
+        ...reservation,
         counts: checked.counts,
         unresolved: settings.enabled
           ? unresolvedSpans([
@@ -664,8 +683,6 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
             ])
           : [],
         modelUnavailable: settings.enabled && model.unavailable,
-        ...preview,
-        policyVersion: version,
         blockSends: blockingSends(settings),
       };
       break;

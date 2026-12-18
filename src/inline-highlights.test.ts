@@ -126,6 +126,41 @@ test("review draws tokens and clickable marks in isolation without editing or su
   expect(root.querySelector(".draft")!.textContent).toBe("");
 });
 
+test("a decision reuses review marks until the draft or ranges change", () => {
+  const editor = textarea();
+  const roots = vi.spyOn(Element.prototype, "attachShadow");
+  const view = new InlineHighlights(vi.fn());
+  const root: ShadowRoot = roots.mock.results[0].value;
+  const first = { start: 0, end: 4 };
+  const last = { start: 9, end: 13 };
+  view.render(editor, editor.value, [first, last], 0, true);
+  const draft = root.querySelector(".draft")!;
+  const current = draft.querySelector("[aria-current=true]")!;
+  const next = draft.querySelector(".blur")!;
+  const original = next.firstChild;
+  view.render(
+    editor,
+    editor.value,
+    [{ ...first, preview: "[PERSON]" }, last],
+    1,
+    true,
+  );
+  expect(draft.querySelector(".token")).toBe(current);
+  expect(draft.querySelector("[aria-current=true]")).toBe(next);
+  expect(next.firstChild).toBe(original);
+  expect(draft.querySelector(".blur")).toBeNull();
+  expect(draft.textContent).toBe("[PERSON] and Maya");
+  const revised = [{ start: 5, end: 8 }, last];
+  view.render(editor, editor.value, revised, 0, true);
+  expect(draft.querySelector("[aria-current=true]")?.textContent).toBe("and");
+  expect(draft.querySelector(".blur")?.textContent).toBe("Maya");
+  editor.value = "Alex and Maya";
+  view.render(editor, editor.value, revised, 1, false);
+  expect(draft.textContent).toBe(editor.value);
+  expect(draft.querySelector(".blur")).toBeNull();
+  view.destroy();
+});
+
 test("idle marks use the editor's actual line boxes and stay aligned on scroll", () => {
   const editor = document.createElement("div");
   document.body.append(editor);

@@ -31,9 +31,9 @@ Click a highlighted detail, choose **Review** in the datafog circle, or press **
 - **Redact** (`R`) replaces the detail with a label such as `[EMAIL]`. The vault doesn't save the original.
 - **Keep** (`Space`) leaves that occurrence as typed.
 - **Tab** and **Shift + Tab** move between details without changing their choices.
-- **Enter** applies the current choices to the unsent draft. **Escape** discards the preview. After applying, **Undo** restores the draft.
+- **Enter** applies only your choices to the unsent draft. Skipped details stay highlighted. **Escape** discards the preview. After applying, **Undo** restores the draft.
 
-You can turn off in-chat review shortcuts under **Settings → Behavior** and use the buttons instead. The same **Mask**, **Redact** and **Keep** choices apply to detected details in PDFs, both in the sidebar and in the larger view.
+Open the datafog circle for bulk changes. You can turn off in-chat review shortcuts under **Settings → Behavior** and use the buttons instead. The same **Mask**, **Redact** and **Keep** choices apply to detected details in PDFs, both in the sidebar and in the larger view.
 
 ⚠️ datafog finds sensitive details automatically, so it can miss some or flag things that aren't sensitive. Treat it not as a guarantee, but as a security layer for personal details.
 

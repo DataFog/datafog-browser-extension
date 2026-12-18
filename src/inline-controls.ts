@@ -34,7 +34,6 @@ interface Actions {
   apply: () => void;
   flag: (on: boolean) => void;
   undo: () => void;
-  activeRect?: () => DOMRect | undefined;
   tooltip?: (
     mask: HTMLButtonElement,
     redact: HTMLButtonElement,
@@ -47,67 +46,97 @@ const STYLE = `
   ${HOST_TOKENS}
   ${SR_ONLY}
   [hidden] { display: none !important; }
-  .dock, .footer {
+  .dock {
     position: fixed; z-index: 2147483647; width: max-content; max-width: calc(100vw - 16px);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
     font: 500 13px/1.4 var(--df-sans); color: var(--df-text); user-select: none;
   }
-  .dock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .dock *, .footer, .footer * { box-sizing: border-box; }
-  .choices, .footer, .toast, .error {
+  .dock * { box-sizing: border-box; }
+  .dock:has(.review:not([hidden])) {
+    container-type: inline-size;
+    width: min(744px, var(--available, 100vw));
+  }
+  .dock:has(.review.no-keys:not([hidden])) { width: min(550px, var(--available, 100vw)); }
+  .review, .toast, .error {
     display: flex; align-items: center; gap: 3px; padding: 5px;
     background: var(--df-surface); border: 1px solid var(--df-line); border-radius: 15px;
     box-shadow: 0 3px 12px #00000012, 0 1px 3px #00000008;
   }
-  .choices { position: relative; min-width: 0; }
+  .review { position: relative; flex-wrap: wrap; }
+  .choices, .navigation { display: flex; gap: 3px; align-items: center; }
+  .choices { min-width: 0; flex: 1; }
   .meta {
-    display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px;
+    display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 0 10px 0 8px; margin-right: 3px;
     border-right: 1px solid var(--df-line); text-transform: uppercase;
     font: 500 11px/1.4 var(--df-mono); color: var(--df-muted); white-space: nowrap;
     min-width: 0;
   }
-  .meta b { font-weight: 600; letter-spacing: .06em; color: var(--df-text); overflow: hidden; text-overflow: ellipsis; }
+  .meta b { font-weight: 600; letter-spacing: .04em; color: var(--df-text); overflow: hidden; text-overflow: ellipsis; }
   button {
     display: inline-flex; justify-content: center; align-items: center; gap: 6px;
-    padding: 7px 9px; min-height: 33px; white-space: nowrap; margin: 0;
+    padding: 7px 8px; min-height: 33px; white-space: nowrap; margin: 0;
     background: transparent; border: none; border-radius: 9px; color: inherit;
     font: inherit; cursor: pointer;
   }
   button:not(.primary):hover { background: var(--df-hover); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--df-focus); outline-offset: 1px; }
   button[aria-pressed=true] {
-    background: var(--df-raised); box-shadow: inset 0 0 0 1px var(--df-muted); font-weight: 600;
+    background: var(--df-raised); box-shadow: inset 0 0 0 1px var(--df-muted);
   }
   button:disabled { opacity: .55; cursor: default; }
   kbd {
     font: 500 11px/17px var(--df-sans); background: var(--df-surface); color: var(--df-muted);
     border: 1px solid var(--df-line); border-radius: 5px; min-width: 18px; padding: 0 4px;
   }
-  .footer { flex-wrap: wrap; gap: 4px; border-radius: 22px; padding: 3px; }
-  .footer button:first-child svg { transform: rotate(180deg); }
+  .navigation::before {
+    content: ""; border-left: 1px solid var(--df-line); height: 17px; margin: 0 3px;
+  }
+  .chevron { width: 30px; padding: 0; }
+  .chevron::before {
+    content: ""; width: 7px; height: 7px; border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0; transform: translateX(-1px) rotate(-45deg);
+  }
+  [data-act=prev]::before { transform: translateX(1px) rotate(135deg); }
   .primary {
-    background: var(--df-text); color: var(--df-surface); border-radius: 22px;
-    padding: 0 14px; gap: 4px; height: 36px; margin-left: auto;
+    background: var(--df-text); color: var(--df-surface);
+    padding: 0 11px; height: 34px;
   }
   .primary:hover { box-shadow: 0 0 0 2px var(--df-line); }
-  .primary kbd { background: transparent; border: 0; color: inherit; font-size: 15px; padding: 0; }
-  label { display: flex; align-items: center; gap: 6px; color: var(--df-muted); font-size: 12px; cursor: pointer; margin: 0 9px; }
+  .primary kbd { background: transparent; border-color: currentColor; color: inherit; }
+  [data-act=apply] { min-width: 106px; }
+  [data-act=apply]:disabled kbd { display: none; }
+  .no-keys [data-act=apply] { min-width: 88px; }
+  label {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    color: var(--df-muted); font-size: 12px; cursor: pointer; padding: 5px;
+    order: -1; flex-basis: 100%;
+  }
+  .below label { order: 1; }
   input { margin: 0; accent-color: var(--df-focus); width: 15px; height: 15px; cursor: pointer; }
   .toast { gap: 8px; padding: 4px 6px 4px 13px; }
   .toast svg, .toast button { color: var(--df-accent-text); }
   .error { padding: 8px 12px; color: var(--df-accent-text); max-width: min(360px, 100vw - 16px); }
-  @media (prefers-reduced-motion: no-preference) {
-    .dock:has(.choices:not([hidden])) { transition: left 135ms ease-out; }
-  }
-  @media (max-width: 500px) {
-    .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
-    .meta { grid-column: 1/-1; justify-content: center; border: none; margin: 3px 0; }
-    .footer { gap: 0; }
-    .footer label { width: 100%; order: -1; margin: 6px 12px; }
+  @container (max-width: 714px) {
     button { font-size: 12px; padding: 5px 6px; gap: 4px; }
-    .primary { padding: 0 9px; }
+    [data-act=apply] { min-width: 98px; }
+    .meta { padding: 0 8px 0 5px; gap: 5px; }
   }
-  @media (max-width: 330px) {
+  @container (max-width: 646px) {
+    .review:not(.no-keys) .choices { flex-basis: 100%; }
+    .review:not(.no-keys) .navigation { flex: 1; }
+    .review:not(.no-keys) .navigation::before { display: none; }
+  }
+  @container (max-width: 490px) {
+    .choices { flex-basis: 100%; flex-wrap: wrap; }
+    .navigation { flex: 1; }
+    .navigation::before { display: none; }
+    .meta { flex-basis: 100%; justify-content: center; border: none; margin: 3px 0; }
+    [data-choice] { flex: 1; }
+  }
+  @container (max-width: 284px) {
     kbd { display: none; }
+    [data-act=apply] { min-width: 65px; }
   }
 `;
 
@@ -119,7 +148,8 @@ export class InlineControls {
   private readonly controller = new AbortController();
   private readonly resize = new ResizeObserver(() => this.reposition());
   private readonly dock: HTMLElement;
-  private readonly footer: HTMLElement;
+  private readonly review: HTMLElement;
+  private readonly exit: HTMLButtonElement;
   private readonly manual: HTMLButtonElement;
   private readonly mask: HTMLButtonElement;
   private readonly apply: HTMLButtonElement;
@@ -130,31 +160,33 @@ export class InlineControls {
   private frame = 0;
   private visible = false;
 
-  constructor(private readonly actions: Actions) {
+  constructor(actions: Actions) {
     const root = this.root;
     root.innerHTML = `
       <style>${STYLE}</style>
       <div class="dock" hidden>
-        <div class="choices" role="group" aria-label="Action for active detail" hidden>
-          <div class="meta"><b></b><span></span></div>
-          <button type="button" data-choice="replace" data-key="M">Mask <kbd aria-hidden="true">M</kbd></button>
-          <button type="button" data-choice="redact" data-key="R">Redact <kbd aria-hidden="true">R</kbd></button>
-          <button type="button" data-choice="keep" data-key="Space">Keep <kbd aria-hidden="true">Space</kbd></button>
+        <div class="review" role="group" aria-label="Review controls" hidden>
+          <div class="choices" role="group" aria-label="Action for active detail">
+            <div class="meta"><b></b><span></span></div>
+            <button type="button" data-choice="replace" data-key="M">Mask <kbd aria-hidden="true">M</kbd></button>
+            <button type="button" data-choice="redact" data-key="R">Redact <kbd aria-hidden="true">R</kbd></button>
+            <button type="button" data-choice="keep" data-key="Space">Keep <kbd aria-hidden="true">Space</kbd></button>
+          </div>
+          <div class="navigation">
+            <button type="button" class="chevron" data-act="prev" data-key="Shift+Tab" aria-label="Previous detail"></button>
+            <button type="button" class="chevron" data-act="next" data-key="Tab" aria-label="Next detail"></button>
+          </div>
+          <button type="button" data-act="exit" data-key="Escape">Exit <kbd aria-hidden="true">Esc</kbd></button>
+          <label hidden><input type="checkbox">Always flag this phrase</label>
+          <button type="button" class="primary" data-act="apply" data-key="Enter"><span></span> <kbd aria-hidden="true">Enter</kbd></button>
         </div>
         <div class="error" role="alert" hidden></div>
         <button type="button" class="primary" data-act="manual" data-key="Control+Shift+Space" hidden>Mask selection</button>
         <div class="toast" role="status" hidden>${icon("check")}<span></span><button type="button" data-act="undo">Undo</button></div>
       </div>
-      <div class="footer" role="group" aria-label="Review controls" hidden>
-        <button type="button" data-act="prev" data-key="Shift+Tab" aria-label="Previous detail">${icon("arrow")}</button>
-        <button type="button" data-act="next" data-key="Tab">Next <kbd aria-hidden="true">Tab</kbd></button>
-        <button type="button" data-act="exit" data-key="Escape">Exit <kbd aria-hidden="true">Esc</kbd></button>
-        <label hidden><input type="checkbox">Always flag this phrase</label>
-        <button type="button" class="primary" data-act="apply" data-key="Enter"><span></span> <kbd aria-hidden="true">↵</kbd></button>
-      </div>
       <span class="sr" role="status"></span>`;
     this.dock = root.querySelector(".dock")!;
-    this.footer = root.querySelector(".footer")!;
+    this.review = root.querySelector(".review")!;
     this.flag = root.querySelector("input")!;
     this.announce = root.querySelector(".sr")!;
     const button = (key: string) =>
@@ -165,7 +197,8 @@ export class InlineControls {
     this.manual.addEventListener("click", () => actions.selection());
     button("prev").addEventListener("click", () => actions.move(-1));
     button("next").addEventListener("click", () => actions.move(1));
-    button("exit").addEventListener("click", () => actions.exit());
+    this.exit = button("exit");
+    this.exit.addEventListener("click", () => actions.exit());
     this.apply.addEventListener("click", () => actions.apply());
     this.flag.addEventListener("change", () => actions.flag(this.flag.checked));
     // A label's default click also moves focus, even if the corresponding
@@ -204,8 +237,8 @@ export class InlineControls {
           event.preventDefault();
         if (
           event.key === "Escape" &&
-          !this.footer.hidden &&
-          !this.footer.hasAttribute("aria-busy") &&
+          !this.review.hidden &&
+          !this.exit.disabled &&
           this.apply.hasAttribute("aria-keyshortcuts") &&
           !event.shiftKey &&
           !event.isComposing &&
@@ -242,10 +275,8 @@ export class InlineControls {
       (state.kind === "idle" && state.selection);
     const root = this.root;
     this.dock.hidden = !this.visible;
-    this.footer.hidden = state.kind !== "active";
+    this.review.hidden = state.kind !== "active";
     this.manual.hidden = state.kind !== "idle" || !state.selection;
-    root.querySelector<HTMLElement>(".choices")!.hidden =
-      state.kind !== "active";
     root.querySelector<HTMLElement>(".toast")!.hidden = state.kind !== "done";
     const error = root.querySelector<HTMLElement>(".error")!;
     error.textContent = state.kind === "active" ? (state.error ?? "") : "";
@@ -264,12 +295,17 @@ export class InlineControls {
       }
       root.querySelector<HTMLButtonElement>('[data-act="prev"]')!.title =
         state.shortcuts ? "Previous detail (Shift + Tab)" : "Previous detail";
+      root.querySelector<HTMLButtonElement>('[data-act="next"]')!.title =
+        state.shortcuts ? "Next detail (Tab)" : "Next detail";
     }
     if (state.kind === "active") {
       const label = state.manual
         ? "Manual"
         : (LABELS[state.entityType] ?? state.entityType);
-      root.querySelector(".meta b")!.textContent = label;
+      this.review.classList.toggle("no-keys", !state.shortcuts);
+      const name = root.querySelector<HTMLElement>(".meta b")!;
+      name.textContent = label;
+      name.title = label;
       root.querySelector(".meta span")!.textContent =
         `${state.index + 1} / ${state.total}`;
       for (const button of root.querySelectorAll<HTMLButtonElement>(
@@ -289,14 +325,20 @@ export class InlineControls {
       this.apply.querySelector("span")!.textContent = state.pending
         ? "Updating…"
         : state.count
-          ? `Apply ${state.count}`
+          ? "Apply"
           : "Done";
-      if (state.busy) this.footer.setAttribute("aria-busy", "true");
-      else this.footer.removeAttribute("aria-busy");
-      for (const button of this.footer.querySelectorAll("button"))
-        button.disabled =
-          !!state.busy || (button === this.apply && !!state.pending);
-      this.announce.textContent = `${label} ${state.index + 1} of ${state.total}, ${state.action ? choices[state.action] : "unchanged"}`;
+      this.apply.title = state.count
+        ? "Apply only your choices"
+        : "Finish review without changing the draft";
+      this.apply.disabled = !!state.busy || !!state.pending;
+      this.exit.disabled = !!state.busy && !state.pending;
+      if (state.busy) this.review.setAttribute("aria-busy", "true");
+      else this.review.removeAttribute("aria-busy");
+      for (const button of this.review.querySelectorAll<HTMLButtonElement>(
+        ".navigation button",
+      ))
+        button.disabled = !!state.busy;
+      this.announce.textContent = `${label} ${state.index + 1} of ${state.total}, ${state.action ? choices[state.action] : "unreviewed"}`;
     } else if (state.kind === "done") {
       root.querySelector(".toast span")!.textContent = state.protected
         ? `${state.protected} protected${state.kept ? ` · ${state.kept} kept` : ""}`
@@ -328,58 +370,19 @@ export class InlineControls {
     this.host.style.display = offscreen ? "none" : "contents";
     if (offscreen) return;
 
-    const { dock, footer } = this;
-    const center = (left + right) / 2;
-    const anchor = !footer.hidden ? this.actions.activeRect?.() : undefined;
-    const x = anchor ? anchor.left + anchor.width / 2 : center;
+    // One stable anchor for every detail, regardless of label or text position.
+    const { dock } = this;
+    dock.style.setProperty("--available", Math.max(300, right - left) + "px");
     const width = dock.offsetWidth;
-    const start = right - left >= width ? left : 8;
-    const end = right - left >= width ? right : window.innerWidth - 8;
-    dock.style.left = `${Math.max(start, Math.min(end - width, x - width / 2))}px`;
-    let top = bounds.top - 12 - dock.offsetHeight;
-    if (
-      top < 8 &&
-      bounds.bottom + 12 + dock.offsetHeight <= window.innerHeight - 8
-    )
-      top = bounds.bottom + 12;
-    dock.style.top = `${Math.max(8, top)}px`;
-
-    if (footer.hidden) return;
-    const w = footer.offsetWidth;
-    const h = footer.offsetHeight;
-    // Prefer the free center of the composer's toolbar. Editors that use
-    // the whole form for typing get a separate row outside the form.
-    const y = bounds.bottom - h - 4;
-    const offset = Math.max(
-      8,
-      Math.min(window.innerWidth - 8 - w, center - w / 2),
-    );
-    const fits =
-      y > composer.getBoundingClientRect().bottom &&
-      offset >= left &&
-      offset + w <= right &&
-      !Array.from(
-        box.querySelectorAll(
-          'button,input,select,a,[role="button"],[tabindex]',
-        ),
-      ).some((control) => {
-        const r = control.getBoundingClientRect();
-        return (
-          r.bottom > y &&
-          r.top < y + h &&
-          r.right > offset &&
-          r.left < offset + w
-        );
-      });
-    const below =
-      top > bounds.top ? top + dock.offsetHeight + 6 : bounds.bottom + 8;
-    let row = fits ? y : below;
-    if (!fits && below + h > window.innerHeight - 8) {
-      row = Math.max(8, bounds.top - h - 8);
-      dock.style.top = `${Math.max(8, row - dock.offsetHeight - 6)}px`;
-    }
-    footer.style.top = `${row}px`;
-    footer.style.left = `${offset}px`;
+    const height = dock.offsetHeight;
+    const x = (left + right - width) / 2;
+    dock.style.left =
+      Math.max(8, Math.min(window.innerWidth - 8 - width, x)) + "px";
+    const above = bounds.top - 12 - height;
+    const below = bounds.bottom + 12;
+    const useBelow = above < 8 && below + height <= window.innerHeight - 8;
+    dock.classList.toggle("below", useBelow);
+    dock.style.top = Math.max(8, useBelow ? below : above) + "px";
   }
 
   destroy(): void {

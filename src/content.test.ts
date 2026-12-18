@@ -2730,60 +2730,36 @@ function startReview(box: HTMLTextAreaElement) {
   box.setSelectionRange(0, 0);
   expect(reviewKey(box, " ", { ctrlKey: true, shiftKey: true })).toBe(false);
 }
-test("inline review coalesces rapid decisions and never queues Enter on an unconfirmed preview", async () => {
-  const ids: string[] = [];
-  const commits: string[] = [];
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-  const box = await start(async (request) => {
-    if (request.type === "select") {
-      ids.push(request.previewId);
-      if (ids.length === 1) await pending;
-      const kept = !!request.keep.length;
-      return {
-        enabled: true,
-        previewId: "revision-" + ids.length,
-        findings: [
-          {
-            start: 0,
-            end: 16,
-            entityType: "EMAIL",
-            original: "jane@example.com",
-            marker: kept ? "" : "[EMAIL]",
-            action: kept ? "keep" : "redact",
-            kept,
-          },
-        ],
-      };
+
+test.each(["no choices", "all kept"])(
+  "inline Enter with %s neither edits nor exempts the draft from send checks",
+  async (scenario) => {
+    const operations: string[] = [];
+    const box = await start(async (request) => {
+      if (request.type === "select" || request.type === "apply")
+        operations.push(request.type);
+      return replacementReply(request);
+    }, SEND_PAGE);
+    const sent = watchSent();
+    await type(box, "jane@example.com");
+    startReview(box);
+    expect(reviewKey(box, "Tab", { ctrlKey: true })).toBe(true);
+    expect(reviewKey(box, "m", { altKey: true })).toBe(true);
+    expect(reviewKey(box, "Enter", { shiftKey: true })).toBe(true);
+    if (scenario === "all kept") {
+      expect(reviewKey(box, "r")).toBe(false);
+      expect(reviewKey(box, " ")).toBe(false);
     }
-    if (request.type === "apply") commits.push(request.previewId);
-    return replacementReply(request);
-  }, SEND_PAGE);
-  const sent = watchSent();
-  await type(box, "jane@example.com");
-  startReview(box);
-  expect(reviewKey(box, "Tab", { ctrlKey: true })).toBe(true);
-  expect(reviewKey(box, "m", { altKey: true })).toBe(true);
-  expect(reviewKey(box, "Enter", { shiftKey: true })).toBe(true);
-  expect(reviewKey(box, "r")).toBe(false);
-  expect(reviewKey(box, " ")).toBe(false);
-  expect(pressEnter(box)).toBe(false);
-  expect(ids).toEqual(["exact"]);
-  finish();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(ids).toEqual(["exact", "revision-1"]);
-  expect(commits).toEqual([]);
-  // Everything kept. Done cannot send or grant a later exemption.
-  expect(pressEnter(box)).toBe(false);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(box.value).toBe("jane@example.com");
-  expect(commits).toEqual([]);
-  expect(sent).not.toHaveBeenCalled();
-  expect(pressEnter(box)).toBe(false);
-  expect(sent).not.toHaveBeenCalled();
-});
+    expect(pressEnter(box)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.value).toBe("jane@example.com");
+    expect(operations).toEqual([]);
+    expect(sent).not.toHaveBeenCalled();
+    expect(pressEnter(box)).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
+  },
+);
 
 test.each(["expired", "different marker", "edited", "settings"])(
   "inline Apply rejects a stale preview (%s) without sending",
@@ -2800,6 +2776,7 @@ test.each(["expired", "different marker", "edited", "settings"])(
     const sent = watchSent();
     await type(box, "jane@example.com");
     startReview(box);
+    expect(reviewKey(box, "m")).toBe(false);
     expect(pressEnter(box)).toBe(false);
     if (outcome === "edited") await type(box, "a later draft");
     if (outcome === "settings") await setChecking(false);

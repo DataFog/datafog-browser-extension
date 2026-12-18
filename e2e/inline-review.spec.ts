@@ -37,7 +37,7 @@ test("inline review handles a held Enter through release, then Undo restores the
   await editor.press(START);
   await ready(controls);
   expect((await controls.state(".meta span")).text).toBe("1 / 3");
-  expect((await controls.state("[data-choice=replace]")).pressed).toBe("true");
+  expect((await controls.state("[data-choice=replace]")).pressed).toBe("false");
   await chat.keyboard.press("Shift+Tab");
   expect((await controls.state(".meta span")).text).toBe("3 / 3");
   await chat.keyboard.press("Space"); // Keep the last detail.
@@ -51,7 +51,7 @@ test("inline review handles a held Enter through release, then Undo restores the
   expect((await controls.state("[data-choice=keep]")).pressed).toBe("true");
   await chat.keyboard.press("m");
   await ready(controls);
-  expect((await controls.state(APPLY)).text).toContain("2");
+  expect((await controls.state("[data-act=apply] span")).text).toBe("Apply");
   await expect(editor).toHaveText(draft);
 
   await chat.keyboard.down("Enter");
@@ -99,7 +99,7 @@ test("Escape discards inline decisions without editing or sending the draft", as
   await expect(chat.locator("#sent-count")).toHaveText("0");
   await editor.press(START);
   await ready(controls);
-  expect((await controls.state("[data-choice=replace]")).pressed).toBe("true");
+  expect((await controls.state("[data-choice=replace]")).pressed).toBe("false");
   expect((await controls.state(".meta span")).text).toBe("1 / 2");
 });
 
@@ -119,8 +119,8 @@ test("Mask selection protects just the selected occurrence, leaving other detect
   await ready(controls, "[data-act=manual]");
   await controls.click("[data-act=manual]");
   await ready(controls);
-  expect((await controls.state(".footer label")).visible).toBe(true);
-  expect((await controls.state(APPLY)).text).toContain("1");
+  expect((await controls.state(".review label")).visible).toBe(true);
+  expect((await controls.state("[data-act=apply] span")).text).toBe("Apply");
   await controls.click(APPLY);
   await expect(editor).toHaveText(
     /^orchid and \[\[[A-Z_]+_[A-Z0-9]+\]\] for jane@example\.com$/,
@@ -170,7 +170,7 @@ test("with shortcuts off, the badge and mouse still review a textarea without se
   await ready(controls);
   await controls.click("[data-choice=keep]");
   await ready(controls);
-  expect((await controls.state(APPLY)).text).toContain("1");
+  expect((await controls.state("[data-act=apply] span")).text).toBe("Apply");
   await controls.click(APPLY);
   await expect(editor).toHaveValue(
     "my email is [EMAIL] and card 4111 1111 1111 1111",
@@ -221,6 +221,8 @@ test("review after a send warning cannot inherit the pending send", async ({
     .locator("form")
     .evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(chat.locator("#sent-count")).toHaveText("0");
+  // The native send button took focus. Make one explicit edit from the composer.
+  await editor.press("m");
   await editor.press("Enter");
   await ready(controls, "[data-act=undo]");
   await expect(chat.locator("#sent-count")).toHaveText("0");
@@ -306,7 +308,7 @@ test("a keyboard selection can save an Always flag rule after Apply", async ({
   );
   await editor.press(START);
   await ready(controls);
-  await controls.click(".footer label");
+  await controls.click(".review label");
   await chat.keyboard.press("Enter");
   await expect(editor).toHaveText(
     /^\[\[[A-Z_]+_[A-Z0-9]+\]\] and jane@example\.com$/,
@@ -329,11 +331,109 @@ test("clicking the second repeated value changes only its occurrence", async ({
   await chat.mouse.click(rect.x + 4, rect.y + 5);
   await ready(controls);
   expect((await controls.state(".meta span")).text).toBe("2 / 2");
-  await chat.keyboard.press("Space");
+  await chat.keyboard.press("m");
   await ready(controls);
   await chat.keyboard.press("Enter");
   await expect(editor).toHaveText(
-    /^\[\[EMAIL_[A-Z0-9]+\]\] and jane@example\.com$/,
+    /^jane@example\.com and \[\[EMAIL_[A-Z0-9]+\]\]$/,
   );
   await expect(chat.locator("#sent-count")).toHaveText("0");
+});
+
+test("partial Apply leaves skipped details flagged and send protection active", async ({
+  extension,
+}) => {
+  const options = await extension.options();
+  await options.locator("#block-sends").check();
+  await expect(options.locator("#status")).toHaveText("Saved");
+  await options.close();
+  const chat = await extension.newChat();
+  const editor = chat.locator("#prompt-textarea");
+  const badge = extension.badge(chat);
+  const controls = new ClosedShadow(chat, HOST);
+  await editor.fill(SAMPLE);
+  await detected(badge, 2);
+  await editor.press(START);
+  await ready(controls);
+  await chat.keyboard.press("Tab");
+  await chat.keyboard.press("r");
+  await chat.keyboard.press("Enter");
+  await ready(controls, "[data-act=undo]");
+  await expect(editor).toHaveText(
+    "my email is jane@example.com and card [CREDIT_CARD]",
+  );
+  await detected(badge, 1);
+  expect((await controls.state(".toast span")).text).toBe("1 protected");
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+  await editor.press("Enter");
+  await ready(badge, ".inline-start");
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+});
+
+test("Enter with no choices leaves every detail available for review", async ({
+  chat,
+  badge,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  const controls = new ClosedShadow(chat, HOST);
+  await editor.fill(SAMPLE);
+  await detected(badge, 2);
+  await editor.press(START);
+  await ready(controls);
+  for (const action of ["replace", "redact", "keep"]) {
+    expect((await controls.state(`[data-choice=${action}]`)).pressed).toBe(
+      "false",
+    );
+  }
+  await chat.keyboard.press("Enter");
+  await ready(controls, ".toast");
+  await expect(editor).toHaveText(SAMPLE);
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+  await detected(badge, 2);
+  await editor.press(START);
+  await ready(controls);
+  expect((await controls.state(".meta span")).text).toBe("1 / 2");
+});
+
+test("one toolbar stays anchored above the draft through navigation and narrow layouts", async ({
+  chat,
+  badge,
+}, testInfo) => {
+  await chat.addStyleTag({
+    content:
+      "main {margin-top:220px} body {padding:12px} form {margin-right:0}",
+  });
+  const editor = chat.locator("#prompt-textarea");
+  const controls = new ClosedShadow(chat, HOST);
+  await editor.fill(SAMPLE);
+  await detected(badge, 2);
+  await editor.press(START);
+  await ready(controls);
+  for (const width of [1000, 420, 320]) {
+    await chat.setViewportSize({ width, height: 720 });
+    const form = (await chat.locator("form").boundingBox())!;
+    await expect
+      .poll(async () => {
+        const { rect: r } = await controls.state(".review");
+        return (
+          r.y > 0 &&
+          r.y + r.height <= form.y &&
+          r.x >= 0 &&
+          r.x + r.width <= width
+        );
+      })
+      .toBe(true);
+    const toolbar = await controls.state(".review");
+    expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
+    const apply = (await controls.state(APPLY)).rect;
+    await chat.keyboard.press("m");
+    expect((await controls.state(".review")).rect).toEqual(toolbar.rect);
+    expect((await controls.state(APPLY)).rect).toEqual(apply);
+    expect((await controls.state("[data-act=apply] kbd")).text).toBe("Enter");
+    await chat.screenshot({
+      path: testInfo.outputPath("toolbar-" + width + ".png"),
+    });
+    await controls.click("[data-act=prev]");
+    expect((await controls.state(".meta span")).text).toBe("1 / 2");
+  }
 });

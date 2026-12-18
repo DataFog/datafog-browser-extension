@@ -551,6 +551,65 @@ test("an ambiguously saved policy revokes its old cache until durable readback r
   expect(state.write).toHaveBeenCalledTimes(2); // Reconciliation reads, never overwrites.
 });
 
+test.each([false, true])(
+  "inline selection validates the reservation without rerunning detection (vault down: %s)",
+  async (down) => {
+    if (down) vaultDown();
+    const text = "a@b.co";
+    const scanned = await forward({ type: "scan", seq: 1, text, tabId: 7 });
+    const selection: Extract<Request, { type: "select" }> = {
+      type: "select",
+      seq: 2,
+      text,
+      tabId: 7,
+      previewId: previewIdOf(scanned),
+      previewOnly: true,
+      keep: [],
+      redact: [{ start: 0, end: 6 }],
+    };
+    const selected = await forward(selection);
+    expect(selected).toMatchObject({
+      result: {
+        enabled: true,
+        seq: 2,
+        previewId: expect.any(String),
+        findings: down ? [{ action: "redact" }] : [],
+        policyVersion: expect.any(String),
+        ...(down ? { maskOnly: true } : {}),
+      },
+    });
+    expect(selected).not.toHaveProperty("result.counts");
+    expect(selected).not.toHaveProperty("result.unresolved");
+    expect(selected).not.toHaveProperty("result.blockSends");
+    if (!down) {
+      expect(state.select).toHaveBeenCalledWith(
+        text,
+        expect.any(Object),
+        7,
+        selection.previewId,
+        expect.any(String),
+        [],
+        selection.redact,
+      );
+      state.select.mockRejectedValueOnce(
+        Object.assign(new Error(), { code: "preview_expired" }),
+      );
+    }
+    expect(
+      await forward({
+        ...selection,
+        tabId: 8,
+        previewId: previewIdOf(selected),
+      }),
+    ).toEqual({
+      error: "preview_expired",
+    });
+    expect(checkFindings).toHaveBeenCalledOnce();
+    await forward({ type: "scan", seq: 3, text: "[EMAIL]", tabId: 7 });
+    expect(checkFindings).toHaveBeenCalledTimes(2);
+  },
+);
+
 test("selection uses the committed policy", async () => {
   const keep = [{ start: 0, end: 6 }];
   const response = await forward({

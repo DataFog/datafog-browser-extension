@@ -91,6 +91,40 @@ function nativeMarks(
   return content;
 }
 
+/** Split the draft once so each review step can update just the changed marks. */
+function draftMarks(
+  draft: HTMLElement,
+  text: string,
+  items: readonly Highlight[],
+  paragraphs: boolean,
+) {
+  // Chromium includes two breaks in innerText between adjacent paragraphs.
+  // Rich text editors often reset paragraph margins to a single line.
+  const marks = [];
+  const between = (value: string) =>
+    paragraphs ? value.replace(/\n\n/g, "\n") : value;
+  const content = document.createDocumentFragment();
+  let cursor = 0;
+  for (const [index, { start, end }] of items.entries()) {
+    if (
+      start === undefined ||
+      end === undefined ||
+      start < cursor ||
+      end <= start ||
+      end > text.length
+    )
+      continue;
+    const span = document.createElement("span");
+    span.dataset.index = String(index);
+    marks.push({ index, start, end, span });
+    content.append(between(text.slice(cursor, start)), span);
+    cursor = end;
+  }
+  content.append(between(text.slice(cursor)));
+  draft.replaceChildren(content);
+  return marks;
+}
+
 /**
  * The composer always remains the only editable source of truth. When idle,
  * only translucent marks cover its text. Review draws the proposed draft in
@@ -106,6 +140,8 @@ export class InlineHighlights {
   });
   private measure?: () => void;
   private text = "";
+  private marks: ReturnType<typeof draftMarks> = [];
+  private paragraphs = false;
   private listeners?: AbortController;
   private composer?: HTMLElement;
   private current?: HTMLElement;
@@ -193,6 +229,7 @@ export class InlineHighlights {
   ) {
     if (!items.length) return this.clear();
     if (composer !== this.composer) this.attach(composer);
+    if (text !== this.text || active === null) this.marks = [];
     this.text = text;
     this.current = undefined;
     this.hover(undefined);
@@ -208,37 +245,35 @@ export class InlineHighlights {
       this.reposition();
       return;
     }
-    // Chromium includes two breaks in innerText between adjacent paragraphs.
-    // Rich text editors often reset paragraph margins to a single line.
-    const paragraphs = composer.querySelector("p");
-    const between = (value: string) =>
-      paragraphs ? value.replace(/\n\n/g, "\n") : value;
-    const content = document.createDocumentFragment();
-    let cursor = 0;
-    for (const [index, { start, end, preview }] of items.entries()) {
-      if (
-        start === undefined ||
-        end === undefined ||
-        start < cursor ||
-        end <= start ||
-        end > text.length
+    const paragraphs = !!composer.querySelector("p");
+    // Within a review, navigation and choices only affect a few spans.
+    // Keep the rest of the draft in place unless a new scan changed its ranges.
+    if (
+      paragraphs !== this.paragraphs ||
+      items.length !== this.marks.length ||
+      items.some(
+        ({ start, end }, i) =>
+          start !== this.marks[i].start || end !== this.marks[i].end,
       )
-        continue;
+    ) {
+      this.paragraphs = paragraphs;
+      this.marks = draftMarks(this.draft, text, items, paragraphs);
+    }
+    for (const { index, start, end, span } of this.marks) {
+      const { preview } = items[index];
       const original = text.slice(start, end);
       const token = preview !== undefined && preview !== original;
-      const span = document.createElement("span");
-      span.textContent = preview ?? original;
-      span.dataset.index = String(index);
-      span.setAttribute("aria-current", String(index === active));
-      if (token) span.className = "token";
-      else if (preview === original) span.className = "kept";
-      if (blur && index !== active && !token) span.classList.add("blur");
+      const value = preview ?? original;
+      if (span.textContent !== value) span.textContent = value;
+      const current = String(index === active);
+      if (span.getAttribute("aria-current") !== current)
+        span.setAttribute("aria-current", current);
+      let classes = token ? "token" : preview === original ? "kept" : "";
+      if (blur && index !== active && !token)
+        classes = classes ? classes + " blur" : "blur";
+      if (span.className !== classes) span.className = classes;
       if (index === active) this.current = span;
-      content.append(between(text.slice(cursor, start)), span);
-      cursor = end;
     }
-    content.append(between(text.slice(cursor)));
-    this.draft.replaceChildren(content);
     this.reposition();
     const rect = this.activeRect();
     if (rect) {
@@ -345,6 +380,7 @@ export class InlineHighlights {
     this.hovered = undefined;
     this.current = undefined;
     this.text = "";
+    this.marks = [];
     this.draft.style.minHeight = "";
     this.draft.replaceChildren();
     this.host.remove();

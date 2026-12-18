@@ -29,8 +29,6 @@ function mount() {
         _root: ShadowRoot,
       ) => {},
     ),
-    activeRect: () =>
-      DOMRect.fromRect({ x: 200, y: 340, width: 70, height: 16 }),
   };
   const controls = new InlineControls(actions);
   mounted = controls;
@@ -77,7 +75,10 @@ test("stable actions retain editor focus and follow per-detail decisions", () =>
   expect(redact.getAttribute("aria-pressed")).toBe("true");
   expect(mask.getAttribute("aria-pressed")).toBe("false");
   expect(element(".meta span").textContent).toBe("2 / 3");
-  expect(button("apply").querySelector("span")!.textContent).toBe("Apply 2");
+  expect(button("apply").querySelector("span")!.textContent).toBe("Apply");
+  expect(button("apply").querySelector("kbd")!.textContent).toBe("Enter");
+  expect(button("prev").title).toBe("Previous detail (Shift + Tab)");
+  expect(button("next").title).toBe("Next detail (Tab)");
   button("prev").click();
   button("next").click();
   expect(actions.move.mock.calls).toEqual([[-1], [1]]);
@@ -93,6 +94,8 @@ test("disabled shortcuts hide hints and preserve mouse controls, busy state stop
     action: "redact",
   });
   expect(root.querySelector("[aria-keyshortcuts]")).toBeNull();
+  expect(button("prev").title).toBe("Previous detail");
+  expect(button("next").title).toBe("Next detail");
   expect([...root.querySelectorAll("kbd")].every((key) => key.hidden)).toBe(
     true,
   );
@@ -104,7 +107,11 @@ test("disabled shortcuts hide hints and preserve mouse controls, busy state stop
   expect(button("apply").querySelector("span")!.textContent).toBe("Updating…");
   expect(button("next").disabled).toBe(false);
   expect(actions.tooltip.mock.calls[0][0].disabled).toBe(false);
+  controls.render({ ...active, pending: true, busy: true });
+  expect(button("next").disabled).toBe(true);
+  expect(button("exit").disabled).toBe(false);
   controls.render({ ...active, busy: true });
+  expect(button("exit").disabled).toBe(true);
   expect(button("apply").disabled).toBe(true);
   controls.render({ ...active, error: "Try again" });
   expect(element(".error").textContent).toBe("Try again");
@@ -123,7 +130,7 @@ test("disabled shortcuts hide hints and preserve mouse controls, busy state stop
 test("manual selection, flagging, Done, and Undo reflect the current draft only", () => {
   const { controls, actions, element, button } = mount();
   controls.render({ kind: "idle", selection: true, shortcuts: true });
-  expect(element(".choices").hidden).toBe(true);
+  expect(element(".review").hidden).toBe(true);
   button("manual").click();
   expect(actions.selection).toHaveBeenCalledOnce();
   controls.render({ ...active, manual: true, count: 1 });
@@ -143,35 +150,50 @@ test("manual selection, flagging, Done, and Undo reflect the current draft only"
   expect(actions.undo).toHaveBeenCalledOnce();
   controls.render({ kind: "hidden" });
   expect(element(".dock").hidden).toBe(true);
-  expect(element(".footer").hidden).toBe(true);
+  expect(element(".review").hidden).toBe(true);
 });
 
-test("follows the detail and moves controls out of the way of the site's send button", async () => {
-  const { controls, box, composer, element } = mount();
-  vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
-    DOMRect.fromRect({ x: 100, y: 300, width: 700, height: 180 }),
-  );
-  vi.spyOn(composer, "getBoundingClientRect").mockReturnValue(
-    DOMRect.fromRect({ x: 100, y: 300, width: 700, height: 120 }),
-  );
+test("unreviewed details start without any choice selected", () => {
+  const { controls, root, element, button } = mount();
+  controls.render({ ...active, action: undefined, count: 0 });
+  expect(root.querySelector("[aria-pressed=true]")).toBeNull();
+  expect(element(".sr").textContent).toContain("unreviewed");
+  expect(button("apply").querySelector("span")!.textContent).toBe("Done");
+  expect(button("prev").getAttribute("aria-label")).toBe("Previous detail");
+  expect(button("next").getAttribute("aria-label")).toBe("Next detail");
+});
+
+test("a single toolbar stays centered above the composer, falling below only if necessary", async () => {
+  const { controls, box, element, button } = mount();
+  const bounds = vi
+    .spyOn(box, "getBoundingClientRect")
+    .mockReturnValue(
+      DOMRect.fromRect({ x: 100, y: 300, width: 700, height: 180 }),
+    );
   const dock = element(".dock");
-  const footer = element(".footer");
-  for (const row of [dock, footer]) {
-    Object.defineProperties(row, {
-      offsetWidth: { value: 360 },
-      offsetHeight: { value: 44 },
-    });
-  }
+  expect(dock.contains(element(".choices"))).toBe(true);
+  expect(dock.contains(button("apply"))).toBe(true);
+  Object.defineProperties(dock, {
+    offsetWidth: { value: 360 },
+    offsetHeight: { value: 44 },
+  });
   await new Promise(requestAnimationFrame);
-  expect(dock.style.left).toBe("100px");
+  expect(dock.style.left).toBe("270px");
   expect(dock.style.top).toBe("244px");
-  expect(footer.style.top).toBe("432px");
-  const send = document.createElement("button");
-  box.append(send);
-  vi.spyOn(send, "getBoundingClientRect").mockReturnValue(
-    DOMRect.fromRect({ x: 590, y: 435, width: 46, height: 36 }),
+  controls.render({
+    ...active,
+    index: 2,
+    action: "redact",
+    entityType: "CREDENTIAL_URI",
+  });
+  await new Promise(requestAnimationFrame);
+  expect(dock.style.left).toBe("270px");
+  expect(dock.style.top).toBe("244px");
+  bounds.mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 20, width: 700, height: 180 }),
   );
   controls.reposition();
   await new Promise(requestAnimationFrame);
-  expect(footer.style.top).toBe("488px");
+  expect(dock.style.left).toBe("270px");
+  expect(dock.style.top).toBe("212px");
 });
