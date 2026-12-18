@@ -131,7 +131,7 @@ export function rampartFindings(
 }
 
 /** The most times one check reads the text, hiding what it found before. */
-const MAX_PASSES = 4;
+const MAX_PASSES = 2;
 
 /**
  * The text with each range replaced by spaces, so places don't move.
@@ -213,7 +213,7 @@ export class RampartSession implements ModelSession {
     );
     // Masking swaps values for placeholders, which the model doesn't see, so
     // the next check reads the text with those values gone. Read it that way
-    // now, hiding each value found, until nothing new turns up. The first
+    // now, hiding each value found, then read once more. The first
     // read sees the rules' values, as an address needs its ZIP code.
     const ruled = rules.map((finding) => finding.utf16Range);
     const hidden: Finding["utf16Range"][] = [];

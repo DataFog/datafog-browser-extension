@@ -218,11 +218,7 @@ test("finds in one check what the model sees only once other values are hidden",
     "Ann Lee",
     "Bob Kim",
   ]);
-  expect(seen).toEqual([
-    text,
-    "        wrote to Bob Kim.",
-    "        wrote to        .",
-  ]);
+  expect(seen).toEqual([text, "        wrote to Bob Kim."]);
 });
 
 test("hides values the rules found from the model after its first read", async () => {
@@ -244,7 +240,7 @@ test("hides values the rules found from the model after its first read", async (
   expect(seen).toEqual([text, "Ann at " + " ".repeat(email.length)]);
 });
 
-test("reads the text at most four times in one check", async () => {
+test("reads the text at most twice in one check", async () => {
   const text = "Ann Bea Cal Dee Eve Fay";
   // Always finds the first name still showing
   const { session, seen } = await sessionAnswering((input) => {
@@ -255,10 +251,8 @@ test("reads the text at most four times in one check", async () => {
   expect(findings.map((finding) => finding.matchedText)).toEqual([
     "Ann",
     "Bea",
-    "Cal",
-    "Dee",
   ]);
-  expect(seen).toHaveLength(4);
+  expect(seen).toHaveLength(2);
 });
 
 test("finds a name again everywhere else it's written", async () => {
