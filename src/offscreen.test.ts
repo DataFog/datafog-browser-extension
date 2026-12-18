@@ -705,8 +705,8 @@ test("reports values set aside by detection and by the review, alongside the res
 });
 
 test("scans a draft once for both its review and its counts", async () => {
-  const text = "Ann";
   for (const scans of [1, 2]) {
+    const text = scans === 1 ? "Ann" : "Bob";
     vi.mocked(workspaceFindings).mockImplementationOnce(
       async (draft, { entities, denylist }, scanner) => {
         await scanner(draft, entities, denylist);
@@ -725,7 +725,6 @@ test("scans a draft once for both its review and its counts", async () => {
     });
     await forward({ type: "scan", seq: scans, text });
     expect(workspaceFindings).toHaveBeenCalledTimes(scans);
-    // Nothing is kept for the next request, even for the same text
     expect(state.modelScan).toHaveBeenCalledTimes(scans);
   }
 });

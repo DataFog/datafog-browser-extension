@@ -26,6 +26,7 @@ import {
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
+import { MaskedEdits } from "./masked-edit";
 import { ModelScanner } from "./model";
 import { RampartSession } from "./rampart";
 import { ScanOnce } from "./scan-once";
@@ -49,8 +50,10 @@ const openCnn = () =>
   });
 const openRampart = () => RampartSession.open();
 const model = new ModelScanner(openRampart);
+// A draft DataFog just masked reuses the model's findings
+const maskedEdits = new MaskedEdits(model.scan, () => !model.unavailable);
 // A draft's review and its counts use the same scan
-const draftScan = new ScanOnce(model.scan);
+const draftScan = new ScanOnce(maskedEdits.scan);
 const scanDocument = documentScanner(model.scan);
 const selectModel = (settings: Settings) =>
   model.selectModel(settings.detector === "cnn" ? openCnn : openRampart);
