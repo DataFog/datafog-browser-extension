@@ -43,9 +43,8 @@ export type Request =
   | { type: "protection"; protected: boolean }
   | { type: "block-sends" }
   | { type: "restore"; text: string }
-  | { type: "always-allow"; entityType: string; value: string }
-  | { type: "settings-get" }
-  | { type: "settings-save"; settings: Settings };
+  | { type: "always-flag"; phrases: string[] }
+  | { type: "settings-get" };
 
 /** A content script request that needs Core. */
 export type CoreRequest = Exclude<
@@ -55,9 +54,8 @@ export type CoreRequest = Exclude<
   | { type: "protection" }
   | { type: "block-sends" }
   | { type: "restore" }
-  | { type: "always-allow" }
+  | { type: "always-flag" }
   | { type: "settings-get" }
-  | { type: "settings-save" }
 >;
 
 /**
@@ -110,7 +108,9 @@ export type PanelRequest =
   | { type: "vault-delete" }
   | { type: "forget-original"; marker: string }
   /** Replace a value remembered as not sensitive again. */
-  | { type: "choice-clear"; entityType: string; value: string };
+  | { type: "choice-clear"; entityType: string; value: string }
+  | { type: "always-allow"; entityType: string; value: string }
+  | { type: "settings-save"; settings: Settings };
 
 /** A vault request the service worker forwards to the offscreen document. */
 export type VaultRequest =
@@ -124,9 +124,8 @@ export type VaultRequest =
       tabId: number;
       previewId: string;
     }
-  | { type: "always-allow"; entityType: string; value: string }
-  | { type: "settings-get" }
-  | { type: "settings-save"; settings: Settings };
+  | { type: "always-flag"; phrases: string[] }
+  | { type: "settings-get" };
 
 /**
  * A request the service worker forwards to the offscreen document. Offscreen
@@ -298,6 +297,21 @@ export interface RedactEdit {
   replacement: string;
 }
 
+/**
+ * Apply non-overlapping edits, sorted by ascending `start` offset, to text.
+ *
+ * @param text The original text.
+ * @param edits Edits sorted by ascending `start`.
+ * @returns The edited text.
+ */
+export function applyEdits(text: string, edits: readonly RedactEdit[]): string {
+  let result = text;
+  for (const edit of edits.toReversed())
+    result =
+      result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
+  return result;
+}
+
 export interface ApplyResponse extends RedactResponse {
   applied: true;
   replaced: number;
@@ -317,6 +331,16 @@ export interface ErrorResponse {
 }
 
 /**
+ * An error carrying only a code, as every response does.
+ *
+ * @param code The error code.
+ * @returns The error.
+ */
+export function coded(code: string): Error & { code: string } {
+  return Object.assign(new Error(code), { code });
+}
+
+/**
  * The code of a thrown error. A Core error reports its catalog code with
  * the specific failure after it, such as
  * `review.overlapping_findings (review_conflict)`.
@@ -332,6 +356,28 @@ export function codeOf(error: unknown): string {
   return typeof detail === "string" && detail !== code
     ? `${code} (${detail})`
     : code;
+}
+
+/**
+ * Send a request to the service worker, returning an error response instead of
+ * throwing when the extension reloaded or gave no answer.
+ *
+ * @param request The request.
+ * @returns The response, or an error code if messaging failed.
+ */
+export async function ask<T>(
+  request: Request | PanelRequest,
+): Promise<T | ErrorResponse> {
+  try {
+    const response = await chrome.runtime.sendMessage<
+      Request | PanelRequest,
+      T | ErrorResponse | undefined
+    >(request);
+    return response ?? { error: "no_response" };
+  } catch {
+    // The extension was reloaded or the service worker couldn't be reached
+    return { error: "extension_reloaded" };
+  }
 }
 
 /**

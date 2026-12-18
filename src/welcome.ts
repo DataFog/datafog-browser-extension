@@ -1,7 +1,7 @@
 /** First-run guide and read-only replay from Settings. */
 import { icon, isIconName } from "./icons";
 import { LOGO } from "./logo";
-import type { ErrorResponse, VaultStatus } from "./messages";
+import { ask, type VaultStatus } from "./messages";
 import { followTheme } from "./theme";
 import { SITE_NAMES } from "./site";
 import {
@@ -38,16 +38,6 @@ for (const target of document.querySelectorAll<HTMLElement>(
 document.getElementById("mark")?.insertAdjacentHTML("afterbegin", LOGO);
 
 const element = (id: string) => document.getElementById(id)!;
-
-async function ask<T>(request: object): Promise<T | ErrorResponse> {
-  try {
-    return (
-      (await chrome.runtime.sendMessage(request)) ?? { error: "no_response" }
-    );
-  } catch {
-    return { error: "extension_reloaded" };
-  }
-}
 
 const replay = new URLSearchParams(location.search).has("replay");
 const clips = Array.from(

@@ -6,14 +6,16 @@ import { customEdit } from "./pdf-custom";
  * Apply act on exactly what was shown.
  */
 
-import type {
-  ApplyResponse,
-  KeepPlace,
-  PdfDraft,
-  PdfPreviewChunk,
-  PdfPreviewResponse,
-  RedactEdit,
-  ReviewItem,
+import {
+  applyEdits,
+  coded,
+  type ApplyResponse,
+  type KeepPlace,
+  type PdfDraft,
+  type PdfPreviewChunk,
+  type PdfPreviewResponse,
+  type RedactEdit,
+  type ReviewItem,
 } from "./messages";
 
 /** A shown review, waiting for choices or Apply. */
@@ -93,7 +95,7 @@ export class MaskOnly {
   ): { findings: ReviewItem[]; previewId: string } {
     const held = this.current(text, tabId, previewId, policyVersion);
     if (!keep.every((place) => isFinding(held.findings, place)))
-      throw Object.assign(new Error(), { code: "selection_invalid" });
+      throw coded("selection_invalid");
     return this.choose(keep);
   }
 
@@ -121,15 +123,10 @@ export class MaskOnly {
         replacement: item.marker,
       }))
       .toSorted((a, b) => a.start - b.start);
-    if (!edits.length)
-      throw Object.assign(new Error(), { code: "nothing_found" });
+    if (!edits.length) throw coded("nothing_found");
     this.held = null;
-    let result = text;
-    for (const edit of edits.toReversed())
-      result =
-        result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
     return {
-      text: result,
+      text: applyEdits(text, edits),
       edits,
       applied: true,
       replaced: 0,
@@ -166,7 +163,7 @@ export class MaskOnly {
       held.tabId !== tabId ||
       held.policyVersion !== policyVersion
     )
-      throw Object.assign(new Error(), { code: "preview_expired" });
+      throw coded("preview_expired");
     return held;
   }
 
@@ -196,7 +193,7 @@ export class MaskOnly {
  * @returns The error to throw.
  */
 function expired(): Error {
-  return Object.assign(new Error(), { code: "pdf_review_expired" });
+  return coded("pdf_review_expired");
 }
 
 /**
@@ -308,11 +305,7 @@ export class MaskOnlyPdf {
               replacement: item.marker,
             })),
         ].toSorted((a, b) => a.start - b.start);
-        let text = chunk.text;
-        for (const edit of edits.toReversed())
-          text =
-            text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
-        return { id: chunk.id, text, edits };
+        return { id: chunk.id, text: applyEdits(chunk.text, edits), edits };
       }),
     };
     this.held = { response, draftKey: JSON.stringify(draft) };

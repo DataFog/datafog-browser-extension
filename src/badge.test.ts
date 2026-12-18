@@ -452,3 +452,29 @@ test("destroy removes global listeners, cancels pending frames, closes popup, an
   expect(addListener).toHaveBeenCalledOnce();
   expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0][0]);
 });
+
+test("keeps Always flag checked and added count in title across preview updates", () => {
+  const { badge, wrap } = mount();
+  const items = [
+    {
+      original: "orchid",
+      marker: "[[CUSTOM_A]]",
+      added: "orchid",
+    },
+  ];
+  badge.show({ kind: "found", counts: { CUSTOM: 1 } });
+  badge.preview(items);
+
+  const box = wrap.querySelector<HTMLInputElement>(".flagopt input")!;
+  box.click();
+  expect(box.checked).toBe(true);
+  expect(badge.flags()).toEqual(["orchid"]);
+
+  badge.preview(items);
+  badge.show({ kind: "found", counts: { CUSTOM: 1 } });
+
+  expect(wrap.querySelector<HTMLInputElement>(".flagopt input")!.checked).toBe(
+    true,
+  );
+  expect(wrap.querySelector("h2")!.textContent).toBe("1 detail added by you");
+});

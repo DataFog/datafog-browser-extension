@@ -21,6 +21,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Use one toolbar for the whole draft. Mask and Redact preview immediately, and skipped details stay highlighted after you apply. Use the badge for bulk changes.
 - Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.
 - The expanded review panel shows how many details will change. If you keep everything, close the review without editing your draft.
+- Canceling a PDF while it's being checked no longer affects the next one. The next PDF could show the wrong warnings or turn off Mask.
 
 ## [1.4.1] - 2026-12-16
 

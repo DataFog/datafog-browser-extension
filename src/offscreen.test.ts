@@ -113,7 +113,16 @@ vi.mock("./vault", () => ({
 }));
 
 type Listener = (
-  message: OffscreenRequest | Request,
+  message:
+    | OffscreenRequest
+    | Request
+    | {
+        target: "offscreen";
+        request: { type: string; [key: string]: unknown };
+        settings: Settings;
+        routing?: unknown;
+        host?: string;
+      },
   sender: object,
   respond: (response: unknown) => void,
 ) => boolean;
@@ -981,4 +990,114 @@ test("superseded model work returns a cancellation without a failure warning", a
   } finally {
     warn.mockRestore();
   }
+});
+
+test("always-flag keeps every other saved setting, including sites turned off", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  const initialSettings: Settings = {
+    ...DEFAULT_SETTINGS,
+    off: ["claude.ai", "chatgpt.com"],
+    entities: ["EMAIL"],
+    allowlist: ["ok@example.com"],
+    denylist: ["Existing Secret"],
+    blockSends: true,
+    autoReplaceOnPaste: true,
+    detector: "cnn",
+  };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: initialSettings,
+    markers: ["[[EMAIL_111111]]"],
+  };
+
+  const response = await sendMessage({
+    request: { type: "always-flag", phrases: ["Project Atlas"] },
+    routing,
+    host: "chatgpt.com",
+  });
+
+  expect(response).toMatchObject({
+    result: { saved: true, policyVersion: expect.any(String) },
+  });
+  expect(state.preferences).toMatchObject({
+    markers: ["[[EMAIL_111111]]"],
+    settings: {
+      ...initialSettings,
+      enabled: true,
+      denylist: ["Existing Secret", "Project Atlas"],
+    },
+  });
+});
+
+test("two always-flag requests in a row keep both phrases", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: DEFAULT_SETTINGS,
+    markers: [],
+  };
+
+  await sendMessage({
+    request: { type: "always-flag", phrases: ["Project Atlas"] },
+    routing,
+  });
+  await sendMessage({
+    request: { type: "always-flag", phrases: ["Project Beacon"] },
+    routing,
+  });
+
+  expect(state.preferences).toMatchObject({
+    settings: {
+      denylist: ["Project Atlas", "Project Beacon"],
+    },
+  });
+});
+
+test("always-flag refuses blank or non-string phrases and saves nothing", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const routing = { ...state.route, preferences: 1 as const };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings: DEFAULT_SETTINGS,
+    markers: [],
+  };
+  const sendRaw = (phrases: unknown) =>
+    new Promise((resolve) =>
+      listener(
+        {
+          target: "offscreen",
+          request: { type: "always-flag", phrases },
+          settings: DEFAULT_SETTINGS,
+          routing,
+          host: "chatgpt.com",
+        },
+        {},
+        resolve,
+      ),
+    );
+
+  for (const bad of [[], [""], ["   "], [123], "Project Atlas"]) {
+    expect(await sendRaw(bad)).toEqual({ error: "invalid_phrase" });
+  }
+  expect(state.write).not.toHaveBeenCalled();
+  expect(state.preferences).toMatchObject({
+    settings: { denylist: [] },
+  });
+  warn.mockRestore();
+});
+
+test("always-flag requires the vault and fails when vault access is unavailable", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  state.access.mockRejectedValueOnce(
+    Object.assign(new Error(), { code: "vault_key_missing" }),
+  );
+
+  expect(
+    await forward({ type: "always-flag", phrases: ["Project Atlas"] }),
+  ).toEqual({ error: "vault_key_missing" });
+  expect(state.write).not.toHaveBeenCalled();
+  warn.mockRestore();
 });

@@ -1,0 +1,311 @@
+/**
+ * PDF chunk scanning, failure-splitting, cross-chunk overlap handling, and
+ * final preview/output chunk assembly for the PDF review panel.
+ */
+
+import type {
+  PdfDraft,
+  PdfFinding,
+  PdfPreviewChunk,
+  PdfPreviewResponse,
+  PdfRequest,
+  UnresolvedSpan,
+} from "./messages";
+import type { PdfPage } from "./pdf";
+import { covers, overlaps, validateRange, type Manual } from "./pdf-manual";
+import {
+  owned,
+  pdfPieces,
+  setAsideOverlaps,
+  splitChunk,
+  type PdfChunk,
+  type PdfRange,
+} from "./pdf-review";
+import type { PdfViewAction } from "./pdf-view";
+
+/**
+ * A page under review. Unchecked text and values set aside stay as written,
+ * so the panel flags them.
+ */
+export interface PageEntry {
+  page: PdfPage;
+  chunks: PdfChunk[];
+  /** Ranges whose check failed. */
+  unchecked: PdfRange[];
+  /** Values the review couldn't take with the rest. */
+  setAside: UnresolvedSpan[];
+}
+
+export type Overlay = Omit<Manual, "action"> & {
+  pageIndex: number;
+  action: PdfViewAction;
+  selection: boolean;
+};
+
+/** A piece of the output; only checked pieces go to the vault's preview. */
+export type FinalChunk = PdfPreviewChunk & {
+  pageIndex: number;
+  start: number;
+  checked: boolean;
+};
+
+/** What a PDF scan finds in one chunk. */
+export interface ChunkScan {
+  reversibleManual?: boolean;
+  findings: PdfFinding[];
+  policyVersion: string;
+  unresolved?: UnresolvedSpan[];
+  blockSends: boolean;
+  /** Names and addresses weren't checked in this part. */
+  modelUnavailable?: boolean;
+  /** The vault couldn't be opened, so only Redact and Keep are available. */
+  maskOnly?: boolean;
+}
+
+/** The most extra checks one file gets for narrowing down failures. */
+export const MAX_SPLITS = 64;
+
+/** Throwing message sender supplied by the PDF panel. */
+export type PdfAsk = <T>(request: PdfRequest) => Promise<T>;
+
+/** Checked chunks and status flags collected from scanning a part. */
+export interface CheckPartResult {
+  chunks: PdfChunk[];
+  holdUnchecked?: boolean;
+  modelDown: boolean;
+  reversibleManual?: boolean;
+  maskOnly: boolean;
+}
+
+/**
+ * Masks belonging to one page.
+ *
+ * @param masks All active masks.
+ * @param pageIndex The page index.
+ * @returns Masks on that page.
+ */
+export function onPage(
+  masks: readonly Overlay[],
+  pageIndex: number,
+): Overlay[] {
+  return masks.filter((m) => m.pageIndex === pageIndex);
+}
+
+/**
+ * A page's findings, placed in the page's text.
+ *
+ * @param entry The page.
+ * @returns Each finding its chunk owns, in order.
+ */
+export function pageFindings(entry: PageEntry): PdfFinding[] {
+  return entry.chunks
+    .flatMap((chunk) =>
+      chunk.findings
+        .filter((f) => owned(chunk, f))
+        .map((f) => ({
+          ...f,
+          start: f.start + chunk.start,
+          end: f.end + chunk.start,
+        })),
+    )
+    .toSorted((a, b) => a.start - b.start);
+}
+
+/** Final chunks are disjoint, and no boundary cuts a reviewed occurrence. */
+export function prepareChunks(
+  pages: readonly PageEntry[],
+  masks: readonly Overlay[],
+): FinalChunk[] {
+  const result: FinalChunk[] = [];
+  for (const [pageIndex, entry] of pages.entries()) {
+    const findings = pageFindings(entry);
+    // A kept overlay also keeps every automatic finding that it covers.
+    const overlays = onPage(masks, pageIndex);
+    for (const finding of findings)
+      if (overlays.some((m) => m.action === "keep" && covers(m, finding)))
+        finding.action = "keep";
+    const manual = overlays
+      .filter(
+        (m): m is Overlay & { action: "redact" | "replace" } =>
+          m.action !== "keep",
+      )
+      .toSorted((a, b) => a.start - b.start);
+    for (const m of manual) {
+      validateRange(entry.page.text, m, findings, []);
+      if (
+        entry.page.text.slice(m.start, m.end) !== m.original ||
+        entry.unchecked.some((r) => overlaps(m, r))
+      )
+        throw new Error("Check the selected text again.");
+    }
+    if (findings.some((f, i) => i > 0 && findings[i - 1].end > f.start))
+      throw new Error("pdf_overlapping_findings");
+    const policyVersion =
+      entry.chunks.find((chunk) => chunk.policyVersion)?.policyVersion ?? "";
+    for (const { start, end, checked } of pdfPieces(
+      entry.page.text.length,
+      [...manual, ...findings.filter((f) => !manual.some((m) => covers(m, f)))],
+      entry.unchecked,
+    ))
+      result.push({
+        id: `p${pageIndex}:${start}`,
+        ...(manual.length
+          ? {
+              manual: manual
+                .filter((m) => checked && m.start >= start && m.end <= end)
+                .map((m) => ({
+                  id: `p${pageIndex}:${start}/${m.id}`,
+                  start: m.start - start,
+                  end: m.end - start,
+                  original: m.original,
+                  action: m.action,
+                })),
+            }
+          : {}),
+        pageIndex,
+        start,
+        checked,
+        text: entry.page.text.slice(start, end),
+        policyVersion,
+        findings: checked
+          ? findings
+              .filter((f) => f.start >= start && f.end <= end)
+              .map((f) => ({
+                ...f,
+                start: f.start - start,
+                end: f.end - start,
+              }))
+          : [],
+      });
+  }
+  return result;
+}
+
+/**
+ * Check one part of a page. A part whose check fails is split in two and
+ * each half checked again, down to a small size or until the file's extra
+ * checks run out, so only the text that fails stays unchecked. A failure
+ * stops the review instead when checking no text fails too, since then
+ * nothing in the part caused it.
+ *
+ * @param entry The page.
+ * @param chunk The part.
+ * @param target The chat draft the review is for.
+ * @param splits Extra checks left for this file.
+ * @param splits.left How many.
+ * @param ask Message sender that throws on error responses.
+ * @param isCurrent Whether this PDF review is still active.
+ * @returns The checked parts and combined scan flags.
+ * @throws The part's error, when it isn't caused by the part.
+ */
+export async function checkPart(
+  entry: PageEntry,
+  chunk: PdfChunk,
+  target: PdfDraft,
+  splits: { left: number },
+  ask: PdfAsk,
+  isCurrent: () => boolean,
+): Promise<CheckPartResult> {
+  let response: ChunkScan;
+  try {
+    response = await ask<ChunkScan>({
+      type: "pdf-scan",
+      text: chunk.text,
+      draft: target,
+    });
+  } catch (error) {
+    try {
+      await ask<ChunkScan>({ type: "pdf-scan", text: "", draft: target });
+    } catch {
+      throw error;
+    }
+    if (!isCurrent()) return { chunks: [], modelDown: false, maskOnly: false };
+    const halves =
+      splits.left >= 2 ? splitChunk(entry.page.text, chunk) : undefined;
+    if (!halves) {
+      entry.unchecked.push({ start: chunk.coreStart, end: chunk.coreEnd });
+      return { chunks: [], modelDown: false, maskOnly: false };
+    }
+    splits.left -= 2;
+    const result: CheckPartResult = {
+      chunks: [],
+      modelDown: false,
+      maskOnly: false,
+    };
+    for (const half of halves) {
+      const part = await checkPart(entry, half, target, splits, ask, isCurrent);
+      result.chunks.push(...part.chunks);
+      if (part.holdUnchecked !== undefined)
+        result.holdUnchecked = part.holdUnchecked;
+      result.modelDown ||= part.modelDown;
+      if (part.reversibleManual !== undefined)
+        result.reversibleManual = part.reversibleManual;
+      result.maskOnly ||= part.maskOnly;
+    }
+    return result;
+  }
+  chunk.findings = response.findings;
+  chunk.policyVersion = response.policyVersion;
+  entry.setAside.push(
+    ...(response.unresolved ?? [])
+      .map((span) => ({
+        ...span,
+        start: span.start + chunk.start,
+        end: span.end + chunk.start,
+      }))
+      .filter(({ start }) => start >= chunk.coreStart && start < chunk.coreEnd),
+  );
+  return {
+    chunks: [chunk],
+    holdUnchecked: response.blockSends,
+    modelDown: response.modelUnavailable === true,
+    reversibleManual: response.reversibleManual === true,
+    maskOnly: response.maskOnly === true,
+  };
+}
+
+/**
+ * Set aside findings that overlap one found by a neighboring chunk, keeping
+ * the earlier, so the page's findings never overlap.
+ *
+ * @param entry The page.
+ */
+export function setAsideCrossChunk(entry: PageEntry): void {
+  const placed = entry.chunks.flatMap((chunk) =>
+    chunk.findings
+      .filter((finding) => owned(chunk, finding))
+      .map((finding) => ({
+        chunk,
+        finding,
+        start: chunk.start + finding.start,
+        end: chunk.start + finding.end,
+      })),
+  );
+  for (const { chunk, finding, start, end } of setAsideOverlaps(placed)
+    .setAside) {
+    chunk.findings = chunk.findings.filter((item) => item !== finding);
+    entry.setAside.push({ start, end, entityType: finding.entityType });
+  }
+}
+
+/** Assemble the approved output text across all pages and chunks. */
+export function approvedText(
+  pages: readonly PageEntry[],
+  finalChunks: readonly FinalChunk[],
+  response: PdfPreviewResponse,
+): string {
+  return pages
+    .map((_, pageIndex) =>
+      finalChunks
+        .filter((chunk) => chunk.pageIndex === pageIndex)
+        .map((chunk) => {
+          // Text that couldn't be checked goes in as written
+          if (!chunk.checked) return chunk.text;
+          const result = response.chunks.find((item) => item.id === chunk.id);
+          if (!result) throw new Error("pdf_preview_incomplete");
+          return result.text;
+        })
+        .join(""),
+    )
+    .join("\n\n");
+}

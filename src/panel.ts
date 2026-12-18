@@ -1,12 +1,11 @@
 import "./pdf-panel";
 /** Mask and Vault sidebar. */
-import type {
-  ErrorResponse,
-  PanelNotice,
-  PanelRequest,
-  RestoredWithValues,
-  ReviewItem,
-  VaultStatus,
+import {
+  ask,
+  type PanelNotice,
+  type RestoredWithValues,
+  type ReviewItem,
+  type VaultStatus,
 } from "./messages";
 import { LABELS, loadSettings, saveSettings } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
@@ -31,20 +30,6 @@ for (const target of document.querySelectorAll<HTMLElement>("[data-icon]")) {
 
 setupWhatsNew();
 
-async function ask<T>(
-  request:
-    | PanelRequest
-    | { type: "restore"; text: string }
-    | { type: "always-allow"; entityType: string; value: string },
-): Promise<T | ErrorResponse> {
-  try {
-    return (
-      (await chrome.runtime.sendMessage(request)) ?? { error: "no_response" }
-    );
-  } catch {
-    return { error: "extension_reloaded" };
-  }
-}
 function selectView(view: "mask" | "vault"): void {
   for (const section of document.querySelectorAll<HTMLElement>(
     "[data-section]",

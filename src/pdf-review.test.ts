@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  applyPdfEdits,
   owned,
   pdfChunks,
   pdfPieces,
@@ -33,18 +32,6 @@ test("overlapping chunks own each exact original span once without dropping sour
   expect(
     matches.filter(({ chunk, finding }) => owned(chunk, finding)),
   ).toHaveLength(1);
-  expect(applyPdfEdits(text, [{ start, end, replacement: "[ADDRESS]" }])).toBe(
-    "A".repeat(7995) + "[ADDRESS]" + "B".repeat(8500),
-  );
-});
-
-test("conflicting spans fail instead of partially exposing or corrupting approved output", () => {
-  expect(() =>
-    applyPdfEdits("123 Main St", [
-      { start: 0, end: 8, replacement: "x" },
-      { start: 4, end: 11, replacement: "y" },
-    ]),
-  ).toThrow("pdf_overlapping_findings");
 });
 
 const span = (start: number, end: number) => ({ start, end });

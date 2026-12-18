@@ -5,11 +5,10 @@ import {
   overlaps,
   selectionDisabledReason,
   validateRange,
-  type Manual,
 } from "./pdf-manual";
 /** File contents and review state live only in extension-owned documents. */
-import { extractPdf, MAX_PDF_MB, type PdfPage } from "./pdf";
-import { MODEL_DOWN, VAULT_DOWN, type Notice } from "./notices";
+import { extractPdf, MAX_PDF_MB } from "./pdf";
+import { MODEL_DOWN, renderNotice, VAULT_DOWN } from "./notices";
 import { LABELS } from "./settings";
 import { recordUsage } from "./usage-events";
 import { recordProcessingFailure } from "./usage-errors";
@@ -17,19 +16,21 @@ import type {
   PdfDraft,
   PdfFinding,
   PdfRequest,
-  PdfPreviewChunk,
   PdfPreviewResponse,
-  UnresolvedSpan,
 } from "./messages";
+import { owned, pdfChunks, type PdfChunk } from "./pdf-review";
 import {
-  owned,
-  pdfChunks,
-  pdfPieces,
-  setAsideOverlaps,
-  splitChunk,
-  type PdfChunk,
-  type PdfRange,
-} from "./pdf-review";
+  MAX_SPLITS,
+  approvedText,
+  checkPart,
+  onPage,
+  pageFindings,
+  prepareChunks,
+  setAsideCrossChunk,
+  type FinalChunk,
+  type Overlay,
+  type PageEntry,
+} from "./pdf-session";
 import {
   renderAllControls,
   renderPdfView,
@@ -37,7 +38,6 @@ import {
   type PdfViewerSnapshot,
   type PdfViewerCommand,
   type PdfViewMode,
-  type PdfViewAction,
 } from "./pdf-view";
 import {
   closePdfViewer,
@@ -61,23 +61,6 @@ let abort: AbortController | undefined;
 let draft: PdfDraft | undefined;
 let originWindow = 0;
 let fileName = "";
-/**
- * A page under review. Unchecked text and values set aside stay as written,
- * so the panel flags them.
- */
-interface PageEntry {
-  page: PdfPage;
-  chunks: PdfChunk[];
-  /** Ranges whose check failed. */
-  unchecked: PdfRange[];
-  /** Values the review couldn't take with the rest. */
-  setAside: UnresolvedSpan[];
-}
-type Overlay = Omit<Manual, "action"> & {
-  pageIndex: number;
-  action: PdfViewAction;
-  selection: boolean;
-};
 const approvedMarkers = new Map<string, string>();
 let masks: Overlay[] = [];
 let history: {
@@ -85,16 +68,7 @@ let history: {
   changes: [PdfFinding, PdfFinding["action"]][];
 }[] = [];
 let reviewId = crypto.randomUUID();
-function onPage(pageIndex: number) {
-  return masks.filter((m) => m.pageIndex === pageIndex);
-}
 let pages: PageEntry[] = [];
-/** A piece of the output; only checked pieces go to the vault's preview. */
-type FinalChunk = PdfPreviewChunk & {
-  pageIndex: number;
-  start: number;
-  checked: boolean;
-};
 let finalChunks: FinalChunk[] = [];
 let preview: PdfPreviewResponse | undefined;
 let sealed = false;
@@ -252,8 +226,8 @@ function snapshot(): PdfViewerSnapshot {
                 };
               }),
           )
-          .filter((f) => !onPage(pageIndex).some((m) => covers(m, f))),
-        ...onPage(pageIndex).map((m) => ({
+          .filter((f) => !onPage(masks, pageIndex).some((m) => covers(m, f))),
+        ...onPage(masks, pageIndex).map((m) => ({
           ...m,
           manual: true,
           entityType: "CUSTOM",
@@ -357,91 +331,6 @@ function render(): void {
   pageSelect.disabled = working;
   cancel.disabled = finalizing;
 }
-/**
- * A page's findings, placed in the page's text.
- *
- * @param entry The page.
- * @returns Each finding its chunk owns, in order.
- */
-function pageFindings(entry: PageEntry): PdfFinding[] {
-  return entry.chunks
-    .flatMap((chunk) =>
-      chunk.findings
-        .filter((f) => owned(chunk, f))
-        .map((f) => ({
-          ...f,
-          start: f.start + chunk.start,
-          end: f.end + chunk.start,
-        })),
-    )
-    .toSorted((a, b) => a.start - b.start);
-}
-/** Final chunks are disjoint, and no boundary cuts a reviewed occurrence. */
-function prepareChunks(): FinalChunk[] {
-  const result: FinalChunk[] = [];
-  for (const [pageIndex, entry] of pages.entries()) {
-    const findings = pageFindings(entry);
-    // A kept overlay also keeps every automatic finding that it covers.
-    const overlays = onPage(pageIndex);
-    for (const finding of findings)
-      if (overlays.some((m) => m.action === "keep" && covers(m, finding)))
-        finding.action = "keep";
-    const manual = overlays
-      .filter(
-        (m): m is Overlay & { action: "redact" | "replace" } =>
-          m.action !== "keep",
-      )
-      .toSorted((a, b) => a.start - b.start);
-    for (const m of manual) {
-      validateRange(entry.page.text, m, findings, []);
-      if (
-        entry.page.text.slice(m.start, m.end) !== m.original ||
-        entry.unchecked.some((r) => overlaps(m, r))
-      )
-        throw new Error("Check the selected text again.");
-    }
-    if (findings.some((f, i) => i > 0 && findings[i - 1].end > f.start))
-      throw new Error("pdf_overlapping_findings");
-    const policyVersion =
-      entry.chunks.find((chunk) => chunk.policyVersion)?.policyVersion ?? "";
-    for (const { start, end, checked } of pdfPieces(
-      entry.page.text.length,
-      [...manual, ...findings.filter((f) => !manual.some((m) => covers(m, f)))],
-      entry.unchecked,
-    ))
-      result.push({
-        id: `p${pageIndex}:${start}`,
-        ...(manual.length
-          ? {
-              manual: manual
-                .filter((m) => checked && m.start >= start && m.end <= end)
-                .map((m) => ({
-                  id: `p${pageIndex}:${start}/${m.id}`,
-                  start: m.start - start,
-                  end: m.end - start,
-                  original: m.original,
-                  action: m.action,
-                })),
-            }
-          : {}),
-        pageIndex,
-        start,
-        checked,
-        text: entry.page.text.slice(start, end),
-        policyVersion,
-        findings: checked
-          ? findings
-              .filter((f) => f.start >= start && f.end <= end)
-              .map((f) => ({
-                ...f,
-                start: f.start - start,
-                end: f.end - start,
-              }))
-          : [],
-      });
-  }
-  return result;
-}
 async function refreshPreview(): Promise<void> {
   if (!draft || working) return;
   const mine = generation;
@@ -451,7 +340,7 @@ async function refreshPreview(): Promise<void> {
   status("Preparing exact preview…");
   render();
   try {
-    const chunks = prepareChunks();
+    const chunks = prepareChunks(pages, masks);
     const response = await ask<PdfPreviewResponse>({
       type: "pdf-preview",
       draft,
@@ -660,7 +549,7 @@ function command(action: PdfViewerCommand): void {
           applies(m.id) ? { ...m, action: choice } : m,
         );
       for (const [index, entry] of pages.entries()) {
-        const overlays = onPage(index);
+        const overlays = onPage(masks, index);
         for (const chunk of entry.chunks)
           for (const f of chunk.findings) {
             if (
@@ -684,108 +573,6 @@ function command(action: PdfViewerCommand): void {
     if (!sealed) history = [...history.slice(-99), previous];
   }
   void refreshPreview();
-}
-/** What a PDF scan finds in one chunk. */
-interface ChunkScan {
-  reversibleManual?: boolean;
-  findings: PdfFinding[];
-  policyVersion: string;
-  unresolved?: UnresolvedSpan[];
-  blockSends: boolean;
-  /** Names and addresses weren't checked in this part. */
-  modelUnavailable?: boolean;
-  /** The vault couldn't be opened, so only Redact and Keep are available. */
-  maskOnly?: boolean;
-}
-/** The most extra checks one file gets for narrowing down failures. */
-const MAX_SPLITS = 64;
-/**
- * Check one part of a page. A part whose check fails is split in two and
- * each half checked again, down to a small size or until the file's extra
- * checks run out, so only the text that fails stays unchecked. A failure
- * stops the review instead when checking no text fails too, since then
- * nothing in the part caused it.
- *
- * @param entry The page.
- * @param chunk The part.
- * @param target The chat draft the review is for.
- * @param splits Extra checks left for this file.
- * @param splits.left How many.
- * @returns The parts that were checked, with what was found in them.
- * @throws The part's error, when it isn't caused by the part.
- */
-async function checkPart(
-  entry: PageEntry,
-  chunk: PdfChunk,
-  target: PdfDraft,
-  splits: { left: number },
-): Promise<PdfChunk[]> {
-  const mine = generation;
-  let response: ChunkScan;
-  try {
-    response = await ask<ChunkScan>({
-      type: "pdf-scan",
-      text: chunk.text,
-      draft: target,
-    });
-  } catch (error) {
-    try {
-      await ask<ChunkScan>({ type: "pdf-scan", text: "", draft: target });
-    } catch {
-      throw error;
-    }
-    if (mine !== generation) return [];
-    const halves =
-      splits.left >= 2 ? splitChunk(entry.page.text, chunk) : undefined;
-    if (!halves) {
-      entry.unchecked.push({ start: chunk.coreStart, end: chunk.coreEnd });
-      return [];
-    }
-    splits.left -= 2;
-    const checked: PdfChunk[] = [];
-    for (const half of halves)
-      checked.push(...(await checkPart(entry, half, target, splits)));
-    return checked;
-  }
-  chunk.findings = response.findings;
-  chunk.policyVersion = response.policyVersion;
-  holdUnchecked = response.blockSends;
-  modelDown ||= response.modelUnavailable === true;
-  reversibleManual = response.reversibleManual === true;
-  maskOnly ||= response.maskOnly === true;
-  entry.setAside.push(
-    ...(response.unresolved ?? [])
-      .map((span) => ({
-        ...span,
-        start: span.start + chunk.start,
-        end: span.end + chunk.start,
-      }))
-      .filter(({ start }) => start >= chunk.coreStart && start < chunk.coreEnd),
-  );
-  return [chunk];
-}
-/**
- * Set aside findings that overlap one found by a neighboring chunk, keeping
- * the earlier, so the page's findings never overlap.
- *
- * @param entry The page.
- */
-function setAsideCrossChunk(entry: PageEntry): void {
-  const placed = entry.chunks.flatMap((chunk) =>
-    chunk.findings
-      .filter((finding) => owned(chunk, finding))
-      .map((finding) => ({
-        chunk,
-        finding,
-        start: chunk.start + finding.start,
-        end: chunk.start + finding.end,
-      })),
-  );
-  for (const { chunk, finding, start, end } of setAsideOverlaps(placed)
-    .setAside) {
-    chunk.findings = chunk.findings.filter((item) => item !== finding);
-    entry.setAside.push({ start, end, entityType: finding.entityType });
-  }
 }
 /** Ignore deliberate cancellations, stale drafts, and unsupported inputs. */
 function recordPdfFailure(error: unknown): void {
@@ -861,8 +648,22 @@ async function loadFile(file: File): Promise<void> {
       for (const chunk of entry.chunks) {
         if (mine !== generation) return;
         status(`Checking page ${entry.page.pageNumber}…`);
-        checked.push(...(await checkPart(entry, chunk, target, splits)));
+        const part = await checkPart(
+          entry,
+          chunk,
+          target,
+          splits,
+          ask,
+          () => mine === generation,
+        );
         if (mine !== generation) return;
+        if (part.holdUnchecked !== undefined)
+          holdUnchecked = part.holdUnchecked;
+        modelDown ||= part.modelDown;
+        if (part.reversibleManual !== undefined)
+          reversibleManual = part.reversibleManual;
+        maskOnly ||= part.maskOnly;
+        checked.push(...part.chunks);
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       entry.chunks = checked;
@@ -897,22 +698,6 @@ function remove(): void {
   status(
     saving ? "Review cancelled. Saved replacements remain in your vault." : "",
   );
-}
-function approvedText(response: PdfPreviewResponse): string {
-  return pages
-    .map((_, pageIndex) =>
-      finalChunks
-        .filter((chunk) => chunk.pageIndex === pageIndex)
-        .map((chunk) => {
-          // Text that couldn't be checked goes in as written
-          if (!chunk.checked) return chunk.text;
-          const result = response.chunks.find((item) => item.id === chunk.id);
-          if (!result) throw new Error("pdf_preview_incomplete");
-          return result.text;
-        })
-        .join(""),
-    )
-    .join("\n\n");
 }
 /** Count a document once, and each approved output only on its first successful delivery. */
 function recordDelivery(output: PdfPreviewResponse): void {
@@ -976,7 +761,7 @@ async function finish(
       sealed = true;
       history = [];
     }
-    const text = approvedText(preview);
+    const text = approvedText(pages, finalChunks, preview);
     if (action === "copy") {
       if (fromViewer) await copyPdfViewerText(text);
       else await navigator.clipboard.writeText(text);
@@ -1040,20 +825,8 @@ picker.addEventListener("change", () => {
 });
 // The limit comes from the same number the reader checks, so they agree
 el("pdf-size-limit").textContent = `Up to ${MAX_PDF_MB} MB`;
-/**
- * Fill a banner with a notice, in the same words as the badge so the two
- * never disagree.
- *
- * @param id The banner.
- * @param notice What isn't working.
- */
-function showNotice(id: string, { title, body }: Notice): void {
-  const heading = document.createElement("strong");
-  heading.textContent = title;
-  el(id).replaceChildren(heading, body);
-}
-showNotice("pdf-vault-down", VAULT_DOWN);
-showNotice("pdf-model-down", MODEL_DOWN);
+renderNotice(document.getElementById("pdf-vault-down"), VAULT_DOWN);
+renderNotice(document.getElementById("pdf-model-down"), MODEL_DOWN);
 el("pdf-drop").addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
