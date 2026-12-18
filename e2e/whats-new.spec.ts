@@ -42,3 +42,33 @@ test("sidebar announcements open on demand, remember reads and respect reduced m
     "true",
   );
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`both dismiss controls keep contrasting hover colors in ${colorScheme} mode`, async ({
+    extension,
+  }, testInfo) => {
+    const panel = await extension.panel();
+    await panel.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const dialog = panel.getByRole("dialog");
+    for (const name of ["Close", "Got it"]) {
+      await panel.locator("#whats-new").click();
+      const button = dialog.getByRole("button", { name, exact: true });
+      await button.hover();
+      const light = colorScheme === "light";
+      await expect(button).toHaveCSS(
+        "background-color",
+        light ? "rgb(168, 50, 38)" : "rgb(255, 122, 26)",
+      );
+      await expect(button).toHaveCSS(
+        "color",
+        light ? "rgb(255, 255, 255)" : "rgb(26, 34, 38)",
+      );
+      await expect(button).toHaveCSS("opacity", "1");
+      await dialog.screenshot({
+        path: testInfo.outputPath(name.replace(" ", "-") + ".png"),
+      });
+      await button.click();
+      await expect(dialog).toBeHidden();
+    }
+  });
+}

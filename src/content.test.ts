@@ -2800,3 +2800,60 @@ test.each(["expired", "different marker", "edited", "settings"])(
     expect(sent).not.toHaveBeenCalled();
   },
 );
+
+test.each(["immediate undo", "pending undo", "edit", "failed", "clean"])(
+  "inline confirmation precedes the scan and still guards sends (%s)",
+  async (scenario) => {
+    let finish: ((value: unknown) => void) | undefined;
+    const box = await start(
+      async (request) =>
+        request.type === "scan" && request.text === "[[EMAIL_A]]"
+          ? new Promise((done) => {
+              finish = done;
+            })
+          : replacementReply(request),
+      SEND_PAGE,
+    );
+    const sent = watchSent();
+    await type(box, "jane@example.com");
+    startReview(box);
+    expect(reviewKey(box, "m")).toBe(false);
+    expect(pressEnter(box)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    const root = document.querySelector("datafog-inline-controls")!.shadowRoot!;
+    const undo = root.querySelector<HTMLButtonElement>('[data-act="undo"]')!;
+    const toast = root.querySelector<HTMLElement>(".toast")!;
+    expect(box.value).toBe("[[EMAIL_A]]");
+    expect(undo.hidden || toast.hidden).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    expect(finish).toBeDefined();
+
+    if (scenario !== "immediate undo") {
+      if (scenario === "pending undo") await vi.advanceTimersByTimeAsync(500);
+      expect(pressEnter(box)).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(finish).toBeDefined();
+      expect(toast.hidden).toBe(false);
+      expect(sent).not.toHaveBeenCalled();
+    }
+    if (scenario.endsWith("undo")) {
+      undo.click();
+      expect(box.value).toBe("jane@example.com");
+    } else if (scenario === "edit") {
+      await type(box, "a different draft");
+      expect(toast.hidden).toBe(true);
+    }
+    finish?.(
+      scenario === "failed"
+        ? { error: "scan_failed" }
+        : { enabled: true, findings: [], counts: {} },
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(sent).toHaveBeenCalledTimes(scenario === "clean" ? 1 : 0);
+    if (scenario.endsWith("undo")) {
+      expect(pressEnter(box)).toBe(false);
+      expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
+    }
+    if (scenario === "failed") expect(pressEnter(box)).toBe(false);
+  },
+);

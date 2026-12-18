@@ -217,7 +217,6 @@ export class InlineHighlights {
     composer.addEventListener("pointerleave", () => this.hover(undefined), {
       signal,
     });
-    document.documentElement.append(this.host);
   }
 
   render(
@@ -363,7 +362,10 @@ export class InlineHighlights {
       this.draft.style[key] = style[key];
     this.draft.style.whiteSpace =
       editor instanceof HTMLTextAreaElement ? style.whiteSpace : "pre-wrap";
+    // Size the overlay before mounting it so reading the editor does not
+    // force a second layout of every highlight at the default width.
     const offset = editor.scrollTop + y - top;
+    if (!this.host.isConnected) document.documentElement.append(this.host);
     if (!reviewing || offset !== this.scrollTop)
       this.viewport.scrollTop = offset;
     this.scrollTop = offset;

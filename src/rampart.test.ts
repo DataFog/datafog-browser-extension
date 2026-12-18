@@ -1,9 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Span } from "@nationaldesignstudio/rampart";
+import { ModelScanner, ScanSuperseded } from "./model";
+import { scanRules } from "./detect";
 import { rampartFindings, RampartSession } from "./rampart";
 
 vi.mock("./detect", () => ({
   scanRules: vi.fn(async () => []),
+  scanConfig: (entities: string[]) => ({ entities }),
 }));
 
 afterEach(() => {
@@ -170,4 +173,110 @@ test("rejects immediately when scanning a closed RampartSession", async () => {
     "rampart_failed",
   );
   expect(posted).toBe(countBefore);
+});
+
+test("only identical recent chat drafts reuse inference, always applying fresh rules", async () => {
+  const posted: string[] = [];
+  class FakeWorker extends EventTarget {
+    postMessage({ id, text }: { id: number; text: string }) {
+      if (text) posted.push(text);
+      const spans = text.startsWith("Ann")
+        ? [span(text, "Ann", "GIVEN_NAME")]
+        : [];
+      queueMicrotask(() =>
+        this.dispatchEvent(
+          new MessageEvent("message", { data: { id, spans } }),
+        ),
+      );
+    }
+    terminate() {}
+  }
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("chrome", { runtime: { getURL: (path: string) => path } });
+  vi.useFakeTimers();
+  let tab: number | undefined = 1;
+  const config = { entities: ["PERSON"] };
+  const session = await RampartSession.open(() =>
+    tab === undefined
+      ? undefined
+      : { tabId: tab, controller: new AbortController() },
+  );
+  try {
+    const before = await session.scan("Ann called", config);
+    expect(before.findings[0].matchedText).toBe("Ann");
+    await session.scan("[PERSON] called", config);
+    const restored = await session.scan("Ann called", {
+      ...config,
+      deny: [{ phrase: "called", case_sensitive: false }],
+    });
+    expect(restored).toEqual(before);
+    expect(scanRules).toHaveBeenLastCalledWith(
+      "Ann called",
+      ["PERSON"],
+      ["called"],
+    );
+    expect(posted).toEqual(["Ann called", "[PERSON] called"]);
+    await session.scan("Ann called", { entities: ["ADDRESS"] });
+    tab = 2;
+    await session.scan("Ann called", config);
+    await vi.advanceTimersByTimeAsync(31000);
+    await session.scan("Ann called", config);
+    tab = undefined;
+    await session.scan("Ann called", config);
+    await session.scan("Ann called", config);
+    expect(posted).toHaveLength(7);
+  } finally {
+    session.close();
+    vi.useRealTimers();
+  }
+});
+
+test("superseding a pending scan keeps the worker and the last verified inference usable", async () => {
+  const controller = new AbortController();
+  let current = controller;
+  const cancellations: number[] = [];
+  const requests: string[] = [];
+  class FakeWorker extends EventTarget {
+    postMessage(message: { id: number; text: string } | { cancel: number }) {
+      if ("cancel" in message) {
+        cancellations.push(message.cancel);
+        return;
+      }
+      const { id, text } = message;
+      requests.push(text);
+      if (text === "edited") {
+        controller.abort();
+        return;
+      }
+      const spans = text ? [span(text, "Ann", "GIVEN_NAME")] : [];
+      queueMicrotask(() =>
+        this.dispatchEvent(
+          new MessageEvent("message", { data: { id, spans } }),
+        ),
+      );
+    }
+    terminate() {}
+  }
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("chrome", { runtime: { getURL: (path: string) => path } });
+  const session = await RampartSession.open(() => ({
+    tabId: 1,
+    controller: current,
+  }));
+  const model = new ModelScanner(async () => session);
+  try {
+    const before = await model.scan("Ann", ["PERSON"]);
+    expect(before[0].matchedText).toBe("Ann");
+    await expect(model.scan("edited", ["PERSON"])).rejects.toBeInstanceOf(
+      ScanSuperseded,
+    );
+    current = new AbortController();
+    expect(await model.scan("Ann", ["PERSON"])).toEqual(before);
+    expect(cancellations).toEqual([2]);
+    expect(requests).toEqual(["", "Ann", "edited"]);
+    expect(model.unavailable).toBe(false);
+    expect(session.status).toBe("ready");
+  } finally {
+    session.close();
+  }
 });

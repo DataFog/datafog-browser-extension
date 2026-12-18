@@ -87,6 +87,10 @@ export function runBenchmark(env, run = collect) {
     enforce: env.DATAFOG_PERF_ENFORCE === "true",
     rollout: env.DATAFOG_PERF_ROLLOUT,
     now: new Date(),
+    commit: env.HEAD_SHA || env.GITHUB_SHA,
+    runUrl:
+      env.GITHUB_RUN_ID &&
+      `https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
   };
   const candidate = run("candidate", candidateRoot);
   const main = mainRoot ? run("main", mainRoot) : {};

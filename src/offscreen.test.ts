@@ -939,3 +939,46 @@ test("forget-original prunes the marker from preferences without failing on inde
     }),
   ).toEqual({ result: { saved: true } });
 });
+
+test("only a newer scan of the same tab may supersede an active scan", async () => {
+  const abort = vi.spyOn(AbortController.prototype, "abort");
+  let complete!: () => void;
+  const waiting = new Promise<void>((done) => {
+    complete = done;
+  });
+  const normal = state.preview.getMockImplementation()!;
+  state.preview.mockImplementationOnce(async () => {
+    await waiting;
+    return normal();
+  });
+  const draft = { type: "scan", text: "a@b.co" } as const;
+  const scan = (tabId: number, seq: number) =>
+    forward({ ...draft, tabId, seq });
+  const pending = [scan(1, 5)];
+  try {
+    await vi.waitFor(() => expect(state.preview).toHaveBeenCalled());
+    pending.push(scan(2, 6), scan(1, 4));
+    expect(abort).not.toHaveBeenCalled();
+    pending.push(scan(1, 6));
+    expect(abort).toHaveBeenCalledTimes(1);
+  } finally {
+    complete();
+    await Promise.all(pending);
+    abort.mockRestore();
+  }
+});
+
+test("superseded model work returns a cancellation without a failure warning", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    vi.mocked(checkFindings).mockRejectedValueOnce(
+      Object.assign(new Error(), { code: "model.cancelled" }),
+    );
+    expect(await forward({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
+      error: "model.cancelled",
+    });
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});

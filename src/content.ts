@@ -1169,7 +1169,7 @@ async function transform(
             (edit) => edit.start === item.start && edit.end === item.end,
           ),
       ));
-  const applied = await replaceFound(element, text, response);
+  const applied = await replaceFound(element, text, response, !!review);
   if (
     composer !== element ||
     mine !== operationId ||
@@ -1255,6 +1255,7 @@ async function replaceFound(
   element: HTMLElement,
   text: string,
   response: RedactResponse,
+  inlineEdit = false,
 ): Promise<boolean> {
   if (element !== composer || readText(element) !== text) return false;
   applyEdits(element, text, response);
@@ -1267,7 +1268,19 @@ async function replaceFound(
         restore: restoring(text, response),
       }
     : null;
-  await scanNow(true);
+  if (inlineEdit && applied) {
+    // The vault commit and editor readback are complete. Retire the old
+    // reservation now. Only protected sends have to wait for the new scan.
+    seq++;
+    scanState = { kind: "dirty" };
+    findings = [];
+    previewId = undefined;
+    badge.preview([]);
+    badge.inlineMenu(0, inline.shortcuts);
+    badge.offer({ undo: true, redo: false });
+    badge.show({ kind: "checking" });
+    void scanNow(true);
+  } else await scanNow(true);
   return applied;
 }
 
@@ -1423,8 +1436,9 @@ function applyEdits(
   } finally {
     applying = false;
   }
-  // The caller rescans now, so the DOM change needs no scan of its own
+  // The caller arranges a rescan. Never carry a held send across an edit.
   newContent(element);
+  dropHeldSend();
   sendState = { kind: "ready" };
   badge.holdSend(null);
 }

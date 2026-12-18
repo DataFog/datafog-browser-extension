@@ -473,7 +473,8 @@ export class InlineReview {
       this.done = 0;
       this.sync();
     }, 4500);
-    this.sync();
+    // A committed edit gets new idle highlights when its scan completes.
+    if (!count) this.sync();
   }
 
   key(event: KeyboardEvent): boolean {

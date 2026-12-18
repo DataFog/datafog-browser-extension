@@ -14,6 +14,9 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ### Other changes
 
+- Undo is available as soon as your changes appear in the chat. The next check runs in the background.
+- The Close and Got it buttons in What's new stay legible on hover in light and dark mode.
+
 - Open What's new beside Settings in the sidebar to see release highlights.
 - Use one toolbar for the whole draft. Mask and Redact preview immediately, and skipped details stay highlighted after you apply. Use the badge for bulk changes.
 - Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.

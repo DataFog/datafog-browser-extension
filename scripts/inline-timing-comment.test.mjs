@@ -35,7 +35,7 @@ function fixture() {
       writes.push({ route, method, body });
       return undefined;
     }
-    if (route === base + "commits/abcdef01234/pulls") return [pr];
+    if (route === base + "commits/" + run.head_sha + "/pulls") return [pr];
     if (route === base + "actions/runs/7/artifacts")
       return [{ artifacts: [artifact] }];
     if (route === base + "issues/34/comments?per_page=100") return comments;
@@ -66,13 +66,22 @@ test("posts once, ignores lookalikes and updates the existing bot comment with t
     method: "POST",
   });
   expect(f.writes[0].body).not.toContain("@everyone");
+  expect(f.writes[0].body).toContain("## ⚡ datafog performance report");
+  expect(f.writes[0].body).toContain("Updated for commit abcdef0");
+  expect(f.writes[0].body).toContain(f.event.workflow_run.html_url);
   expect(f.writes[0].body).toContain("unavailable");
   f.comments.push({
     user: { login: "github-actions[bot]" },
     id: 17,
     body: f.writes[0].body,
   });
+  f.pr.head.sha =
+    f.event.workflow_run.head_sha =
+    f.data.metadata.sha =
+      "111aaaa4444";
   expect(f.send()).toBe(true);
+  expect(f.writes[1].body).toContain("Updated for commit 111aaaa");
+  expect(f.writes[1].body).not.toContain("abcdef0");
   expect(f.writes[1]).toMatchObject({
     route: "repos/example/repo/issues/comments/17",
     method: "PATCH",

@@ -122,6 +122,15 @@ repository and formats numeric results from a bounded JSON artifact.
 The publisher uses trusted default-branch code only. If the PR cannot be
 verified or GitHub denies comments, use the CI job summary.
 
+The PR comment compares the median processing time of each action with
+the same action on main. The visible response table compares the median
+frame estimate, and typing compares the additional median latency when
+main's overhead is positive. Red means at least one target was exceeded.
+Yellow means the median increased by more than 10% within budget. Green
+means the measured targets were met without that increase. A white circle
+identifies unavailable measurements or comparisons. Expand the methodology
+for the paired samples, refresh rates, deltas and workflow link.
+
 1. On rollout, record the first reporting day in the repository Actions
    variable `DATAFOG_PERF_ROLLOUT` as a UTC date (`YYYY-MM-DD`). Leave
    `DATAFOG_PERF_ENFORCE` unset. Reporting works with both variables unset.

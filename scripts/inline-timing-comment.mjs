@@ -87,16 +87,10 @@ export function publish(event, request = api, download = readArchive) {
     compare: true,
     enforce: process.env.DATAFOG_PERF_ENFORCE === "true",
     now: new Date(run.created_at),
+    commit: run.head_sha,
+    runUrl: run.html_url,
   });
-  const body = [
-    marker,
-    result.markdown,
-    "[CI run](" +
-      run.html_url +
-      ") · " +
-      run.head_sha.slice(0, 7) +
-      " · Linux Chrome",
-  ].join("\n");
+  const body = marker + "\n" + result.markdown;
   const comments = request(
     repo + "/issues/" + pr.number + "/comments?per_page=100",
   );

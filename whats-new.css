@@ -129,6 +129,13 @@
   min-height: 38px;
   font-weight: 550;
 }
+/* Both Close and Got it dismiss the dialog. Keep the fill opaque on hover. */
+#release-notes button:hover:not(:disabled) {
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+  color: var(--surface);
+  opacity: 1;
+}
 @media (prefers-reduced-motion: no-preference) {
   :is(#whats-new.play, #release-notes[open]) .news-spark {
     animation: news-spark 1.1s both;

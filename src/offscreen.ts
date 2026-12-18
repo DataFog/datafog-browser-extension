@@ -47,7 +47,10 @@ const openCnn = () =>
     // Its Worker loads from Core's own unbundled files
     workerUrl: chrome.runtime.getURL("datafog/wasm/cnn/worker.js"),
   });
-const openRampart = () => RampartSession.open();
+// Only serialized chat scans can reuse inference. Never share with PDFs.
+let activeScan:
+  { tabId: number; seq: number; controller: AbortController } | undefined;
+const openRampart = () => RampartSession.open(() => activeScan);
 const model = new ModelScanner(openRampart);
 // A draft's review and its counts use the same scan
 const draftScan = new ScanOnce(model.scan);
@@ -801,14 +804,42 @@ let queue: Promise<unknown> = Promise.resolve();
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
+    // Undo can arrive while the edited draft is still running through the
+    // model. Release only that obsolete scan, never a commit or another tab.
+    const { request } = message;
+    if (
+      request.type === "scan" &&
+      activeScan &&
+      activeScan.tabId === request.tabId &&
+      request.seq > activeScan.seq
+    )
+      activeScan.controller.abort();
     const pending = queue
-      .then(() => handle(message))
-      .finally(() => draftScan.clear());
+      .then(() => {
+        if (
+          request.type === "scan" &&
+          request.tabId !== undefined &&
+          request.tabId >= 0
+        )
+          activeScan = {
+            tabId: request.tabId,
+            seq: request.seq,
+            controller: new AbortController(),
+          };
+        return handle(message);
+      })
+      .finally(() => {
+        activeScan = undefined;
+        draftScan.clear();
+      });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
       // The code only: an error's message can quote prompt text
-      console.warn(`datafog ${message.request.type} failed: ${response.error}`);
+      if (response.error !== "model.cancelled")
+        console.warn(
+          `datafog ${message.request.type} failed: ${response.error}`,
+        );
       respond(response);
     });
     return true;

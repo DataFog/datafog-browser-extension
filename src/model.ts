@@ -8,6 +8,11 @@ import type { Finding, ScanConfig } from "@datafog/wasm";
 import { scanConfig, scanRules, type Scanner } from "./detect";
 import { MODEL_ENTITIES } from "./settings";
 
+/** A newer draft superseded this scan. No inference result is valid for it. */
+export class ScanSuperseded extends Error {
+  readonly code = "model.cancelled";
+}
+
 /** What the scanner needs from Core's CnnSession. */
 export interface ModelSession {
   readonly status: string;
@@ -117,7 +122,9 @@ export class ModelScanner {
       const result = await session.scan(text, scanConfig(entities, deny));
       this.down = false;
       return result.findings;
-    } catch {
+    } catch (error) {
+      // Cancellation must neither fall back to rules nor disable the model.
+      if (error instanceof ScanSuperseded) throw error;
       this.down = true;
       this.retryAt = this.now() + MODEL_RETRY_MS;
       await this.close();

@@ -6,9 +6,17 @@ import type { TokenClassifier } from "@nationaldesignstudio/rampart";
  */
 export function indexedClassifier(
   classifier: TokenClassifier,
+  cancelled?: () => boolean,
 ): TokenClassifier {
-  return Object.assign((text: string) => classifier(text), {
-    countTokens: classifier.countTokens,
-    tokenize: classifier.tokenize,
-  });
+  return Object.assign(
+    (text: string) => {
+      // A running WASM call finishes, but skip subsequent token windows.
+      if (cancelled?.()) throw new Error("superseded");
+      return classifier(text);
+    },
+    {
+      countTokens: classifier.countTokens,
+      tokenize: classifier.tokenize,
+    },
+  );
 }

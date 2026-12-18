@@ -176,3 +176,94 @@ test("the workflow reports misses during rollout without failing or retrying", (
       .metadata.block,
   ).toBe(false);
 });
+
+function suite(hz = 60, latency = 9) {
+  const data = { typing: typing(1) };
+  for (const [name, character] of Object.entries({
+    Mask: "m",
+    Redact: "r",
+    Keep: "Space",
+    Next: "n",
+    Previous: "p",
+  })) {
+    const review = pass([1, 3, 6], latency);
+    const baseline = pass([1, 1, 1], 7);
+    review.summary.hz = baseline.summary.hz = hz;
+    data[name] = { name, character, count: 200, review, baseline };
+  }
+  return data;
+}
+
+test("PR report shows measured counts, the largest P50 improvement and the rollout day", () => {
+  const main = suite();
+  main.Redact.review = pass([2, 3, 6], 9);
+  const result = report({
+    ...gate,
+    now: new Date("2026-12-03T12:30Z"),
+    compare: true,
+    main,
+    candidate: suite(),
+    commit: "abcdef012345",
+    runUrl: "https://github.com/org/repo/actions/runs/157",
+  });
+  expect(result.markdown).toContain(
+    "🟢 **All targets met** · Reporting only · Day 3 of 14",
+  );
+  expect(result.markdown).toContain(
+    "200 detected entities · 200 samples per action",
+  );
+  expect(result.markdown).toContain(
+    "| Redact | 1.000 ms | 3.000 ms | 6.000 ms | ↓ 50% | 🟢 |",
+  );
+  expect(result.markdown).toContain(
+    "Redact median processing time fell 50% vs. main.",
+  );
+  expect(result.markdown).toContain("**+1.000 ms 🟢**");
+  expect(result.markdown).toContain("### Visible response · 60 Hz");
+  expect(result.markdown).toContain(
+    "<details><summary>View detailed benchmark results and methodology</summary>",
+  );
+  expect(result.markdown).toContain(
+    "https://github.com/org/repo/actions/runs/157",
+  );
+  expect(result.markdown).toContain(
+    "</details>\n\n<sub>Updated for commit abcdef0 · Reporting only · Merge unaffected</sub>",
+  );
+});
+
+test("the yellow boundary is strictly above 10% and any absolute miss takes priority", () => {
+  const candidate = suite();
+  candidate.Mask.review = pass([1.1, 3, 6], 9);
+  candidate.Next.review = pass([1.11, 3, 6], 9);
+  const config = { compare: true, candidate, main: suite() };
+  const first = report(config);
+  expect(first.markdown).toContain("🟡 **Regression within target**");
+  expect(first.markdown).toContain("↑ 10% | 🟢");
+  expect(first.markdown).toContain("↑ 11% | 🟡");
+  candidate.Next.review = pass([1.2, 3, 11], 9);
+  const next = report(config);
+  expect(next.markdown).toContain("🔴 **Target exceeded**");
+  expect(next.markdown).toContain("↑ 20% | 🔴");
+  expect(next.block).toBe(false);
+});
+
+test("120 Hz uses only the 10 ms median, and unavailable comparisons stay explicit", () => {
+  const config = { compare: true, main: suite(120), candidate: suite(120, 10) };
+  const first = report(config);
+  expect(first.markdown).toContain("### Visible response · 120 Hz");
+  expect(first.markdown).toContain("| **Target** | **≤10 ms** | — | |");
+  expect(first.markdown).toContain("| Mask | 10.000 ms | 10.000 ms | 🟡 |");
+  expect(report({ ...config, candidate: suite(120, 11) }).markdown).toContain(
+    "| Mask | 11.000 ms | 11.000 ms | 🔴 |",
+  );
+  const missing = report({ ...config, main: {}, candidate: suite(120) });
+  expect(missing.markdown).toContain("unavailable | ⚪");
+  expect(missing.markdown).not.toContain("All targets met");
+  const unsupported = report({
+    candidate: suite(90),
+    main: suite(90),
+    compare: true,
+  });
+  expect(unsupported.markdown).toContain("90 Hz");
+  expect(unsupported.markdown).not.toContain("All targets met");
+});
