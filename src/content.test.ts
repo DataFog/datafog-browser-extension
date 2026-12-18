@@ -493,6 +493,17 @@ test("doesn't hold a send only because the model is down", async () => {
   expect(sent).toHaveBeenCalledOnce();
 });
 
+test("tells the offscreen document when a draft is sent", async () => {
+  const { box, sent } = await startBlocking(() => CLEAN);
+  box.value = "Ann lives on Elm St";
+  box.dispatchEvent(new Event("input"));
+  expect(pressEnter(box)).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(sent).toHaveBeenCalledOnce();
+  expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: "sent" });
+});
+
 /**
  * Answer as the offscreen document does while the vault can't be reached:
  * every value masked for good, unless left out.

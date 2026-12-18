@@ -729,6 +729,30 @@ test("scans a draft once for both its review and its counts", async () => {
   }
 });
 
+test("reuses the model's findings for a masked draft until it's sent", async () => {
+  /**
+   * Check a draft the way the badge does.
+   *
+   * @param text The draft.
+   */
+  const check = async (text: string) => {
+    vi.mocked(checkFindings).mockImplementationOnce(
+      async (draft, { entities, denylist }, scanner) => {
+        await scanner(draft, entities, denylist);
+        return { counts: {}, unresolved: [] };
+      },
+    );
+    await forward({ type: "scan", seq: 1, text });
+  };
+  await check("Ann");
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledOnce();
+
+  expect(await forward({ type: "sent" })).toEqual({ cleared: true });
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledTimes(2);
+});
+
 test("says when names and addresses weren't checked because the model is down", async () => {
   state.modelDown = true;
   try {

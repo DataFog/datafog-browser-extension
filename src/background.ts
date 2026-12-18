@@ -372,7 +372,8 @@ async function handle(
       host,
     );
   }
-  if (request.type === "settings-get") return forwardVault(request, host);
+  if (request.type === "settings-get" || request.type === "sent")
+    return forwardVault(request, host);
   if (request.type === "always-flag") return savePolicy(request, host);
   if (request.type === "restore" && SCOPED_RESTORATION)
     throw coded("unverified_conversation");

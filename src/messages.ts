@@ -42,7 +42,8 @@ export type Request =
   | { type: "block-sends" }
   | { type: "restore"; text: string }
   | { type: "always-flag"; phrases: string[] }
-  | { type: "settings-get" };
+  | { type: "settings-get" }
+  | { type: "sent" };
 
 /** A content script request that needs Core. */
 export type CoreRequest = Exclude<

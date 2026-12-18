@@ -12,7 +12,7 @@ import { sourceFinding } from "./document-scan";
 import { PLACEHOLDER } from "./placeholders";
 import { MODEL_ENTITIES } from "./settings";
 
-/** How long the last draft is kept for this, in milliseconds. */
+/** The longest the last draft is kept for this, if it isn't sent, in milliseconds. */
 export const KEEP_MS = 5 * 60_000;
 
 /** A piece of the new text copied unchanged from the old one. */

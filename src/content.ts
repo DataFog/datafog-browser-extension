@@ -418,6 +418,8 @@ function allowSend(repeat: boolean): boolean {
 function sendGoesAhead(): boolean {
   badge.warnFiles(false);
   badge.holdSend(null);
+  // The offscreen document can forget the draft once it's sent
+  void ask({ type: "sent" });
   return true;
 }
 

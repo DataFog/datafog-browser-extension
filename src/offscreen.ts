@@ -801,7 +801,11 @@ chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
     const pending = queue
-      .then(() => handle(message))
+      .then(() => {
+        if (message.request.type !== "sent") return handle(message);
+        maskedEdits.clear();
+        return { cleared: true };
+      })
       .finally(() => draftScan.clear());
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {

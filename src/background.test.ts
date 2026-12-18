@@ -503,6 +503,14 @@ test("removes legacy plaintext only after verified encrypted migration", async (
   expect(removeStorage).toHaveBeenCalledWith("settings");
 });
 
+test("forwards a sent draft to the offscreen document", async () => {
+  sendMessage.mockResolvedValueOnce({ cleared: true });
+  expect(await send({ type: "sent" })).toEqual({ cleared: true });
+  expect(sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ request: { type: "sent" } }),
+  );
+});
+
 test("reads bootstrap state in one get and skips storage writes on steady-state responses", async () => {
   stored = { vault: ROUTING };
   const getStorage = vi.mocked(chrome.storage.local.get);
