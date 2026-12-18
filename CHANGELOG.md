@@ -6,6 +6,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 - Deleting vault data keeps your settings. They used to reset to the defaults while the settings page still showed the old choices.
 - Find every name and address in a long draft in one check. Masking used to turn up new ones, so a draft could need several rounds of masking.
+- Skip draft checks that newer typing has already replaced, so the badge catches up sooner in a long draft.
 - Canceling a PDF while it's being checked no longer affects the next one. The next PDF could show the wrong warnings or turn off Reversible mask.
 
 ## [1.4.1] - 2026-12-16

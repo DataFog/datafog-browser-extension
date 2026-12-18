@@ -337,6 +337,17 @@ test("answers and logs a code when the offscreen document fails", async () => {
   warn.mockRestore();
 });
 
+test("passes on a replaced draft check without logging it", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  sendMessage.mockResolvedValueOnce({ error: "scan_superseded" });
+
+  expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
+    error: "scan_superseded",
+  });
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
+});
+
 test("refuses unknown and removed request types from a content script before forwarding", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 

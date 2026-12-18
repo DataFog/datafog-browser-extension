@@ -729,6 +729,42 @@ test("scans a draft once for both its review and its counts", async () => {
   }
 });
 
+/**
+ * Check a draft from a tab.
+ *
+ * @param tabId The tab.
+ * @param seq The check's number in that tab.
+ * @returns The answer.
+ */
+function scan(tabId: number, seq: number): Promise<unknown> {
+  return forward({ type: "scan", seq, text: `Ann ${seq}`, tabId });
+}
+
+test("skips a tab's draft check once a newer one arrives", async () => {
+  const answers = await Promise.all([
+    scan(7, 1),
+    scan(7, 2),
+    scan(8, 1),
+    scan(7, 3),
+  ]);
+
+  expect(answers[0]).toEqual({ error: "scan_superseded" });
+  expect(answers[1]).toEqual({ error: "scan_superseded" });
+  expect(answers[2]).not.toHaveProperty("error");
+  expect(answers[3]).not.toHaveProperty("error");
+  expect(state.preview).toHaveBeenCalledTimes(2);
+});
+
+test("runs both draft checks when they arrive out of order", async () => {
+  const answers = await Promise.all([
+    forward({ type: "scan", seq: 5, text: "Ann", tabId: 7 }),
+    forward({ type: "scan", seq: 4, text: "An", tabId: 7 }),
+  ]);
+
+  expect(answers.filter((answer) => "error" in Object(answer))).toEqual([]);
+  expect(state.preview).toHaveBeenCalledTimes(2);
+});
+
 test("reuses the model's findings for a masked draft until it's forgotten", async () => {
   /**
    * Check a draft the way the badge does.

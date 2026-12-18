@@ -445,8 +445,10 @@ chrome.runtime.onMessage.addListener(
     else pending = Promise.reject(coded("not_allowed"));
     pending.then(respond, (error) => {
       const response = toError(error);
-      // The code only: an error's message can quote prompt text
-      console.warn(`datafog ${request.type} failed: ${response.error}`);
+      // The code only: an error's message can quote prompt text. A check
+      // replaced by a newer one didn't fail.
+      if (response.error !== "scan_superseded")
+        console.warn(`datafog ${request.type} failed: ${response.error}`);
       respond(response);
     });
     return true;

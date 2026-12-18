@@ -798,13 +798,54 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
 // Serialize ownership of Core's single prepared-change slot and policy commits.
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Each tab's latest draft check to arrive. */
+const latestScans = new Map<number, OffscreenRequest>();
+
+/**
+ * Whether a newer check for the same tab arrived while this one waited. The
+ * badge only shows the newest answer, so an older check needn't run.
+ *
+ * @param message The forwarded request.
+ * @returns True if a newer check replaces it.
+ */
+function superseded(message: OffscreenRequest): boolean {
+  const { request } = message;
+  if (request.type !== "scan" || request.tabId === undefined) return false;
+  const latest = latestScans.get(request.tabId);
+  // Compared by seq too, in case the two arrived out of order
+  return (
+    latest !== undefined &&
+    latest !== message &&
+    latest.request.type === "scan" &&
+    latest.request.seq > request.seq
+  );
+}
+
+/**
+ * Note a draft check as its tab's latest, until it's answered.
+ *
+ * @param message The forwarded request.
+ * @returns Forgets it once it's no longer the latest.
+ */
+function noteScan(message: OffscreenRequest): () => void {
+  const { request } = message;
+  if (request.type !== "scan" || request.tabId === undefined) return () => {};
+  const { tabId } = request;
+  latestScans.set(tabId, message);
+  return () => {
+    if (latestScans.get(tabId) === message) latestScans.delete(tabId);
+  };
+}
+
 // Content script messages reach every extension page; answer forwarded ones only
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
+    const answered = noteScan(message);
     const pending = queue
       .then(() => {
         const { request } = message;
+        if (superseded(message)) return { error: "scan_superseded" };
         if (request.type === "forget-draft") {
           maskedEdits.forget(request.tabId);
           return { cleared: true };
@@ -816,7 +857,10 @@ chrome.runtime.onMessage.addListener(
             : undefined;
         return handle(message);
       })
-      .finally(() => draftScan.clear());
+      .finally(() => {
+        draftScan.clear();
+        answered();
+      });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
