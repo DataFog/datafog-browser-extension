@@ -17,6 +17,7 @@ import {
   explanation,
   type MaskAction,
 } from "./mask-controls";
+import { panelComparison } from "./inline-tooltip";
 import { MARK } from "./logo";
 import { LABELS } from "./settings";
 import { siteFor, type BadgeShape, type Site } from "./site";
@@ -398,6 +399,7 @@ export class Badge {
   private frame = 0;
   private busy = false;
   private readonly toast: HTMLDivElement;
+  private readonly comparison: HTMLDivElement;
   private readonly previewList: HTMLUListElement;
   private readonly progress: HTMLParagraphElement;
   /** Whether Mask is unavailable because originals cannot be saved. */
@@ -463,6 +465,7 @@ export class Badge {
     this.applyShape();
     this.dot = root.querySelector(".dot")!;
     this.panel = root.querySelector(".panel")!;
+    this.comparison = panelComparison(this.panel, root);
     this.title = root.querySelector("h2")!;
     this.menu = root.querySelector(".inline-menu")!;
     root
@@ -1018,6 +1021,7 @@ export class Badge {
 
   /** Group repeated values for display only. Core still reviews every occurrence. */
   preview(findings: readonly PreviewItem[]): void {
+    this.comparison.hidden = true;
     const groups = new Map<string, PreviewItem[]>();
     for (const finding of findings) {
       const key = finding.added ?? finding.original;
@@ -1175,6 +1179,7 @@ export class Badge {
   }
 
   close(): void {
+    this.comparison.hidden = true;
     this.panel.hidden = true;
     this.dot.setAttribute("aria-expanded", "false");
   }
@@ -1212,6 +1217,7 @@ export class Badge {
     const primary = this.buttons.pseudonymize;
     const chosen = this.changeCount;
     primary.hidden = !found && this.kind !== "clean";
+    primary.removeAttribute("aria-describedby");
     if (chosen) {
       const action =
         this.maskOnlyMode || this.redactions === chosen
@@ -1219,6 +1225,8 @@ export class Badge {
           : this.redactions
             ? "Apply"
             : "Mask";
+      if (action !== "Apply")
+        primary.setAttribute("aria-describedby", this.comparison.id);
       const count = document.createElement("span");
       count.className = "action-count";
       count.textContent = String(chosen);
@@ -1244,6 +1252,8 @@ export class Badge {
       ".seg button",
     )) {
       const reversible = control.dataset.mode === "replace";
+      if (reversible || control.dataset.mode === "redact")
+        control.setAttribute("aria-describedby", this.comparison.id);
       if (reversible) explainVaultDown(control, this.maskOnlyMode);
       control.disabled = locked || (reversible && this.maskOnlyMode);
     }

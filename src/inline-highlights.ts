@@ -14,6 +14,9 @@ const styles = `
   .viewport {
     position: fixed; z-index: 2147483645; overflow: hidden;
     pointer-events: none; user-select: none; scrollbar-width: none;
+    /* Let the 2px highlight ring extend past either edge of a flush editor.
+       Keep the opaque review background and text at the original bounds. */
+    padding-inline: 2px; margin-left: -2px; background-clip: content-box;
   }
   .draft { position:relative; box-sizing: border-box; }
   span {
@@ -340,7 +343,7 @@ export class InlineHighlights {
       height: Math.max(0, bottom - y) + "px",
       colorScheme: style.colorScheme,
       color: reviewing ? style.color : "transparent",
-      background: reviewing ? backgroundOf(editor) : "transparent",
+      backgroundColor: reviewing ? backgroundOf(editor) : "transparent",
       borderRadius: style.borderRadius,
     });
     for (const key of [

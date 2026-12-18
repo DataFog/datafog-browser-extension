@@ -228,6 +228,36 @@ test("review after a send warning cannot inherit the pending send", async ({
   await expect(chat.locator("#sent-count")).toHaveText("0");
 });
 
+test("a first-word token has room for its outline without shifting the draft", async ({
+  chat,
+  badge,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  await chat.addStyleTag({
+    content: "#prompt-textarea { padding: 0; border: 0 }",
+  });
+  const draft = "jane@example.com is the contact";
+  await editor.fill(draft);
+  await detected(badge, 1);
+  await editor.press(START);
+  await ready(new ClosedShadow(chat, HOST));
+  await chat.keyboard.press("r");
+
+  const highlights = new ClosedShadow(chat, "datafog-highlights");
+  const token = await highlights.state(".token[aria-current=true]");
+  expect(token.text).toBe("[EMAIL]");
+  const view = (await highlights.state(".viewport")).rect;
+  const overlay = (await highlights.state(".draft")).rect;
+  const box = await editor.boundingBox();
+  expect(token.rect.x).toBe(box!.x);
+  expect(overlay.width).toBe(box!.width);
+  expect(token.rect.x - view.x).toBeGreaterThanOrEqual(2);
+  expect(
+    view.x + view.width - (overlay.x + overlay.width),
+  ).toBeGreaterThanOrEqual(2);
+  await expect(editor).toHaveText(draft);
+});
+
 test("hover compares Mask and Redact with a fixed example and honors reduced motion", async ({
   chat,
   badge,
@@ -248,15 +278,71 @@ test("hover compares Mask and Redact with a fixed example and honors reduced mot
   expect(text).toContain("Can be restored");
   expect(text).toContain("Cannot be restored");
   expect(text).not.toContain("jane@example.com");
-  expect((await controls.state("#df-compare .after")).animationName).toBe(
-    "df-reveal",
-  );
+  expect(await controls.state("#df-compare .after")).toMatchObject({
+    animationName: "df-reveal",
+    animationDuration: "0.475s",
+    animationDelay: "0.2s",
+    animationDirection: "alternate",
+    animationIterationCount: "2",
+  });
+  expect(
+    await controls.state("#df-compare > div:last-child .after"),
+  ).toMatchObject({
+    animationDirection: "normal",
+    animationIterationCount: "1",
+  });
   await chat.emulateMedia({ reducedMotion: "reduce" });
   await expect
     .poll(
       async () => (await controls.state("#df-compare .after")).animationName,
     )
     .toBe("none");
+});
+
+test("circle popup compares Mask and Redact for all details and individual rows", async ({
+  chat,
+  badge,
+}) => {
+  const editor = chat.locator("#prompt-textarea");
+  await editor.fill(SAMPLE);
+  await detected(badge, 2);
+  await badge.click(".dot");
+  await ready(badge, ".bulk [data-mode=replace]");
+  const hover = async (selector: string) => {
+    const { x, y, width, height } = (await badge.state(selector)).rect;
+    await chat.mouse.move(x + width / 2, y + height / 2);
+  };
+  expect((await badge.state("#df-compare")).visible).toBe(false);
+  await hover(".pseudonymize");
+  expect((await badge.state("#df-compare")).visible).toBe(true);
+  for (const group of [".bulk", ".preview li"]) {
+    for (const action of ["replace", "redact"]) {
+      await hover(group + " [data-mode=" + action + "]");
+      const tip = await badge.state("#df-compare");
+      expect(tip.matches).toBe(1);
+      expect(tip.visible).toBe(true);
+      expect(tip.text).not.toContain("jane@example.com");
+      expect((await badge.state("#df-compare .after")).animationDuration).toBe(
+        "0.475s",
+      );
+    }
+    await hover(group + " [data-mode=keep]");
+    expect((await badge.state("#df-compare")).visible).toBe(false);
+  }
+  await chat.emulateMedia({ reducedMotion: "reduce" });
+  // Tab backwards from the footer through the add field and Keep to Redact.
+  await chat.keyboard.press("Shift+Tab");
+  await chat.keyboard.press("Shift+Tab");
+  await chat.keyboard.press("Shift+Tab");
+  expect(
+    (await badge.state(".preview li:last-child [data-mode=redact]")).focused,
+  ).toBe(true);
+  expect((await badge.state("#df-compare")).visible).toBe(true);
+  expect((await badge.state("#df-compare .after")).animationName).toBe("none");
+  await chat.keyboard.press("Escape");
+  expect((await badge.state("#df-compare")).visible).toBe(false);
+  await expect(editor).toHaveText(SAMPLE);
+  await expect(chat.locator("#sent-count")).toHaveText("0");
 });
 
 test("hovering the circle offers Blur and a direct route to review", async ({
@@ -418,8 +504,11 @@ test("one toolbar stays anchored above the draft through navigation and narrow l
         return (
           r.y > 0 &&
           r.y + r.height <= form.y &&
-          r.x >= 0 &&
-          r.x + r.width <= width
+          // Wait for the resize handler to center the toolbar on the form.
+          // The CSS width cap alone can put it onscreen one frame earlier.
+          Math.abs(r.x + r.width / 2 - (form.x + form.width / 2)) < 1 &&
+          r.x >= 8 &&
+          r.x + r.width <= width - 8
         );
       })
       .toBe(true);

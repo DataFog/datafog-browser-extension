@@ -51,6 +51,9 @@ export interface ShadowState {
   clientWidth: number;
   animationName: string;
   animationDuration: string;
+  animationDelay: string;
+  animationDirection: string;
+  animationIterationCount: string;
   transitionDuration: string;
 }
 
@@ -128,6 +131,9 @@ export class ClosedShadow {
             scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
             animationName: getComputedStyle(el).animationName,
             animationDuration: getComputedStyle(el).animationDuration,
+            animationDelay: getComputedStyle(el).animationDelay,
+            animationDirection: getComputedStyle(el).animationDirection,
+            animationIterationCount: getComputedStyle(el).animationIterationCount,
             transitionDuration: getComputedStyle(el).transitionDuration
           };
         }`,
