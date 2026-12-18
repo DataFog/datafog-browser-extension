@@ -817,6 +817,19 @@ test("leaves the side panel alone for other storage changes", async () => {
   expect(queryTabs).not.toHaveBeenCalled();
 });
 
+test("superseded model work returns a cancellation without a failure warning", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    sendMessage.mockResolvedValueOnce({ error: "model.cancelled" });
+    expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
+      error: "model.cancelled",
+    });
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 test("refuses settings-save and always-allow from content scripts", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const page = fromPage("https://chatgpt.com/");

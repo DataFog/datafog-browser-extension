@@ -42,7 +42,7 @@ export interface PdfViewerSnapshot {
   status: string;
   mode?: PdfViewMode;
   selectedId?: string;
-  /** Whether the vault can't be opened, so values can only be masked. */
+  /** Whether the vault can't be opened, so only Redact and Keep are available. */
   maskOnly?: boolean;
   /** Whether Insert and Copy wait until unchecked text is acknowledged. */
   holding?: boolean;
@@ -77,7 +77,7 @@ export function findingDisplay(
     finding.replacement ??
     (finding.action === "redact"
       ? `[${finding.entityType}]`
-      : "[Preparing reversible mask…]")
+      : "[Preparing mask…]")
   );
 }
 export function validViewFindings(page: PdfViewPage): PdfViewFinding[] {
@@ -126,6 +126,7 @@ export function renderPdfAdd(
   send: (command: PdfViewerCommand) => void,
 ) {
   const field = addField(
+    "Add text to redact",
     (phrase) =>
       state.pages.reduce(
         (count, page) => count + phraseMatches(page.text, phrase).length,
@@ -228,8 +229,7 @@ export function renderPdfView(
  * @param pages Every page, so the controls cover the whole document.
  * @param working Whether a change is in progress.
  * @param onCommand What to do with a choice.
- * @param maskOnly Whether the vault can't be opened, so values can only be
- * masked.
+ * @param maskOnly Whether the vault can't be opened, so only Redact and Keep are available.
  */
 export function renderAllControls(
   container: HTMLElement,

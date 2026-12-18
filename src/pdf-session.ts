@@ -58,7 +58,7 @@ export interface ChunkScan {
   blockSends: boolean;
   /** Names and addresses weren't checked in this part. */
   modelUnavailable?: boolean;
-  /** The vault couldn't be opened, so values can only be masked. */
+  /** The vault couldn't be opened, so only Redact and Keep are available. */
   maskOnly?: boolean;
 }
 

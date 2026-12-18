@@ -12,6 +12,12 @@
 
 [Download the 15-second demo (MP4)](assets/readme/statement-demo.mp4?raw=true) · [Download the fictional statement (PDF)](assets/readme/sample-statement.pdf?raw=true)
 
+## Try the guide
+
+On first install, watch how to mask, redact or keep details directly in a chat draft. The optional PDF demo shows how to review text before adding it to a chat. Files attached directly to chat bypass that review.
+
+Choose the recommended checks or expand **Customize** before saving. To repeat the examples without changing settings, open **Settings → About → Replay the getting started guide**.
+
 ## Try it with a sample statement
 
 Suppose you want to ask “Where did my money go last month?” The merchant names and amounts help answer that question. Your account number doesn’t.
@@ -30,28 +36,30 @@ flowchart TD
   Extract --> Scan[DataFog Core in WebAssembly]
   Draft[Text in the chat box] --> Scan
   Scan --> Review[Review each finding]
-  Review -->|Reversible mask| Vault[Encrypted local vault]
+  Review -->|Mask| Vault[Encrypted local vault]
   Review -->|Apply or insert| Chat[Reviewed chat draft]
   Vault -->|Restore known placeholders| Local[Local view of the reply]
 ```
 
 The [content script](src/content.ts) reads the chat box after you pause typing or paste. For PDFs, a [worker](src/pdf-runtime.ts) uses LiteParse and bundled OCR models to read text and scanned pages. [DataFog Core](https://github.com/DataFog/datafog-core), written in Rust and compiled to WebAssembly, checks the text on your device.
 
-## Mask, restore, or keep
+## Review a chat draft
 
-Try typing `My email is jane@example.com` in a supported chat. Click the circle beside the chat box to review the match.
+Click a highlighted detail, choose **Review** in the datafog circle, or press **Ctrl + Shift + Space** in the composer. Select your own text first to protect just that occurrence. **Always flag this phrase** also saves it as a rule.
 
-| Choice              | What appears in the draft                | What DataFog saves                                      |
-| ------------------- | ---------------------------------------- | ------------------------------------------------------- |
-| **Mask**            | `[EMAIL]`                                | No mapping back to the original                         |
-| **Reversible mask** | A placeholder such as `[[EMAIL_7KQ4ZM]]` | The original and its placeholder in the encrypted vault |
-| **Keep**            | `jane@example.com`                       | No new mapping                                          |
+- **Mask** (`M`) replaces the detail with a placeholder such as `[[EMAIL_7KQ4ZM]]`. The original stays in your encrypted vault for restoration in answers.
+- **Redact** (`R`) replaces the detail with a label such as `[EMAIL]`. The vault doesn't save the original.
+- **Keep** (`Space`) leaves that occurrence as typed.
+- **Tab** and **Shift + Tab** move between details without changing their choices.
+- **Enter** applies only your choices to the unsent draft. Skipped details stay highlighted. **Escape** discards the preview. After applying, **Undo** restores the draft.
+
+Open the datafog circle for bulk changes. You can turn off in-chat review shortcuts under **Settings → Behavior** and use the buttons instead. The same **Mask**, **Redact** and **Keep** choices apply to detected details in PDFs, both in the sidebar and in the larger view.
 
 <p align="center">
-  <img src="assets/readme/mask-demo.gif" width="800" alt="DataFog flags an email address in a chat draft and replaces it with a reversible placeholder.">
+  <img src="assets/readme/mask-demo.gif" width="420" alt="Ctrl + Shift + Space opens in-chat review. M masks the email, R redacts the phone number, and Enter applies both changes without sending the draft.">
 </p>
 
-Repeated values in a chat draft share one choice. Use **Undo** before you edit the draft again. If a reply includes a known placeholder, **Show originals** restores the value in your local view. **Copy with originals** puts the restored text on your clipboard. The provider’s copy of the reply still contains the placeholder.
+Use **Undo** before you edit the draft again. If a reply includes a known placeholder, **Show originals** restores the value in your local view. **Copy with originals** puts the restored text on your clipboard. The provider’s copy of the reply still contains the placeholder.
 
 ## Privacy and permissions
 
@@ -66,7 +74,7 @@ The [manifest](manifest.json) limits host access to the five supported chat site
 ## Detection and limits
 
 - [Rules](src/detect.ts) check for patterns such as email addresses, phone numbers, card numbers, labeled account numbers, and API keys. A [local model](src/model.ts) checks names and mailing addresses. Dates, ZIP codes, IP addresses, and UUIDs are [off by default](src/settings.ts). Use **Settings** to choose types and sites, or **Rules** to always flag or allow a specific value.
-- Detection can miss details or flag harmless text. Review warnings and check the preview. Right-click text in a chat and choose **Mask selection**, or select missed text in a PDF. Manual PDF selections support permanent masking only.
+- Detection can miss details or flag harmless text. Review warnings and check the preview. Right-click text in a chat and choose **Mask selection**, or select missed text in a PDF. Manually added PDF text can be redacted or kept.
 - PDFs are limited to 50 MB and 100 pages. OCR can misread numbers or skip text. Compare the preview with the original, especially for scans and tables.
 - Masking identifiers can still leave revealing context, including dates, merchants, and amounts. Review what you keep before sending.
 

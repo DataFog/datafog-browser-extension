@@ -4,7 +4,24 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-- Canceling a PDF while it's being checked no longer affects the next one. The next PDF could show the wrong warnings or turn off Reversible mask.
+### What's new
+
+#### Redact right in your chat.
+
+- Click a highlight or press Ctrl + Shift + Space to review your draft. Enter applies only your choices without sending.
+- Choose Mask, Redact or Keep in both chats and PDFs.
+- Replay the new getting started guide from Settings → About.
+
+### Other changes
+
+- Undo is available as soon as your changes appear in the chat. The next check runs in the background.
+- The Close and Got it buttons in What's new stay legible on hover in light and dark mode.
+
+- Open What's new beside Settings in the sidebar to see release highlights.
+- Use one toolbar for the whole draft. Mask and Redact preview immediately, and skipped details stay highlighted after you apply. Use the badge for bulk changes.
+- Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.
+- The expanded review panel shows how many details will change. If you keep everything, close the review without editing your draft.
+- Canceling a PDF while it's being checked no longer affects the next one. The next PDF could show the wrong warnings or turn off Mask.
 
 ## [1.4.1] - 2026-12-16
 

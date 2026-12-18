@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { announcements } from "./whats-new.mjs";
 
 /**
  * The version a release tag names.
@@ -105,10 +106,9 @@ export function main(argv) {
     const version = tagVersion(values.tag);
     checkVersions(version, readJson("manifest.json"), readJson("package.json"));
     checkLock(version, readJson("package-lock.json"));
-    const notes = changelogSection(
-      readFileSync("CHANGELOG.md", "utf8"),
-      version,
-    );
+    const changelog = readFileSync("CHANGELOG.md", "utf8");
+    const notes = changelogSection(changelog, version);
+    announcements(changelog, version);
     if (values.notes) writeFileSync(values.notes, `${notes}\n`);
     console.log(`Release ${version} is ready.`);
     return 0;

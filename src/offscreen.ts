@@ -23,6 +23,7 @@ import {
   toError,
   type OffscreenRequest,
   type PanelNotice,
+  type PreviewResponse,
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
@@ -47,7 +48,10 @@ const openCnn = () =>
     // Its Worker loads from Core's own unbundled files
     workerUrl: chrome.runtime.getURL("datafog/wasm/cnn/worker.js"),
   });
-const openRampart = () => RampartSession.open();
+// Only serialized chat scans can reuse inference. Never share with PDFs.
+let activeScan:
+  { tabId: number; seq: number; controller: AbortController } | undefined;
+const openRampart = () => RampartSession.open(() => activeScan);
 const model = new ModelScanner(openRampart);
 // A draft's review and its counts use the same scan
 const draftScan = new ScanOnce(model.scan);
@@ -288,6 +292,8 @@ function isPreferences(value: unknown): value is Preferences {
     settings.denylist.every((item) => typeof item === "string") &&
     "blockSends" in settings &&
     typeof settings.blockSends === "boolean" &&
+    (!("keyboardShortcuts" in settings) ||
+      typeof settings.keyboardShortcuts === "boolean") &&
     (!("autoReplaceOnPaste" in settings) ||
       typeof settings.autoReplaceOnPaste === "boolean")
   );
@@ -417,7 +423,10 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
           maskOnly: true,
         };
       }
-      const checked = await checkFindings(request.text, settings, scanner);
+      const checked =
+        request.type === "select" && request.previewOnly === true
+          ? undefined
+          : await checkFindings(request.text, settings, scanner);
       const preview =
         request.type === "select"
           ? maskOnly.select(
@@ -434,15 +443,19 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
               version,
               request.keep,
             );
-      return {
+      const reservation: PreviewResponse = {
         seq: request.seq,
         enabled: true,
-        counts: checked.counts,
-        unresolved: unresolvedSpans(checked.unresolved),
         ...preview,
         policyVersion: version,
-        blockSends: blockingSends(settings),
         maskOnly: true,
+      };
+      if (!checked) return reservation;
+      return {
+        ...reservation,
+        counts: checked.counts,
+        unresolved: unresolvedSpans(checked.unresolved),
+        blockSends: blockingSends(settings),
       };
     }
     case "apply":
@@ -640,12 +653,23 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
               request.redact,
             )
         : { findings: [] };
+      const reservation: PreviewResponse = {
+        seq: request.seq,
+        enabled: settings.enabled,
+        ...preview,
+        policyVersion: version,
+      };
+      // Inline Apply needs the validated reservation only. The badge and
+      // post-edit scan still need fresh counts and unresolved findings.
+      if (request.type === "select" && request.previewOnly === true) {
+        result = reservation;
+        break;
+      }
       const checked = settings.enabled
         ? await checkFindings(request.text, settings, scanner)
         : { counts: {}, unresolved: [] };
       result = {
-        seq: request.seq,
-        enabled: settings.enabled,
+        ...reservation,
         counts: checked.counts,
         unresolved: settings.enabled
           ? unresolvedSpans([
@@ -654,8 +678,6 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
             ])
           : [],
         modelUnavailable: settings.enabled && model.unavailable,
-        ...preview,
-        policyVersion: version,
         blockSends: blockingSends(settings),
       };
       break;
@@ -795,14 +817,42 @@ let queue: Promise<unknown> = Promise.resolve();
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
+    // Undo can arrive while the edited draft is still running through the
+    // model. Release only that obsolete scan, never a commit or another tab.
+    const { request } = message;
+    if (
+      request.type === "scan" &&
+      activeScan &&
+      activeScan.tabId === request.tabId &&
+      request.seq > activeScan.seq
+    )
+      activeScan.controller.abort();
     const pending = queue
-      .then(() => handle(message))
-      .finally(() => draftScan.clear());
+      .then(() => {
+        if (
+          request.type === "scan" &&
+          request.tabId !== undefined &&
+          request.tabId >= 0
+        )
+          activeScan = {
+            tabId: request.tabId,
+            seq: request.seq,
+            controller: new AbortController(),
+          };
+        return handle(message);
+      })
+      .finally(() => {
+        activeScan = undefined;
+        draftScan.clear();
+      });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
       // The code only: an error's message can quote prompt text
-      console.warn(`datafog ${message.request.type} failed: ${response.error}`);
+      if (response.error !== "model.cancelled")
+        console.warn(
+          `datafog ${message.request.type} failed: ${response.error}`,
+        );
       respond(response);
     });
     return true;

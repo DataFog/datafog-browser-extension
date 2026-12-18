@@ -26,6 +26,7 @@ const settings: Settings = {
   allowlist: [],
   denylist: [],
   blockSends: false,
+  keyboardShortcuts: true,
   autoReplaceOnPaste: false,
 };
 const countFindings = (text: string, chosen: Settings) =>

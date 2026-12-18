@@ -32,6 +32,9 @@ const autoReplaceOnPaste = document.querySelector<HTMLInputElement>(
   "#auto-replace-on-paste",
 )!;
 const blockSends = document.querySelector<HTMLInputElement>("#block-sends")!;
+const keyboardShortcuts = document.querySelector<HTMLInputElement>(
+  "#keyboard-shortcuts",
+)!;
 const detector = document.querySelector<HTMLSelectElement>("#detector");
 const status = document.querySelector<HTMLSpanElement>("#status")!;
 
@@ -90,12 +93,14 @@ function renderSites(off: string[]): void {
 
 /** Fill the form from saved settings. */
 async function render(): Promise<void> {
+  const { version, version_name } = chrome.runtime.getManifest();
   document.querySelector("#version")!.textContent =
-    `version ${chrome.runtime.getManifest().version}`;
+    `version ${version_name ?? version}`;
   const settings = await loadSettings();
   renderSites(settings.off);
   if (detector) detector.value = settings.detector ?? "rampart";
   blockSends.checked = settings.blockSends;
+  keyboardShortcuts.checked = settings.keyboardShortcuts;
   autoReplaceOnPaste.checked = settings.autoReplaceOnPaste;
   for (const radio of document.querySelectorAll<HTMLInputElement>(
     'input[name="theme"]',
@@ -199,6 +204,8 @@ function changeFrom(control: EventTarget | null): Partial<Settings> | null {
   if (control === autoReplaceOnPaste)
     return { autoReplaceOnPaste: autoReplaceOnPaste.checked };
   if (control === blockSends) return { blockSends: blockSends.checked };
+  if (control === keyboardShortcuts)
+    return { keyboardShortcuts: keyboardShortcuts.checked };
   if (!(control instanceof HTMLInputElement)) return null;
   if (sites.contains(control))
     return { off: valuesOf("#sites input:not(:checked)") };
@@ -277,7 +284,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 /**
- * Put the sites, types and holding sends back as they were on install,
+ * Put the sites, types and behavior back as they were on install,
  * keeping the user's lists.
  */
 async function restoreDefaults(): Promise<void> {
@@ -291,12 +298,14 @@ async function restoreDefaults(): Promise<void> {
     off,
     entities,
     blockSends: hold,
+    keyboardShortcuts: shortcuts,
     autoReplaceOnPaste: paste,
   } = DEFAULT_SETTINGS;
   await save({
     off,
     entities,
     blockSends: hold,
+    keyboardShortcuts: shortcuts,
     autoReplaceOnPaste: paste,
     detector: DEFAULT_SETTINGS.detector,
   });
@@ -306,6 +315,7 @@ async function restoreDefaults(): Promise<void> {
   for (const box of document.querySelectorAll<HTMLInputElement>("#types input"))
     box.checked = entities.includes(box.value);
   blockSends.checked = hold;
+  keyboardShortcuts.checked = shortcuts;
   autoReplaceOnPaste.checked = paste;
 }
 

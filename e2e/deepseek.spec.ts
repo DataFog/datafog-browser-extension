@@ -14,7 +14,7 @@ test("DeepSeek: checks the chat box, matches its size and redacts", async ({
   await composer.fill(SAMPLE);
   await expect
     .poll(() => badge.state(".dot").then((state) => state.title))
-    .toBe("2 found · click to review");
+    .toBe("2 details found · click to review");
   // Level with the card's bottom edge, so the card was found as the box
   await expectBadgeFitsBox(badge, box, 60, "24px");
 

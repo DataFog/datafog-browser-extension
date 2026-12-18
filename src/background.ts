@@ -424,7 +424,8 @@ chrome.runtime.onMessage.addListener(
     pending.then(respond, (error) => {
       const response = toError(error);
       // The code only: an error's message can quote prompt text
-      console.warn(`datafog ${request.type} failed: ${response.error}`);
+      if (response.error !== "model.cancelled")
+        console.warn(`datafog ${request.type} failed: ${response.error}`);
       respond(response);
     });
     return true;

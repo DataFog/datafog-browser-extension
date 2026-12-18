@@ -32,6 +32,8 @@ export type Request =
       text: string;
       tabId?: number;
       previewId: string;
+      /** Inline review only refreshes its reservation before Apply. */
+      previewOnly?: true;
       keep: KeepPlace[];
       redact?: KeepPlace[];
       phrases?: string[];
@@ -260,23 +262,27 @@ export interface UnresolvedSpan {
   entityType: string;
 }
 
-export interface ScanResponse {
+/** A review reservation does not determine whether it is safe to send. */
+export interface PreviewResponse {
   seq: number;
   policyVersion?: string;
   findings?: ReviewItem[];
   previewId?: string;
   enabled: boolean;
+  /**
+   * The vault can't be reached, so values can only be masked for good:
+   * Reversible mask is unavailable.
+   */
+  maskOnly?: boolean;
+}
+
+export interface ScanResponse extends PreviewResponse {
   counts: Record<string, number>;
   /** Values that couldn't be checked; none when everything was. */
   unresolved?: UnresolvedSpan[];
   /** Names and addresses weren't checked, because the model is down. */
   modelUnavailable?: boolean;
   blockSends: boolean;
-  /**
-   * The vault can't be reached, so values can only be masked for good:
-   * Reversible mask is unavailable.
-   */
-  maskOnly?: boolean;
 }
 
 export interface BlockSendsResponse {

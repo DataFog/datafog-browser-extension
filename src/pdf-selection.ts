@@ -156,7 +156,7 @@ export function selectionBar(
         currentState.reversibleManual,
         currentState.maskOnly,
       );
-      const reversible = button("Reversible mask", () => {
+      const mask = button("Mask", () => {
         if (reason) return;
         cancel();
         currentSend({
@@ -167,13 +167,13 @@ export function selectionBar(
         });
       });
       if (reason) {
-        reversible.disabled = true;
-        reversible.title = reason;
-        reversible.setAttribute("aria-description", reason);
+        mask.disabled = true;
+        mask.title = reason;
+        mask.setAttribute("aria-description", reason);
       } else {
-        reversible.title = "Save this selection locally for restoration";
+        mask.title = "Save this selection locally for restoration";
       }
-      const mask = button("Mask", () => {
+      const redact = button("Redact", () => {
         cancel();
         currentSend({
           type: "manual",
@@ -181,8 +181,8 @@ export function selectionBar(
           ...r,
         });
       });
-      (reason ? mask : reversible).className = "primary";
-      mask.title = "Mask " + page.text.slice(r.start, r.end);
+      (reason ? redact : mask).className = "primary";
+      redact.title = "Redact " + page.text.slice(r.start, r.end);
     } catch (error) {
       bar.textContent =
         error instanceof Error ? error.message : "Invalid selection";

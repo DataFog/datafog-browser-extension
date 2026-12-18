@@ -13,8 +13,8 @@ export function actionControl(
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", label);
   for (const [action, title] of [
-    ["replace", "Reversible mask"],
-    ["redact", "Mask"],
+    ["replace", "Mask"],
+    ["redact", "Redact"],
     ["keep", "Keep"],
   ] as const) {
     const button = document.createElement("button");
@@ -34,10 +34,14 @@ export function actionControl(
   return group;
 }
 
+export function detailCount(count: number) {
+  return `${count} ${count === 1 ? "detail" : "details"}`;
+}
+
 export function heading(total: number, added: number) {
-  return added
-    ? `${total - added} found, ${added} added by you`
-    : `${total} found`;
+  if (added && total === added) return `${detailCount(added)} added by you`;
+  const found = `${detailCount(total - added)} found`;
+  return added ? `${found}, ${added} added by you` : found;
 }
 
 /** UTF-16 ranges, like editor selections and PDF findings. */
@@ -53,6 +57,7 @@ export function phraseMatches(text: string, phrase: string) {
 }
 
 export function addField(
+  label: string,
   count: (phrase: string) => number,
   add: (phrase: string) => void,
   listed: (phrase: string) => boolean = () => false,
@@ -60,7 +65,7 @@ export function addField(
   const form = document.createElement("form");
   form.className = "maskadd";
   const input = document.createElement("input");
-  input.placeholder = "Add text to mask";
+  input.placeholder = label;
   input.setAttribute("aria-label", input.placeholder);
   input.autocomplete = "off";
   input.spellcheck = false;
@@ -102,12 +107,12 @@ export function addField(
 export function explanation(action: MaskAction | undefined) {
   switch (action) {
     case "replace":
-      return "Originals are saved to your vault and restored in answers";
+      return "Mask saves originals in your vault for use in replies.";
     case "redact":
       return "Originals aren't saved and can't be restored";
     case "keep":
-      return "Everything is sent as typed";
+      return "Keep leaves the original text unchanged.";
     default:
-      return "Reversible mask saves the original to your vault. Mask doesn't.";
+      return "Mask saves originals in your vault. Redact doesn’t.";
   }
 }

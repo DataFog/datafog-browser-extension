@@ -702,7 +702,7 @@ test("shows no model warning when the model checked the PDF", async () => {
   expect(get("pdf-model-down").hidden).toBe(true);
 });
 
-test("an unsupported reversible selection never becomes a permanent mask", async () => {
+test("an unavailable Mask choice never silently becomes Redact", async () => {
   await load();
   get("pdf-larger").click();
   const command = viewerOpen.mock.calls[0][1];
@@ -717,7 +717,7 @@ test("an unsupported reversible selection never becomes a permanent mask", async
   await tick();
   expect(previewCount).toBe(before);
   expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
-  expect(get("pdf-status").textContent).toContain("Reversible mask");
+  expect(get("pdf-status").textContent).toContain("Mask is unavailable");
   expect(recordUsage.mock.calls).toEqual([["pdf_processed"]]);
 });
 

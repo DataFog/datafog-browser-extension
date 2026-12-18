@@ -506,7 +506,7 @@ test("mixed row choices apply one saved batch and one Undo restores both occurre
   await vi.advanceTimersByTimeAsync(0);
   expect(box.value).toBe("[[EMAIL_NEW]] [EMAIL]");
   expect(root.querySelector(".progress")!.textContent).toContain(
-    "1 masked; 1 reversibly masked",
+    "1 redacted, 1 masked",
   );
   await press("undo");
   expect(box.value).toBe(original);

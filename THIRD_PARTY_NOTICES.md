@@ -6,6 +6,10 @@ This extension bundles the following software, models and interface assets. Thei
 
 Lucide icons are licensed under the ISC License, copyright 2026 Lucide Icons and Contributors. Some icons are derived from Feather and also carry the MIT License, copyright 2013-present Cole Bemis. The complete upstream notice, including both licenses and the list of Feather-derived icons, is in [licenses/lucide-LICENSE.txt](licenses/lucide-LICENSE.txt).
 
+## Lobe Icons 1.107.0
+
+The chat provider marks on the welcome page come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg`), copyright 2023 LobeHub, under the [MIT License](licenses/lobe-icons-LICENSE.txt). The marks belong to their respective owners.
+
 ## Geist and Geist Mono
 
 The bundled Geist fonts are licensed under the SIL Open Font License 1.1, copyright 2024 The Geist Project Authors. The complete copyright and license text is in [fonts/OFL.txt](fonts/OFL.txt).

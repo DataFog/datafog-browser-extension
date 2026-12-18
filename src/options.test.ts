@@ -138,6 +138,17 @@ test("shows the version and where to get help", async () => {
   );
 });
 
+test("shows the beta label when the manifest includes a display version", async () => {
+  vi.spyOn(chrome.runtime, "getManifest").mockReturnValue({
+    manifest_version: 3,
+    name: "datafog",
+    version: "1.4.1.1",
+    version_name: "1.5.0-beta.1",
+  });
+  await start();
+  expect($("#version").textContent).toBe("version 1.5.0-beta.1");
+});
+
 test("saves a checkbox right away, and only what it changed", async () => {
   await start();
   saveElsewhere({ allowlist: ["me@work.example"] });
@@ -186,17 +197,36 @@ test("says when a change couldn't be saved, and keeps saving later ones", async 
   expect($("#status").classList.contains("failed")).toBe(false);
 });
 
+test("in-chat shortcuts start enabled and can be disabled independently of send review", async () => {
+  await start();
+  const shortcuts = document.querySelector<HTMLInputElement>(
+    "#keyboard-shortcuts",
+  )!;
+  expect(shortcuts.checked).toBe(true);
+  saveElsewhere({ blockSends: true });
+  shortcuts.click();
+  await vi.waitFor(() =>
+    expect(stored.settings?.keyboardShortcuts).toBe(false),
+  );
+  expect(stored.settings?.blockSends).toBe(true);
+});
+
 test("restores the default sites, types and behavior, keeping the rules", async () => {
   stored = {
     settings: {
       off: ["claude.ai"],
       entities: ["EMAIL", "PHONE"],
       blockSends: true,
+      keyboardShortcuts: false,
       allowlist: ["me@work.example"],
       denylist: ["Acme"],
     },
   };
   await start();
+  const shortcuts = document.querySelector<HTMLInputElement>(
+    "#keyboard-shortcuts",
+  )!;
+  expect(shortcuts.checked).toBe(false);
   const confirm = vi.fn(() => false);
   vi.stubGlobal("confirm", confirm);
   click("#restore");
@@ -211,6 +241,7 @@ test("restores the default sites, types and behavior, keeping the rules", async 
     off: [],
     entities: DEFAULT_SETTINGS.entities,
     blockSends: false,
+    keyboardShortcuts: true,
     allowlist: ["me@work.example"],
     denylist: ["Acme"],
   });
@@ -224,6 +255,7 @@ test("restores the default sites, types and behavior, keeping the rules", async 
   expect(
     document.querySelector<HTMLInputElement>("#block-sends")!.checked,
   ).toBe(false);
+  expect(shortcuts.checked).toBe(true);
 });
 
 test("refreshes type-specific exceptions and removes only the chosen scope", async () => {

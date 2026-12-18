@@ -55,6 +55,7 @@ beforeEach(() => {
   settings = structuredClone(DEFAULT_SETTINGS);
   send = vi.fn();
   localStorageState = {};
+  vi.stubGlobal("DATAFOG_WHATS_NEW", []);
   vi.stubGlobal("chrome", {
     runtime: {
       sendMessage: send,
@@ -345,7 +346,8 @@ test("sidebar header leaves branding to Chrome and retains vault and settings co
       document.querySelectorAll(".tabs button"),
       (b) => b.getAttribute("data-view") ?? b.id,
     ),
-  ).toEqual(["mask", "vault", "settings"]);
+  ).toEqual(["mask", "vault", "whats-new", "settings"]);
+  expect($("whats-new").hidden).toBe(true);
   expect($("vault-state").textContent).toBeTruthy();
   expect($("settings").getAttribute("title")).toBe("Settings");
 });
@@ -437,11 +439,40 @@ test("while the vault can't be opened, says what still works and why", async () 
   }));
   expect($("vault-error").hidden).toBe(false);
   expect($("vault-error").textContent?.replaceAll(/\s+/g, " ")).toContain(
-    "Reversible mask and restoring originals are paused.",
+    "Redact and Keep still work. Mask and restoring originals are paused.",
   );
   expect($("vault-code").textContent).toBe("vault_key_missing");
   expect($("vault-alert").hidden).toBe(false);
   expect($("pdf-tools").hidden).toBe(false);
   expect($("retry-access").hidden).toBe(false);
   expect($("unlocked").hidden).toBe(true);
+});
+
+test("sidebar history uses the beta label, keeps notes as text and remembers only the latest announcement", async () => {
+  vi.stubGlobal("DATAFOG_WHATS_NEW", [
+    { version: "Unreleased", headline: "New", items: ["<b>Not markup</b>"] },
+    { version: "1.5.0", headline: "Earlier", items: ["Previous"] },
+  ]);
+  chrome.runtime.getManifest = () => ({
+    manifest_version: 3,
+    name: "datafog",
+    version: "1.5.0.2",
+    version_name: "1.6.0-beta.2",
+  });
+  localStorageState.lastSeenAnnouncement = "1.5.0";
+  await start();
+  const trigger = $("whats-new");
+  expect(trigger.dataset.unread).toBe("true");
+  trigger.click();
+  await settle();
+  expect($("news-highlights").textContent).toBe("<b>Not markup</b>");
+  expect($("news-highlights").querySelector("b")).toBeNull();
+  const history = document.querySelector<HTMLSelectElement>("#news-history")!;
+  expect(history.hidden).toBe(false);
+  expect(history.options[0].textContent).toBe("1.6.0-beta.2");
+  history.selectedIndex = 1;
+  history.dispatchEvent(new Event("change"));
+  expect($("news-headline").textContent).toBe("Earlier");
+  expect(localStorageState.lastSeenAnnouncement).toBe("1.6.0-beta.2");
+  expect(trigger.dataset.unread).toBe("false");
 });

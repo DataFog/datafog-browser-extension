@@ -107,7 +107,9 @@ export async function requireSignedIn(page: Page): Promise<void> {
 export async function found(badge: ClosedShadow, count: number): Promise<void> {
   await expect
     .poll(async () => (await badge.state(".dot")).title)
-    .toBe(`${count} found · click to review`);
+    .toBe(
+      `${count} ${count === 1 ? "detail" : "details"} found · click to review`,
+    );
 }
 
 export async function openBadge(badge: ClosedShadow): Promise<void> {
