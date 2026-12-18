@@ -243,6 +243,7 @@ test("locks after 15 minutes without use", async () => {
   expect(env.host.status(routing).state).toBe("locked");
   expect(env.owner.closed).toBe(true);
   expect(env.notify).toHaveBeenCalled();
+  expect(env.locked).toHaveBeenCalledOnce();
 });
 
 test("stays unlocked without use while the device is remembered", async () => {

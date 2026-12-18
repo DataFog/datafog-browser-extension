@@ -26,6 +26,7 @@ import {
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
+import { MaskedEdits } from "./masked-edit";
 import { ModelScanner } from "./model";
 import { RampartSession } from "./rampart";
 import { ScanOnce } from "./scan-once";
@@ -49,8 +50,10 @@ const openCnn = () =>
   });
 const openRampart = () => RampartSession.open();
 const model = new ModelScanner(openRampart);
+// A draft DataFog just masked reuses the model's findings
+const maskedEdits = new MaskedEdits(model.scan, () => !model.unavailable);
 // A draft's review and its counts use the same scan
-const draftScan = new ScanOnce(model.scan);
+const draftScan = new ScanOnce(maskedEdits.scan);
 const scanDocument = documentScanner(model.scan);
 const selectModel = (settings: Settings) =>
   model.selectModel(settings.detector === "cnn" ? openCnn : openRampart);
@@ -117,6 +120,11 @@ const host = new VaultHost({
     const notice: PanelNotice = { target: "panel", type: "vault-changed" };
     // No panel open means no one to tell
     chrome.runtime.sendMessage(notice).catch(() => {});
+  },
+  // A locked vault keeps no draft around
+  locked: () => {
+    maskedEdits.forget();
+    model.forget();
   },
 });
 
@@ -793,13 +801,70 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
 // Serialize ownership of Core's single prepared-change slot and policy commits.
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Each tab's latest draft check to arrive. */
+const latestScans = new Map<number, OffscreenRequest>();
+
+/**
+ * Whether a newer check for the same tab arrived while this one waited. The
+ * badge only shows the newest answer, so an older check needn't run.
+ *
+ * @param message The forwarded request.
+ * @returns True if a newer check replaces it.
+ */
+function superseded(message: OffscreenRequest): boolean {
+  const { request } = message;
+  if (request.type !== "scan" || request.tabId === undefined) return false;
+  const latest = latestScans.get(request.tabId);
+  // Compared by seq too, in case the two arrived out of order
+  return (
+    latest !== undefined &&
+    latest !== message &&
+    latest.request.type === "scan" &&
+    latest.request.seq > request.seq
+  );
+}
+
+/**
+ * Note a draft check as its tab's latest, until it's answered.
+ *
+ * @param message The forwarded request.
+ * @returns Forgets it once it's no longer the latest.
+ */
+function noteScan(message: OffscreenRequest): () => void {
+  const { request } = message;
+  if (request.type !== "scan" || request.tabId === undefined) return () => {};
+  const { tabId } = request;
+  latestScans.set(tabId, message);
+  return () => {
+    if (latestScans.get(tabId) === message) latestScans.delete(tabId);
+  };
+}
+
 // Content script messages reach every extension page; answer forwarded ones only
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
+    const answered = noteScan(message);
     const pending = queue
-      .then(() => handle(message))
-      .finally(() => draftScan.clear());
+      .then(() => {
+        const { request } = message;
+        if (superseded(message)) return { error: "scan_superseded" };
+        if (request.type === "forget-draft") {
+          maskedEdits.forget(request.tabId);
+          model.forget();
+          return { cleared: true };
+        }
+        // Which tab a draft the model checks now belongs to
+        maskedEdits.tab =
+          "tabId" in request && typeof request.tabId === "number"
+            ? request.tabId
+            : undefined;
+        return handle(message);
+      })
+      .finally(() => {
+        draftScan.clear();
+        answered();
+      });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
