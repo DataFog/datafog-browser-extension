@@ -182,10 +182,15 @@ test("rejects immediately when scanning a closed RampartSession", async () => {
  */
 async function sessionAnswering(
   answer: (text: string) => Span[],
-): Promise<{ session: RampartSession; seen: string[] }> {
+): Promise<{ session: RampartSession; seen: string[]; forgets: number[] }> {
   const seen: string[] = [];
+  const forgets: number[] = [];
   class FakeWorker extends EventTarget {
-    postMessage(data: { id: number; text: string }) {
+    postMessage(data: { id: number; text: string } | { forget: true }) {
+      if ("forget" in data) {
+        forgets.push(seen.length);
+        return;
+      }
       if (data.id > 0) seen.push(data.text);
       const spans = data.id === 0 ? [] : answer(data.text);
       queueMicrotask(() =>
@@ -200,8 +205,19 @@ async function sessionAnswering(
   vi.stubGlobal("chrome", {
     runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
   });
-  return { session: await RampartSession.open(), seen };
+  return { session: await RampartSession.open(), seen, forgets };
 }
+
+test("tells the model's Worker to forget what it read", async () => {
+  const { session, forgets } = await sessionAnswering(() => []);
+  session.forget();
+  expect(forgets).toEqual([0]);
+
+  // A closed Worker has nothing left to forget
+  session.close();
+  session.forget();
+  expect(forgets).toEqual([0]);
+});
 
 test("finds in one check what the model sees only once other values are hidden", async () => {
   const text = "Ann Lee wrote to Bob Kim.";

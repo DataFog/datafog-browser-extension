@@ -122,7 +122,10 @@ const host = new VaultHost({
     chrome.runtime.sendMessage(notice).catch(() => {});
   },
   // A locked vault keeps no draft around
-  locked: () => maskedEdits.forget(),
+  locked: () => {
+    maskedEdits.forget();
+    model.forget();
+  },
 });
 
 // The badge and Redact skip values remembered as not sensitive, while unlocked
@@ -848,6 +851,7 @@ chrome.runtime.onMessage.addListener(
         if (superseded(message)) return { error: "scan_superseded" };
         if (request.type === "forget-draft") {
           maskedEdits.forget(request.tabId);
+          model.forget();
           return { cleared: true };
         }
         // Which tab a draft the model checks now belongs to

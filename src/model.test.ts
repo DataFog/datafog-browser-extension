@@ -55,6 +55,11 @@ class FakeSession implements ModelSession {
     this.finish.shift()?.();
   }
 
+  forgotten = 0;
+  forget(): void {
+    this.forgotten++;
+  }
+
   close(): void {
     this.closed++;
     this.status = "closed";
@@ -90,6 +95,18 @@ test("uses the rules, with no session, when the model isn't needed", async () =>
   await scanner.scan("a@b.co", ["EMAIL"]);
   expect(scanRules).toHaveBeenCalledWith("a@b.co", ["EMAIL"], []);
   expect(sessions).toHaveLength(0);
+});
+
+test("has the session forget the drafts it keeps", async () => {
+  scanner.forget();
+  const scan = scanner.scan("Ann", ["PERSON"]);
+  await settle();
+  sessions[0].next();
+  await scan;
+
+  scanner.forget();
+  await settle();
+  expect(sessions[0].forgotten).toBe(1);
 });
 
 test("opens one session and runs one scan at a time", async () => {

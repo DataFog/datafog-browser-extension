@@ -238,6 +238,10 @@ export class RampartSession implements ModelSession {
     }
     return { findings: [...rules, ...found] };
   }
+  /** Forget the drafts the model read, which its Worker keeps to read faster. */
+  forget(): void {
+    if (this.status === "ready") this.worker.postMessage({ forget: true }, []);
+  }
   private fail(): void {
     this.status = "error";
     this.worker.terminate();

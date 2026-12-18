@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   unresolvedIn: vi.fn((_text: string): unknown[] => []),
   modelDown: false,
   modelScan: vi.fn(async () => []),
+  modelForget: vi.fn(),
   findings: undefined as
     ((text: string, settings: Settings) => Promise<unknown>) | undefined,
   forget: vi.fn(async () => {}),
@@ -65,6 +66,7 @@ vi.mock("@datafog/wasm/cnn", () => ({ CnnSession: { open: vi.fn() } }));
 vi.mock("./model", () => ({
   ModelScanner: class {
     scan = state.modelScan;
+    forget = state.modelForget;
     selectModel = vi.fn(async () => {});
     get unavailable() {
       return state.modelDown;
@@ -785,6 +787,7 @@ test("reuses the model's findings for a masked draft until it's forgotten", asyn
   expect(state.modelScan).toHaveBeenCalledOnce();
 
   expect(await forward({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(state.modelForget).toHaveBeenCalledOnce();
   await check("[[PERSON_AB12CD]]");
   expect(state.modelScan).toHaveBeenCalledTimes(2);
 });
