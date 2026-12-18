@@ -12,9 +12,6 @@ import { sourceFinding } from "./document-scan";
 import { PLACEHOLDER } from "./placeholders";
 import { MODEL_ENTITIES } from "./settings";
 
-/** The longest the last draft is kept for this, if it isn't sent, in milliseconds. */
-export const KEEP_MS = 5 * 60_000;
-
 /** A piece of the new text copied unchanged from the old one. */
 interface Piece {
   from: number;
@@ -98,18 +95,19 @@ export class MaskedEdits {
     text: string;
     key: string;
     model: Finding[];
-    at: number;
+    tab: number | undefined;
   } | null = null;
+
+  /** The tab whose draft is being checked, set for each request. */
+  tab: number | undefined;
 
   /**
    * @param scanner Finds values with the model and the rules.
    * @param usable Whether the model answered the last scan.
-   * @param now The current time, in milliseconds.
    */
   constructor(
     private readonly scanner: Scanner,
     private readonly usable: () => boolean,
-    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -125,7 +123,7 @@ export class MaskedEdits {
     const key = JSON.stringify(entities);
     const last = this.last;
     const pieces =
-      last && last.key === key && this.now() - last.at < KEEP_MS
+      last && last.key === key && last.tab === this.tab
         ? maskedPieces(last.text, text)
         : null;
     if (last && pieces) {
@@ -144,9 +142,14 @@ export class MaskedEdits {
     return found;
   };
 
-  /** Forget the last draft. */
-  clear(): void {
-    this.last = null;
+  /**
+   * Forget the last draft, once it's sent, emptied or left, or the vault
+   * locks.
+   *
+   * @param tab The tab it was in, or undefined for any tab.
+   */
+  forget(tab?: number): void {
+    if (tab === undefined || this.last?.tab === tab) this.last = null;
   }
 
   /**
@@ -157,6 +160,6 @@ export class MaskedEdits {
    * @param model The model's findings.
    */
   private remember(text: string, key: string, model: Finding[]): void {
-    this.last = { text, key, model, at: this.now() };
+    this.last = { text, key, model, tab: this.tab };
   }
 }

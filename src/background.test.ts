@@ -54,6 +54,7 @@ let tabUpdated: (
   change: { url?: string; status?: string },
   tab: { url?: string },
 ) => void = () => {};
+let tabRemoved: (tabId: number) => void = () => {};
 let storageChanged: (
   changes: Record<string, { newValue?: unknown }>,
   area: string,
@@ -197,6 +198,11 @@ beforeEach(async () => {
         onUpdated: {
           addListener: (added: typeof tabUpdated) => {
             tabUpdated = added;
+          },
+        },
+        onRemoved: {
+          addListener: (added: typeof tabRemoved) => {
+            tabRemoved = added;
           },
         },
       },
@@ -503,11 +509,49 @@ test("removes legacy plaintext only after verified encrypted migration", async (
   expect(removeStorage).toHaveBeenCalledWith("settings");
 });
 
-test("forwards a sent draft to the offscreen document", async () => {
+test("forwards a forgotten draft with its tab, without opening the offscreen document", async () => {
+  open = true;
   sendMessage.mockResolvedValueOnce({ cleared: true });
-  expect(await send({ type: "sent" })).toEqual({ cleared: true });
+  expect(await send({ type: "forget-draft" })).toEqual({ cleared: true });
   expect(sendMessage).toHaveBeenCalledWith(
-    expect.objectContaining({ request: { type: "sent" } }),
+    expect.objectContaining({ request: { type: "forget-draft", tabId: 7 } }),
+  );
+
+  sendMessage.mockClear();
+  open = false;
+  expect(await send({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(createDocument).not.toHaveBeenCalled();
+});
+
+/**
+ * The drafts forgotten so far.
+ *
+ * @returns Each forget-draft request sent to the offscreen document.
+ */
+function forgotten(): unknown[] {
+  return sendMessage.mock.calls
+    .map(([message]) => message.request)
+    .filter((request) => request?.type === "forget-draft");
+}
+
+test("forgets a tab's draft when it moves to another page or closes", async () => {
+  open = true;
+  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
+  await vi.waitFor(() => expect(setPopup).toHaveBeenCalled());
+  expect(forgotten()).toEqual([]);
+
+  tabUpdated(
+    7,
+    { url: "https://chatgpt.com/c/1" },
+    { url: "https://chatgpt.com/c/1" },
+  );
+  tabRemoved(8);
+  await vi.waitFor(() =>
+    expect(forgotten()).toEqual([
+      { type: "forget-draft", tabId: 7 },
+      { type: "forget-draft", tabId: 8 },
+    ]),
   );
 });
 

@@ -493,6 +493,21 @@ test("doesn't hold a send only because the model is down", async () => {
   expect(sent).toHaveBeenCalledOnce();
 });
 
+test("tells the offscreen document when the chat box is emptied", async () => {
+  const { box } = await startBlocking(() => CLEAN);
+  box.value = "Ann lives on Elm St";
+  box.dispatchEvent(new Event("input"));
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.mocked(chrome.runtime.sendMessage).mockClear();
+
+  box.value = "";
+  box.dispatchEvent(new Event("input"));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+    type: "forget-draft",
+  });
+});
+
 test("tells the offscreen document when a draft is sent", async () => {
   const { box, sent } = await startBlocking(() => CLEAN);
   box.value = "Ann lives on Elm St";
@@ -501,7 +516,9 @@ test("tells the offscreen document when a draft is sent", async () => {
   await vi.advanceTimersByTimeAsync(0);
 
   expect(sent).toHaveBeenCalledOnce();
-  expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: "sent" });
+  expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+    type: "forget-draft",
+  });
 });
 
 /**

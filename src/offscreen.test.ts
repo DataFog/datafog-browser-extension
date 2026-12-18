@@ -729,7 +729,7 @@ test("scans a draft once for both its review and its counts", async () => {
   }
 });
 
-test("reuses the model's findings for a masked draft until it's sent", async () => {
+test("reuses the model's findings for a masked draft until it's forgotten", async () => {
   /**
    * Check a draft the way the badge does.
    *
@@ -748,7 +748,7 @@ test("reuses the model's findings for a masked draft until it's sent", async () 
   await check("[[PERSON_AB12CD]]");
   expect(state.modelScan).toHaveBeenCalledOnce();
 
-  expect(await forward({ type: "sent" })).toEqual({ cleared: true });
+  expect(await forward({ type: "forget-draft" })).toEqual({ cleared: true });
   await check("[[PERSON_AB12CD]]");
   expect(state.modelScan).toHaveBeenCalledTimes(2);
 });

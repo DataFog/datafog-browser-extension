@@ -43,7 +43,7 @@ export type Request =
   | { type: "restore"; text: string }
   | { type: "always-flag"; phrases: string[] }
   | { type: "settings-get" }
-  | { type: "sent" };
+  | { type: "forget-draft"; tabId?: number };
 
 /** A content script request that needs Core. */
 export type CoreRequest = Exclude<

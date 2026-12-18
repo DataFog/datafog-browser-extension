@@ -2,7 +2,7 @@ import type { Finding } from "@datafog/wasm";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Scanner } from "./detect";
-import { KEEP_MS, MaskedEdits, maskedPieces } from "./masked-edit";
+import { MaskedEdits, maskedPieces } from "./masked-edit";
 
 vi.mock("./detect", () => ({
   scanRules: vi.fn(async () => []),
@@ -31,7 +31,6 @@ function found(text: string, value: string, entityType = "PERSON"): Finding {
 
 const before = "Ann Lee met Bob Kim at ann@example.com.";
 const scanner = vi.fn<Scanner>();
-let time = 0;
 let edits: MaskedEdits;
 
 beforeEach(() => {
@@ -45,12 +44,7 @@ beforeEach(() => {
         ]
       : [],
   );
-  time = 0;
-  edits = new MaskedEdits(
-    scanner,
-    () => true,
-    () => time,
-  );
+  edits = new MaskedEdits(scanner, () => true);
 });
 
 test("accepts only values swapped for placeholders", () => {
@@ -91,7 +85,7 @@ test("reuses the model's findings after masking, without running it", async () =
   expect(scanner).toHaveBeenCalledOnce();
 });
 
-test("runs the model for edits, other types, stale drafts and a down model", async () => {
+test("runs the model for edits, other types, another tab and a down model", async () => {
   const masked = "[[PERSON_AB12CD]] met Bob Kim at [EMAIL].";
   await edits.scan(before, ["PERSON"]);
   await edits.scan("Ann Lee met Bob Kim.", ["PERSON"]);
@@ -101,8 +95,9 @@ test("runs the model for edits, other types, stale drafts and a down model", asy
   await edits.scan(masked, ["PERSON", "EMAIL"]);
   expect(scanner).toHaveBeenCalledTimes(4);
 
+  edits.tab = 1;
   await edits.scan(before, ["PERSON"]);
-  time += KEEP_MS;
+  edits.tab = 2;
   await edits.scan(masked, ["PERSON"]);
   expect(scanner).toHaveBeenCalledTimes(6);
 
@@ -110,9 +105,22 @@ test("runs the model for edits, other types, stale drafts and a down model", asy
   await down.scan(before, ["PERSON"]);
   await down.scan(masked, ["PERSON"]);
   expect(scanner).toHaveBeenCalledTimes(8);
+});
 
+test("forgets the draft for its own tab, or for any", async () => {
+  const masked = "[[PERSON_AB12CD]] met Bob Kim at [EMAIL].";
+  edits.tab = 1;
   await edits.scan(before, ["PERSON"]);
-  edits.clear();
+  // Another tab's draft going away leaves this one
+  edits.forget(2);
   await edits.scan(masked, ["PERSON"]);
-  expect(scanner).toHaveBeenCalledTimes(10);
+  expect(scanner).toHaveBeenCalledOnce();
+
+  edits.forget(1);
+  await edits.scan(masked, ["PERSON"]);
+  expect(scanner).toHaveBeenCalledTimes(2);
+
+  edits.forget();
+  await edits.scan(masked, ["PERSON"]);
+  expect(scanner).toHaveBeenCalledTimes(3);
 });

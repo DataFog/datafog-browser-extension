@@ -90,6 +90,7 @@ export class VaultTestEnv {
   owner!: FakeOwner;
   vault!: Vault;
   notify!: ReturnType<typeof vi.fn<() => void>>;
+  locked!: ReturnType<typeof vi.fn<() => void>>;
   storePresent = false;
   deleteStore!: ReturnType<typeof vi.fn<(name: string) => Promise<void>>>;
   host!: VaultHost;
@@ -264,6 +265,7 @@ export function setupVaultTest(): VaultTestEnv {
     };
     env.scanning = Promise.resolve();
     env.notify = vi.fn<() => void>();
+    env.locked = vi.fn<() => void>();
     env.deleteStore = vi.fn(async () => {
       env.storePresent = false;
     });
@@ -288,6 +290,7 @@ export function setupVaultTest(): VaultTestEnv {
       storeExists: async () => env.storePresent,
       deleteStore: (name) => env.deleteStore(name),
       notify: () => env.notify(),
+      locked: () => env.locked(),
     });
   });
 

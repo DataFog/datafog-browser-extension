@@ -121,6 +121,8 @@ const host = new VaultHost({
     // No panel open means no one to tell
     chrome.runtime.sendMessage(notice).catch(() => {});
   },
+  // A locked vault keeps no draft around
+  locked: () => maskedEdits.forget(),
 });
 
 // The badge and Redact skip values remembered as not sensitive, while unlocked
@@ -802,9 +804,17 @@ chrome.runtime.onMessage.addListener(
     if (!("target" in message) || message.target !== "offscreen") return false;
     const pending = queue
       .then(() => {
-        if (message.request.type !== "sent") return handle(message);
-        maskedEdits.clear();
-        return { cleared: true };
+        const { request } = message;
+        if (request.type === "forget-draft") {
+          maskedEdits.forget(request.tabId);
+          return { cleared: true };
+        }
+        // Which tab a draft the model checks now belongs to
+        maskedEdits.tab =
+          "tabId" in request && typeof request.tabId === "number"
+            ? request.tabId
+            : undefined;
+        return handle(message);
       })
       .finally(() => draftScan.clear());
     queue = pending.catch(() => {});

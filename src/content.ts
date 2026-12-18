@@ -245,6 +245,8 @@ async function scanNow(force = false): Promise<void> {
   });
 
   if (!text.trim()) {
+    // Nothing left to keep once the chat box is emptied
+    void ask({ type: "forget-draft" });
     scanState = { kind: "idle" };
     badge.show({ kind: "idle" });
     return;
@@ -419,7 +421,7 @@ function sendGoesAhead(): boolean {
   badge.warnFiles(false);
   badge.holdSend(null);
   // The offscreen document can forget the draft once it's sent
-  void ask({ type: "sent" });
+  void ask({ type: "forget-draft" });
   return true;
 }
 
