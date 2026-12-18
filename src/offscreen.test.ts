@@ -853,6 +853,28 @@ test("does not shortcut access when the vault is closed or deleted", async () =>
   expect(state.readRouting).toHaveBeenCalledTimes(3);
 });
 
+test("keeps the settings when the vault is deleted", async () => {
+  const routing = { ...state.route, preferences: 1 as const };
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    off: ["chatgpt.com"],
+    blockSends: true,
+  };
+  state.preferences = {
+    version: 1,
+    policyVersion: "existing",
+    settings,
+    markers: ["[[EMAIL_111111]]"],
+  };
+
+  expect(
+    await sendMessage({ request: { type: "vault-delete" }, routing }),
+  ).toEqual({
+    result: { state: "none", notSensitive: [] },
+    storage: { deleted: true, settings },
+  });
+});
+
 test("forget-original prunes the marker from preferences without failing on index errors", async () => {
   const routing = { ...state.route, preferences: 1 as const };
   state.preferences = {

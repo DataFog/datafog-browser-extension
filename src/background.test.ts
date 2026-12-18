@@ -418,11 +418,21 @@ test("forgets the vault's routing once it's deleted", async () => {
   expect(await send({ type: "vault-delete" }, PANEL)).toEqual({
     state: "none",
   });
-  expect(removeStorage).toHaveBeenCalledWith([
-    "vault",
-    "settings",
-    "vaultDeleting",
-  ]);
+  expect(removeStorage).toHaveBeenCalledWith("settings");
+  expect(removeStorage).toHaveBeenCalledWith(["vault", "vaultDeleting"]);
+});
+
+test("keeps the settings for the next vault once one is deleted", async () => {
+  const settings = { ...DEFAULT_SETTINGS, blockSends: true };
+  sendMessage.mockResolvedValueOnce({
+    result: { state: "none" },
+    storage: { deleted: true, settings },
+  });
+
+  await send({ type: "vault-delete" }, PANEL);
+  expect(setStorage).toHaveBeenCalledWith({ settings });
+  expect(removeStorage).toHaveBeenCalledWith(["vault", "vaultDeleting"]);
+  expect(removeStorage).not.toHaveBeenCalledWith("settings");
 });
 
 test("lets the settings page, open in a tab, delete vault data", async () => {
@@ -537,11 +547,7 @@ test("partial deletion blocks access and permits explicit cleanup retry", async 
   expect(await send({ type: "vault-delete" }, PANEL)).toEqual({
     state: "none",
   });
-  expect(removeStorage).toHaveBeenCalledWith([
-    "vault",
-    "settings",
-    "vaultDeleting",
-  ]);
+  expect(removeStorage).toHaveBeenCalledWith(["vault", "vaultDeleting"]);
 });
 
 test("plaintext cleanup failure is reported and can safely be retried", async () => {

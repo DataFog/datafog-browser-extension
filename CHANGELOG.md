@@ -4,6 +4,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Deleting vault data keeps your settings. They used to reset to the defaults while the settings page still showed the old choices.
 - Canceling a PDF while it's being checked no longer affects the next one. The next PDF could show the wrong warnings or turn off Reversible mask.
 
 ## [1.4.1] - 2026-12-16
