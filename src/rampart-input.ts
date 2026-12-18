@@ -1,3 +1,5 @@
+import { PLACEHOLDER } from "./placeholders";
+
 /** Keep format-owned values out of contextual NER without shifting UTF-16 spans. */
 export function rampartModelInput(text: string): string {
   return (
@@ -8,9 +10,7 @@ export function rampartModelInput(text: string): string {
         (uuid) => " ".repeat(uuid.length),
       )
       // DataFog's own markers and labels aren't words; keep them out of context
-      .replace(/\[\[[A-Z][A-Z_]*_[A-Z0-9]+\]\]|\[[A-Z][A-Z_]*\]/g, (marker) =>
-        " ".repeat(marker.length),
-      )
+      .replace(PLACEHOLDER, (marker) => " ".repeat(marker.length))
       // SDK 0.1.3 mixes codepoint and UTF-16 indexing after astral characters.
       .replace(/[\u{10000}-\u{10ffff}]/gu, "  ")
   );

@@ -22,6 +22,7 @@ import type {
   UnresolvedSpan,
   ValueChoice,
 } from "./messages";
+import { PLACEHOLDER } from "./placeholders";
 import { MODEL_ENTITIES, type Settings } from "./settings";
 
 /**
@@ -147,9 +148,6 @@ function redactConfig(settings: Settings): TransformationConfig {
   );
   return { ...config, allow: { exact } };
 }
-
-/** DataFog's own markers, such as [[EMAIL_7KQ4ZM]], and labels, such as [EMAIL]. */
-const PLACEHOLDER = /\[\[[A-Z][A-Z_]*_[A-Z0-9]+\]\]|\[[A-Z][A-Z_]*\]/g;
 
 /**
  * Drop findings that touch DataFog's own markers or labels. The model can
