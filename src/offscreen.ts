@@ -519,10 +519,12 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
   const incomingRouting = message.routing ?? null;
   if (request.type === "vault-delete") {
     const routing = incomingRouting ?? (await devices.readRouting());
+    // Settings outlive the vault: the next vault takes them in like old ones
+    const { settings } = await settingsWithoutVault(message.legacySettings);
     const result = await host.deleteVault(routing);
     policyState = { phase: "unloaded" };
     accessState = { phase: "unloaded" };
-    return { result, storage: { deleted: true } };
+    return { result, storage: { deleted: true, settings } };
   }
   let routing: VaultRouting;
   try {

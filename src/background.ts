@@ -78,7 +78,12 @@ function settled<T>(response: T | ErrorResponse | undefined): T {
  */
 interface StorageResponse<T> {
   result: T;
-  storage?: { routing?: VaultRouting; migrated?: boolean; deleted?: boolean };
+  storage?: {
+    routing?: VaultRouting;
+    migrated?: boolean;
+    deleted?: boolean;
+    settings?: Settings;
+  };
 }
 function isStorageResponse<T>(
   response: T | StorageResponse<T>,
@@ -117,9 +122,13 @@ async function forwardVault<T>(
   if (!isStorageResponse(response)) return response;
   const { result, storage } = response;
   try {
-    if (storage?.deleted)
-      await chrome.storage.local.remove(["vault", "settings", "vaultDeleting"]);
-    else if (storage?.routing) {
+    if (storage?.deleted) {
+      // Kept where old settings wait, so the next vault takes them in
+      if (storage.settings)
+        await chrome.storage.local.set({ settings: storage.settings });
+      else await chrome.storage.local.remove("settings");
+      await chrome.storage.local.remove(["vault", "vaultDeleting"]);
+    } else if (storage?.routing) {
       await chrome.storage.local.set({ vault: storage.routing });
       // The offscreen host reports migration only after ciphertext readback.
       if (storage.migrated && bootstrap.settings !== undefined)
@@ -537,7 +546,7 @@ chrome.tabs.onUpdated.addListener((tabId, { url, status }, tab) => {
     void syncTab(tabId, tab.url).catch(() => {});
 });
 
-// Turning a site off closes its panels; a deleted vault turns every site on
+// Turning a site off closes its panels; a new vault rereads which sites are off
 chrome.storage.onChanged.addListener((changes, area) => {
   const deleted = "vault" in changes && changes.vault.newValue === undefined;
   if (
