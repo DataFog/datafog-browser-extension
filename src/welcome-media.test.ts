@@ -146,8 +146,8 @@ test("a late play promise cannot restart a hidden clip and failures keep readabl
   expect(state.root.querySelector('[role="status"]')!.textContent).toContain(
     "follow the preview",
   );
-  expect(state.root.querySelector("figcaption")!.textContent).toContain(
-    "Review a draft",
+  expect(state.root.querySelector("figcaption")!.textContent?.trim()).toBe(
+    "Play demonstration",
   );
 });
 
