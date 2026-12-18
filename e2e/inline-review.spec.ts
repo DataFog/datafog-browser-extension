@@ -7,7 +7,7 @@ const APPLY = "[data-act=apply]";
 async function detected(badge: ClosedShadow, count: number) {
   await expect
     .poll(async () => (await badge.state(".dot")).title)
-    .toContain(`${count} found`);
+    .toContain(`${count} ${count === 1 ? "detail" : "details"} found`);
 }
 
 // The selection affordance, review and confirmation share a closed shadow root.

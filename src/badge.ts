@@ -12,6 +12,7 @@ import { icon, iconLabel, SR_ONLY } from "./icons";
 import {
   actionControl,
   addField,
+  detailCount,
   heading as findingHeading,
   explanation,
   type MaskAction,
@@ -179,8 +180,9 @@ const STYLE = `
   .history { display: flex; gap: 2px; }
   .panel ul { margin: 0 0 8px; padding: 0; list-style: none; }
   .bulk,.preview li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0;border-top:1px solid var(--df-line)}
-  .bulk{justify-content:space-between;border:0;border-bottom:1px solid var(--df-line);padding:4px 0 12px}
-  .bulk p{flex-basis:100%;margin:0;color:var(--df-muted);font-size:12px}
+  .bulk{display:grid;grid-template-columns:1fr auto;border:0;border-bottom:1px solid var(--df-line);padding:4px 0 12px}
+  .bulk p{grid-column:1/-1;justify-self:end;margin:0;text-align:right}
+  .bulk p:not(.kept-token){color:var(--df-muted);font-size:12px}
   .bulk strong{font-weight:500}
   .preview li:first-child{border-top:0}
   .preview .detail{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -206,7 +208,7 @@ const STYLE = `
     color: var(--df-text); font-weight: 500;
   }
   .preview .to { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .preview .kept-token { padding: 2px 8px; border: 1px dashed var(--df-line); border-radius: 999px; color: var(--df-muted); font: 11px/1.4 system-ui, sans-serif; }
+  .kept-token { padding: 2px 8px; border: 1px dashed var(--df-line); border-radius: 999px; color: var(--df-muted); font: 11px/1.4 system-ui, sans-serif; }
   .preview [data-kept="true"] .original, .preview [data-kept="true"] .type { opacity: 0.65; }
   .preview .to svg { flex: none; color: var(--df-muted); opacity: .65; }
   .token {
@@ -260,6 +262,11 @@ const STYLE = `
   button.act.primary:hover:not(:disabled), button.act.primary:focus-visible {
     background: var(--df-primary); color: var(--df-primary-text); border-color: var(--df-primary);
     box-shadow: 0 0 0 2px var(--df-line);
+  }
+  .action-count {
+    display: inline-grid; place-items: center; box-sizing: border-box;
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--df-radius-pill);
+    background: var(--df-primary-text); color: var(--df-primary); font: 600 11px/1 system-ui, sans-serif;
   }
   button.act.primary:disabled { opacity: 1; background: var(--df-hover); color: var(--df-muted); border-color: var(--df-line); }
   button.act:disabled { opacity: 0.4; cursor: default; }
@@ -445,7 +452,7 @@ export class Badge {
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
           </p>
           <div class="actions">
-            <button class="act primary pseudonymize" type="button">Nothing to apply</button>
+            <button class="act primary pseudonymize" type="button"></button>
             <button class="act retry" type="button" hidden>${icon("retry", 14)}Retry checking</button>
             <button class="act send" type="button" hidden>Send anyway</button>
           </div>
@@ -523,10 +530,11 @@ export class Badge {
     });
     this.dot.setAttribute("aria-haspopup", "dialog");
     this.dot.setAttribute("aria-expanded", "false");
-    root.querySelector(".close")!.addEventListener("click", () => {
+    const dismissPanel = () => {
       this.close();
       this.dot.focus();
-    });
+    };
+    root.querySelector(".close")!.addEventListener("click", dismissPanel);
     root
       .querySelector(".retry")!
       .addEventListener("click", () => actions.retry?.());
@@ -563,8 +571,7 @@ export class Badge {
       ) {
         event.preventDefault();
         event.stopPropagation();
-        this.close();
-        this.dot.focus();
+        dismissPanel();
       }
     });
 
@@ -618,6 +625,15 @@ export class Badge {
     };
     for (const action of ACTIONS) {
       this.buttons[action].addEventListener("click", () => {
+        // Closing an unchanged draft must never run the apply or send path.
+        if (
+          action === "pseudonymize" &&
+          this.paused.hidden &&
+          !this.changeCount
+        ) {
+          dismissPanel();
+          return;
+        }
         // Undo and Redo can be repeated; the others resolve the warning
         if (action === "send") this.close();
         actions[action]();
@@ -647,8 +663,7 @@ export class Badge {
     if (shortcuts)
       start.setAttribute("aria-keyshortcuts", "Control+Shift+Space");
     else start.removeAttribute("aria-keyshortcuts");
-    menu.querySelector("span")!.textContent =
-      "Review " + count + (count === 1 ? " detail" : " details");
+    menu.querySelector("span")!.textContent = `Review ${detailCount(count)}`;
     menu.querySelector("kbd")!.hidden = !shortcuts;
     this.place();
   }
@@ -729,10 +744,11 @@ export class Badge {
       this.dot.replaceChildren(count);
       if (total > this.total) this.bump();
       this.total = total;
+      const heading = findingHeading(total, this.added);
+      this.title.textContent = heading;
       this.dot.title = state.notices?.length
-        ? `${total} found · ${state.notices.map((notice) => notice.title).join(" · ")}`
-        : `${total} found · click to review`;
-      this.title.textContent = findingHeading(total, this.added);
+        ? `${heading} · ${state.notices.map((notice) => notice.title).join(" · ")}`
+        : `${heading} · click to review`;
     } else if (state.kind === "failed") {
       // Say so rather than look like a check still running
       const updated = state.code === "extension_reloaded";
@@ -1098,12 +1114,15 @@ export class Badge {
         ? modeOf(findings[0])
         : undefined;
       const note = document.createElement("p");
-      note.textContent = explanation(current);
+      if (current === "keep") {
+        note.className = "kept-token";
+        note.textContent = "All kept as typed";
+      } else note.textContent = explanation(current);
       const title = document.createElement("strong");
-      title.textContent = "All";
+      title.textContent = "All details";
       bulk.append(
         title,
-        actionControl("Action for all", current, (choice) => {
+        actionControl("Action for all listed details", current, (choice) => {
           this.restoreFocus = `.bulk [data-mode="${choice}"]`;
           this.modeAll?.(choice);
         }),
@@ -1178,6 +1197,11 @@ export class Badge {
     );
   }
 
+  private get changeCount(): number {
+    if (this.settled !== "found") return 0;
+    return this.previewList.hidden ? this.maskable : this.chosen;
+  }
+
   private showActions(): void {
     // During a re-check the last findings' actions stay, but wait
     const rechecking =
@@ -1186,21 +1210,30 @@ export class Badge {
     const intercepted = !this.paused.hidden;
     this.buttons.send.disabled = this.busy;
     const primary = this.buttons.pseudonymize;
-    const chosen =
-      found && this.previewList.hidden ? this.maskable : this.chosen;
+    const chosen = this.changeCount;
     primary.hidden = !found && this.kind !== "clean";
-    const action =
-      this.maskOnlyMode || this.redactions === chosen
-        ? "Redact"
-        : this.redactions
-          ? "Apply"
-          : "Mask";
-    primary.textContent = chosen
-      ? `${action} ${chosen}${intercepted ? " and send" : ""}`
-      : intercepted
-        ? "Send as is"
-        : "Nothing to apply";
-    primary.disabled = this.busy || rechecking || (!chosen && !intercepted);
+    if (chosen) {
+      const action =
+        this.maskOnlyMode || this.redactions === chosen
+          ? "Redact"
+          : this.redactions
+            ? "Apply"
+            : "Mask";
+      const count = document.createElement("span");
+      count.className = "action-count";
+      count.textContent = String(chosen);
+      const suffix = intercepted ? " and send" : "";
+      primary.replaceChildren(action + " ", count, suffix);
+      const verb = action === "Apply" ? "Apply changes to" : action;
+      primary.setAttribute(
+        "aria-label",
+        `${verb} ${detailCount(chosen)}${suffix}`,
+      );
+    } else {
+      primary.removeAttribute("aria-label");
+      primary.textContent = intercepted ? "Send as is" : "Close (no changes)";
+    }
+    primary.disabled = this.busy || rechecking;
     const locked = this.busy || this.kind === "checking";
     this.field.form.hidden = !found && this.kind !== "clean";
     this.menu.querySelector<HTMLButtonElement>(".inline-start")!.disabled =

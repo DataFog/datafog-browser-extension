@@ -207,6 +207,31 @@ test("shows the header's controls for all values only with two or more", () => {
   expect(head.textContent).toContain("Redact doesn’t.");
 });
 
+test("the count names the affected details and only a held send offers to send", () => {
+  const { badge, wrap } = mount();
+  const primary = wrap.querySelector<HTMLButtonElement>(".pseudonymize")!;
+  const row = { original: "jane@example.com", marker: "[EMAIL]" };
+  badge.show({ kind: "found", counts: { EMAIL: 1 } });
+  badge.preview([row]);
+  expect(primary.getAttribute("aria-label")).toBe("Mask 1 detail");
+  badge.holdSend("Review before sending");
+  expect(primary.getAttribute("aria-label")).toBe("Mask 1 detail and send");
+  badge.preview([{ ...row, kept: true }]);
+  expect(primary.hasAttribute("aria-label")).toBe(false);
+  expect(primary.textContent).toBe("Send as is");
+  badge.holdSend(null);
+  expect(primary.textContent).toBe("Close (no changes)");
+  expect(primary.disabled).toBe(false);
+  expect(badge.keyboard(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(
+    true,
+  );
+  expect(wrap.querySelector<HTMLElement>(".panel")!.hidden).toBe(true);
+  expect(wrap.getRootNode()).toHaveProperty(
+    "activeElement",
+    wrap.querySelector(".dot"),
+  );
+});
+
 test("groups more than six distinct values by type and puts additions last", () => {
   const { badge, wrap } = mount();
   const rows = Array.from({ length: 6 }, (_, i) => ({
@@ -339,7 +364,7 @@ test("a re-check keeps the last result in view, and clean differs from idle", ()
   expect(dot.title).toBe("Checked · nothing found");
 
   badge.show({ kind: "found", counts: { EMAIL: 2 } });
-  expect(dot.title).toBe("2 found · click to review");
+  expect(dot.title).toBe("2 details found · click to review");
   badge.show({ kind: "checking" });
   badge.show({ kind: "checking" });
   expect(dot.dataset.previous).toBe("found");

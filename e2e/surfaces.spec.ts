@@ -439,7 +439,7 @@ test.describe("updates", () => {
     await chat.locator("#prompt-textarea").fill("after-update@example.com");
     await expect
       .poll(async () => (await badge.state(".dot")).title)
-      .toBe("1 found · click to review");
+      .toBe("1 detail found · click to review");
   });
 });
 
@@ -461,7 +461,7 @@ test("a chat tab open before install is checked without a reload", async ({
   await chat.locator("#prompt-textarea").fill(EMAIL);
   await expect
     .poll(async () => (await extension.badge(chat).state(".dot")).title)
-    .toBe("1 found · click to review");
+    .toBe("1 detail found · click to review");
 });
 
 /** The welcome page must fit on narrow screens at every step. */
@@ -1116,7 +1116,7 @@ test("popup and quick Undo motion respect the reduced motion setting", async ({
       await editor.fill(EMAIL);
       await expect
         .poll(async () => (await badge.state(".dot")).title)
-        .toContain("1 found");
+        .toContain("1 detail found");
       await badge.click(".dot");
       const popup = await badge.state(".panel");
       expect(popup.animationName).toBe(

@@ -1668,7 +1668,7 @@ test("header buttons mask every value one way at once", async () => {
   );
   expect(all("replace").getAttribute("aria-pressed")).toBe("true");
 });
-test("include all leaves every value out, then puts them all back", async () => {
+test("Keep all offers to close the unchanged draft and Mask all restores the action", async () => {
   const box = await start(async (request) => selectionReply(request));
   await type(box, "jane@example.com john@example.com");
   const root = document.querySelector("datafog-badge")!.shadowRoot!;
@@ -1679,12 +1679,14 @@ test("include all leaves every value out, then puts them all back", async () => 
   expect(root.querySelector(".bulk [aria-pressed=true]")).toBeNull();
   bulk("keep").click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(panelButton("pseudonymize").disabled).toBe(true);
+  expect(panelButton("pseudonymize").disabled).toBe(false);
+  expect(panelButton("pseudonymize").textContent).toBe("Close (no changes)");
   expect(bulk("keep").getAttribute("aria-pressed")).toBe("true");
   bulk("replace").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(bulk("replace").getAttribute("aria-pressed")).toBe("true");
   expect(panelButton("pseudonymize").disabled).toBe(false);
+  expect(panelButton("pseudonymize").textContent).toBe("Mask 2");
 });
 test("late selection response cannot restore a stale draft's checkbox choices or preview", async () => {
   let resolve!: (value: unknown) => void;
@@ -1711,7 +1713,7 @@ test("late selection response cannot restore a stale draft's checkbox choices or
   expect(panelButton("pseudonymize").textContent).toBe("Mask 2");
 });
 
-test("failed selection refreshes intended skips and disables both transforms when all are skipped", async () => {
+test("an expired preview restores Keep choices and offers Close when all details are kept", async () => {
   let fail = true;
   const box = await start(async (request) => {
     if (request.type === "select" && fail) {
@@ -1731,13 +1733,13 @@ test("failed selection refreshes intended skips and disables both transforms whe
   ).toContain("preview was refreshed");
   choices()[1].click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(panelButton("pseudonymize").disabled).toBe(true);
+  expect(panelButton("pseudonymize").disabled).toBe(false);
   expect(
     Array.from(choices()).every(
       (choice) => choice.getAttribute("aria-pressed") === "true",
     ),
   ).toBe(true);
-  expect(panelButton("pseudonymize").textContent).toBe("Nothing to apply");
+  expect(panelButton("pseudonymize").textContent).toBe("Close (no changes)");
   document
     .querySelector("datafog-badge")!
     .shadowRoot!.querySelector<HTMLButtonElement>('li [data-mode="replace"]')!
@@ -2363,7 +2365,7 @@ test("without the vault, the popup warns up front, Mask says why it's off, and R
     VAULT_DOWN.body,
   );
   expect(root.querySelector<HTMLElement>(".dot")!.title).toBe(
-    `1 found · ${VAULT_DOWN.title}`,
+    `1 detail found · ${VAULT_DOWN.title}`,
   );
   const reversible = root.querySelector<HTMLButtonElement>(
     'li button[data-mode="replace"]',

@@ -34,10 +34,14 @@ export function actionControl(
   return group;
 }
 
+export function detailCount(count: number) {
+  return `${count} ${count === 1 ? "detail" : "details"}`;
+}
+
 export function heading(total: number, added: number) {
-  return added
-    ? `${total - added} found, ${added} added by you`
-    : `${total} found`;
+  if (added && total === added) return `${detailCount(added)} added by you`;
+  const found = `${detailCount(total - added)} found`;
+  return added ? `${found}, ${added} added by you` : found;
 }
 
 /** UTF-16 ranges, like editor selections and PDF findings. */

@@ -204,7 +204,7 @@ test("missing automatic key preserves existing storage and still allows Redact",
   expect((await restartedBadge.state(".panel")).visible).toBe(true);
   expect((await restartedBadge.state(".dot .warn")).visible).toBe(true);
   expect((await restartedBadge.state(".dot")).title).toBe(
-    "1 found · The vault can't be opened right now",
+    "1 detail found · The vault can't be opened right now",
   );
   // Let the popup finish sliding in
   await restarted.waitForTimeout(180);
@@ -293,7 +293,7 @@ test("one choice controls repeated values for Mask and Redact", async ({
   await badge.click('.preview [data-mode="keep"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Nothing to apply");
+    .toBe("Close (no changes)");
   await badge.click('.preview [data-mode="replace"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)

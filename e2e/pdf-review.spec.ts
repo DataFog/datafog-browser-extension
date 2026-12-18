@@ -752,7 +752,7 @@ test("typed PDF phrases cover all pages and share Keep and Undo with selections"
   await field.press("Enter");
   await expect(view.locator(".manual")).toHaveCount(2);
   await expect(popup.locator("#finding-count")).toHaveText(
-    "1 found, 2 added by you",
+    "1 detail found, 2 added by you",
   );
   await expect(panel.locator("#pdf-insert")).toBeEnabled();
   await panel.locator('#pdf-all [data-mode="keep"]').click();

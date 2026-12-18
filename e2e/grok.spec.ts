@@ -13,7 +13,7 @@ test("Grok: checks the chat box, matches its size and redacts", async ({
   await composer.fill(SAMPLE);
   await expect
     .poll(() => badge.state(".dot").then((state) => state.title))
-    .toBe("2 found · click to review");
+    .toBe("2 details found · click to review");
   await expectBadgeFitsBox(badge, box, 58, "50%");
 
   await badge.click(".dot");

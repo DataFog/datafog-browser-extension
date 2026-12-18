@@ -17,7 +17,9 @@ interface BadgeControls {
 async function found(badge: BadgeControls, count: number): Promise<void> {
   await expect
     .poll(() => badge.state(".dot").then((state) => state.title))
-    .toBe(`${count} found · click to review`);
+    .toBe(
+      `${count} ${count === 1 ? "detail" : "details"} found · click to review`,
+    );
 }
 
 async function openBadge(badge: BadgeControls): Promise<void> {
@@ -375,7 +377,7 @@ test("Close leaves text intact and keeps findings available for review", async (
   await expect(composer).toHaveText(SAMPLE);
   await expect
     .poll(() => badge.state(".dot").then((state) => state.title))
-    .toBe("2 found · click to review");
+    .toBe("2 details found · click to review");
   await expect(chat.locator("#sent-count")).toHaveText("0");
 
   await composer.fill(`${SAMPLE} and jane@example.com`);
@@ -754,6 +756,34 @@ test("Redact in the header redacts every value", async ({
   );
 });
 
+test("keeping all details closes review without changing or sending the draft", async ({
+  chat,
+  badge,
+}, testInfo) => {
+  const composer = chat.locator("#prompt-textarea");
+  await composer.fill(SAMPLE);
+  await found(badge, 2);
+  await openBadge(badge);
+  expect((await badge.state("h2")).text).toBe("2 details found");
+  expect((await badge.state(".bulk strong")).text).toBe("All details");
+  expect((await badge.state(".action-count")).text).toBe("2");
+  await chat.screenshot({ path: testInfo.outputPath("review.png") });
+  await badge.click('.bulk button[data-mode="keep"]');
+  await expect
+    .poll(async () => (await badge.state(".pseudonymize")).text)
+    .toBe("Close (no changes)");
+  expect((await badge.state(".bulk .kept-token")).text).toBe(
+    "All kept as typed",
+  );
+  await chat.screenshot({ path: testInfo.outputPath("keep.png") });
+  await badge.click(".pseudonymize");
+  await expect
+    .poll(async () => (await badge.state(".panel")).visible)
+    .toBe(false);
+  await expect(composer).toHaveText(SAMPLE);
+  await expect(chat.locator("#sent-count")).toHaveText("0");
+});
+
 test("proactive Enter replaces without sending and quick Undo restores the draft", async ({
   chat,
   badge,
@@ -930,14 +960,16 @@ test("typed draft flags group matches, respect Keep and persist only on request"
   await chat.keyboard.type("orchid");
   expect((await badge.state(".maskadd span")).text).toBe("2 matches");
   await chat.keyboard.press("Enter");
-  await found(badge, 2);
-  expect((await badge.state("h2")).text).toBe("0 found, 2 added by you");
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toBe("2 details added by you · click to review");
+  expect((await badge.state("h2")).text).toBe("2 details added by you");
   expect((await badge.state(".preview li")).matches).toBe(1);
   expect((await badge.state(".repeat")).text).toBe("×2");
   await badge.click('.preview [data-mode="keep"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Nothing to apply");
+    .toBe("Close (no changes)");
   await badge.click('.preview [data-mode="redact"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
@@ -967,7 +999,9 @@ test("Mask selection in the right-click menu adds a one-time reversible mask", a
       .setBaseAndExtent(el.firstChild!, 5, el.firstChild!, 11),
   );
   await maskSelection(extension, chat);
-  await found(badge, 1);
+  await expect
+    .poll(async () => (await badge.state(".dot")).title)
+    .toBe("1 detail added by you · click to review");
   await expect
     .poll(async () => (await badge.state(".preview")).text)
     .toContain("Added by you");
