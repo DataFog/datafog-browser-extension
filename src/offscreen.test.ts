@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   modelDown: false,
   modelScan: vi.fn(async () => []),
   modelForget: vi.fn(),
+  locked: undefined as (() => void) | undefined,
   findings: undefined as
     ((text: string, settings: Settings) => Promise<unknown>) | undefined,
   forget: vi.fn(async () => {}),
@@ -90,8 +91,12 @@ vi.mock("./device", () => ({
 }));
 vi.mock("./vault", () => ({
   VaultHost: class {
-    constructor(deps: { findings: typeof state.findings }) {
+    constructor(deps: {
+      findings: typeof state.findings;
+      locked: typeof state.locked;
+    }) {
       state.findings = deps.findings;
+      state.locked = deps.locked;
     }
     automaticAccess = state.access;
     deleteVault = state.deleteVault;
@@ -767,26 +772,38 @@ test("runs both draft checks when they arrive out of order", async () => {
   expect(state.preview).toHaveBeenCalledTimes(2);
 });
 
+/**
+ * Check a draft the way the badge does.
+ *
+ * @param text The draft.
+ */
+async function check(text: string): Promise<void> {
+  vi.mocked(checkFindings).mockImplementationOnce(
+    async (draft, { entities, denylist }, scanner) => {
+      await scanner(draft, entities, denylist);
+      return { counts: {}, unresolved: [] };
+    },
+  );
+  await forward({ type: "scan", seq: 1, text });
+}
+
 test("reuses the model's findings for a masked draft until it's forgotten", async () => {
-  /**
-   * Check a draft the way the badge does.
-   *
-   * @param text The draft.
-   */
-  const check = async (text: string) => {
-    vi.mocked(checkFindings).mockImplementationOnce(
-      async (draft, { entities, denylist }, scanner) => {
-        await scanner(draft, entities, denylist);
-        return { counts: {}, unresolved: [] };
-      },
-    );
-    await forward({ type: "scan", seq: 1, text });
-  };
   await check("Ann");
   await check("[[PERSON_AB12CD]]");
   expect(state.modelScan).toHaveBeenCalledOnce();
 
   expect(await forward({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(state.modelForget).toHaveBeenCalledOnce();
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledTimes(2);
+});
+
+test("forgets the masked draft and the model's reads when the vault locks", async () => {
+  await check("Ann");
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledOnce();
+
+  state.locked?.();
   expect(state.modelForget).toHaveBeenCalledOnce();
   await check("[[PERSON_AB12CD]]");
   expect(state.modelScan).toHaveBeenCalledTimes(2);
