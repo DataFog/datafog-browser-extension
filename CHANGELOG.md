@@ -4,9 +4,20 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-- Review sensitive details in the chat box with Ctrl + Shift + Space. Choose Mask, Redact or Keep for each occurrence, then press Enter to update the draft without sending it. You can turn shortcuts off in Settings.
-- Watch how to review a draft in chat before choosing your settings. The guide includes an optional PDF demo. Replay it anytime from Settings → About.
-- Chat and PDF review now use the same labels. Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.
+### What's new
+
+#### Redact right in your chat.
+
+- Click a highlight or press Ctrl + Shift + Space to review your draft. In review, Enter applies changes without sending.
+- Choose Mask, Redact or Keep in both chats and PDFs.
+- Replay the new getting started guide from Settings → About.
+
+### Other changes
+
+- Open What's new beside Settings in the sidebar to see release highlights.
+- Review each occurrence separately in chat. Turn shortcuts off in Settings if you prefer.
+- Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.
+- The expanded review panel shows how many details will change. If you keep everything, close the review without editing your draft.
 
 ## [1.4.1] - 2026-12-16
 

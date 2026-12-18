@@ -7,6 +7,7 @@
  */
 
 import { context } from "esbuild";
+import { announcements } from "./scripts/whats-new.mjs";
 import { buildPdf } from "./build-pdf.mjs";
 import { buildRampart } from "./build-rampart.mjs";
 import { cpSync, mkdirSync, readFileSync } from "node:fs";
@@ -106,6 +107,7 @@ prepare(output("dist"), [
   "offscreen.html",
   "options.html",
   "panel.html",
+  "whats-new.css",
   "pdf-viewer.html",
   "pdf-viewer.css",
   "pdf-panel.css",
@@ -176,6 +178,12 @@ const builds = await Promise.all([
   }),
   context({
     ...common,
+    define: {
+      ...common.define,
+      DATAFOG_WHATS_NEW: JSON.stringify(
+        announcements(readFileSync("CHANGELOG.md", "utf8")),
+      ),
+    },
     entryPoints: ["src/panel.ts"],
     outfile: output("dist/panel.js"),
     format: "iife",

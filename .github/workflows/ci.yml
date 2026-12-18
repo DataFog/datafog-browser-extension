@@ -72,7 +72,7 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Package
+      - name: Validate sidebar release notes and package the extension
         run: npm run package
 
       - name: Unit tests

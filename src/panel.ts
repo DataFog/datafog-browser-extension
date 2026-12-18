@@ -11,6 +11,7 @@ import type {
 import { LABELS, loadSettings, saveSettings } from "./settings";
 import { icon, isIconName, setIconButton } from "./icons";
 import { followTheme } from "./theme";
+import { setupWhatsNew } from "./whats-new";
 
 const element = (id: string) => document.getElementById(id)!;
 const error = element("vault-error");
@@ -27,6 +28,8 @@ for (const target of document.querySelectorAll<HTMLElement>("[data-icon]")) {
       icon(name, target.tagName === "H2" ? 14 : 16),
     );
 }
+
+setupWhatsNew();
 
 async function ask<T>(
   request:
