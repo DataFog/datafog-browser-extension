@@ -1,5 +1,4 @@
 /** First-run guide and read-only replay from Settings. */
-import { createPractice } from "./welcome-practice";
 import { icon, isIconName } from "./icons";
 import { LOGO } from "./logo";
 import type { ErrorResponse, VaultStatus } from "./messages";
@@ -51,11 +50,13 @@ async function ask<T>(request: object): Promise<T | ErrorResponse> {
 }
 
 const replay = new URLSearchParams(location.search).has("replay");
-const practice = createPractice(element("practice-demo"));
-const introClip = welcomeMedia(
-  element("demo-replace-video").closest("figure")!,
+const clips = Array.from(
+  document.querySelectorAll<HTMLElement>(".clip"),
+  (root) => ({
+    section: root.closest("section")!,
+    media: welcomeMedia(root),
+  }),
 );
-const pdfClip = welcomeMedia(element("demo-upload-video").closest("figure")!);
 const previous: number[] = [];
 let skipTour = false;
 let reloadHandled = false;
@@ -99,10 +100,8 @@ function show(next: number): void {
   window.clearInterval(pinTimer);
   if (step === "entities") watchPin();
   if (step === "done") renderVaultLine();
-  introClip.setVisible(step === "intro");
-  pdfClip.setVisible(step === "pdf");
-  practice.show(step);
-  if (step !== "practice") heading.focus({ preventScroll: true });
+  for (const { section, media } of clips) media.setVisible(!section.hidden);
+  heading.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
@@ -173,7 +172,7 @@ function nextStep() {
     reloadHandled = true;
     if (skipTour) return advance("entities");
   }
-  if (shown === "intro" && reloadHandled) return advance("practice");
+  if (shown === "intro" && reloadHandled) return advance("inline");
   advance();
 }
 
@@ -191,7 +190,7 @@ element("intro-skip").addEventListener("click", () => {
   skipTour = true;
   advance(steps.includes("reload") && !reloadHandled ? "reload" : "entities");
 });
-element("practice-skip").addEventListener("click", () => advance("entities"));
+element("inline-skip").addEventListener("click", () => advance("entities"));
 
 element("reload-go").addEventListener("click", () => {
   if (!started) return;

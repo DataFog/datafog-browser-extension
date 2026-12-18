@@ -19,7 +19,7 @@ datafog checks what you type into ChatGPT, Claude, Gemini, Grok, and DeepSeek fo
 
 ## Try the guide
 
-On first install, practice protecting a sample draft. The exercise never sends a message, writes to the vault or counts as a real masking action. The optional PDF demo shows how to review text before adding it to a chat. Files attached directly to chat bypass that review.
+On first install, watch how to mask, redact or keep details directly in a chat draft. The optional PDF demo shows how to review text before adding it to a chat. Files attached directly to chat bypass that review.
 
 Choose the recommended checks or expand **Customize** before saving. To repeat the examples without changing settings, open **Settings → About → Replay the getting started guide**.
 

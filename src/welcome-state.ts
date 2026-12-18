@@ -2,7 +2,7 @@ import { SITE_NAMES } from "./site";
 
 /** The read-only tour in Settings omits installation and setup. */
 export type WelcomeStep =
-  "intro" | "reload" | "practice" | "pdf" | "entities" | "done";
+  "intro" | "reload" | "inline" | "pdf" | "entities" | "done";
 
 /** Local storage: chat tabs the service worker couldn't reach at install. */
 export const UNREACHED_TABS = "unreachedTabs";
@@ -22,7 +22,7 @@ export function welcomeSteps(needs: {
 }): WelcomeStep[] {
   const steps: WelcomeStep[] = ["intro"];
   if (needs.reload && !needs.replay) steps.push("reload");
-  steps.push("practice", "pdf");
+  steps.push("inline", "pdf");
   if (!needs.replay) steps.push("entities", "done");
   return steps;
 }

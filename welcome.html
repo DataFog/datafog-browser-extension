@@ -6,7 +6,6 @@
     <title>Welcome to datafog</title>
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="welcome.css" />
-    <link rel="stylesheet" href="welcome-practice.css" />
   </head>
   <body>
     <main aria-labelledby="intro-title">
@@ -85,31 +84,53 @@
           ><button type="button" class="primary" id="reload-go">Reload</button>
         </div>
       </section>
-      <section data-step="practice" hidden>
+      <section data-step="inline" hidden>
         <div class="intro">
-          <h1 id="practice-title" tabindex="-1">Redact in place</h1>
-          <p class="start-instructions">
+          <h1 id="inline-title" tabindex="-1">Redact in place</h1>
+          <p>
             Click a highlighted detail or press
             <span class="shortcut"
               ><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd></span
             >
-            to try it.
+            to open a small popup right in your chat. Press <kbd>M</kbd> to
+            mask, <kbd>R</kbd> to redact, or <kbd>Space</kbd> to keep.
           </p>
-          <dl class="choices-key">
-            <dt>Mask</dt>
-            <dd>Save the original in your encrypted vault.</dd>
-            <dt>Redact</dt>
-            <dd>Replace it without saving it.</dd>
-            <dt>Keep</dt>
-            <dd>Leave it as written.</dd>
-          </dl>
         </div>
-        <div class="stage"><div id="practice-demo"></div></div>
+        <div class="stage">
+          <figure class="clip">
+            <video
+              id="demo-inline-video"
+              muted
+              playsinline
+              preload="metadata"
+              poster="assets/onboarding/inline.png"
+              aria-labelledby="inline-title"
+              aria-describedby="inline-description"
+            >
+              <source src="assets/onboarding/inline.webm" type="video/webm" />
+            </video>
+            <figcaption>
+              <button
+                type="button"
+                class="playback"
+                id="inline-playback"
+                aria-label="Play demonstration"
+                aria-controls="demo-inline-video"
+              ></button>
+            </figcaption>
+            <p class="sr" id="inline-description">
+              Clicking the first email opens review. M masks the email, R
+              redacts the phone number, and Space keeps the team email. Enter
+              applies the changes to the draft without sending it.
+            </p>
+            <p class="status" role="status"></p>
+          </figure>
+        </div>
         <div class="actions">
           <button type="button" data-back>Back</button
-          ><button type="button" id="practice-skip" data-setup>Skip</button
+          ><button type="button" id="inline-skip" data-setup>Skip</button
           ><button
-            id="practice-next"
+            id="inline-next"
             type="button"
             class="primary"
             data-next
@@ -123,9 +144,8 @@
         <div class="intro">
           <h1 id="pdf-title" tabindex="-1">Upload PDFs securely</h1>
           <p>
-            Drop a PDF into the Mask tab in the datafog sidebar. Review the
-            highlighted details, then choose Insert into chat to add just the
-            reviewed text to your draft.
+            Drop a PDF into the Mask tab, review the highlights, then select
+            <strong>Insert into chat</strong>.
           </p>
         </div>
         <div class="stage">

@@ -57,6 +57,7 @@ function setup(reduced = false, step = "intro") {
 
 test.each([
   ["intro", "replace"],
+  ["inline", "inline"],
   ["pdf", "upload"],
 ])("%s has its own silent local clip and accessible controls", (step, name) => {
   const { video, button } = setup(false, step);
@@ -143,7 +144,7 @@ test("a late play promise cannot restart a hidden clip and failures keep readabl
   state.controller.setVisible(true);
   await Promise.resolve();
   expect(state.root.querySelector('[role="status"]')!.textContent).toContain(
-    "preview and caption",
+    "follow the preview",
   );
   expect(state.root.querySelector("figcaption")!.textContent).toContain(
     "Review a draft",

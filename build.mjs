@@ -97,6 +97,8 @@ prepare(output("dist"), [
   "fonts",
   "assets/onboarding/replace.webm",
   "assets/onboarding/replace.png",
+  "assets/onboarding/inline.webm",
+  "assets/onboarding/inline.png",
   "assets/onboarding/upload.webm",
   "assets/onboarding/upload.png",
   "icons",
@@ -112,7 +114,6 @@ prepare(output("dist"), [
   "unavailable.html",
   "welcome.html",
   "welcome.css",
-  "welcome-practice.css",
 ]);
 // Its licenses, under third-party/, ship with it; types aren't needed at run time
 cpSync(fogvault, output("dist/fogvault"), {

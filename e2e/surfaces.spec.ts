@@ -464,7 +464,7 @@ test("a chat tab open before install is checked without a reload", async ({
     .toBe("1 found · click to review");
 });
 
-/** The welcome page must fit on narrow screens even with a review open. */
+/** The welcome page must fit on narrow screens at every step. */
 async function checkWelcomeLayout(
   page: Page,
   testInfo: TestInfo,
@@ -490,8 +490,13 @@ async function checkWelcomeLayout(
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-async function checkWelcomeClip(page: Page, step: "intro" | "pdf") {
-  const name = step === "intro" ? "replace" : "upload";
+const welcomeClips = {
+  intro: { name: "replace", duration: 12 },
+  inline: { name: "inline", duration: 10 },
+  pdf: { name: "upload", duration: 11 },
+};
+async function checkWelcomeClip(page: Page, step: keyof typeof welcomeClips) {
+  const { name, duration } = welcomeClips[step];
   const video = page.locator(`#demo-${name}-video`);
   const playback = page.locator(`#${step}-playback`);
   await expect(video).toBeVisible();
@@ -515,7 +520,7 @@ async function checkWelcomeClip(page: Page, step: "intro" | "pdf") {
   expect(media.poster).toBe(
     new URL(`assets/onboarding/${name}.png`, page.url()).href,
   );
-  expect(media.duration).toBeCloseTo(step === "intro" ? 12 : 11, 1);
+  expect(media.duration).toBeCloseTo(duration, 1);
   expect(media.muted).toBe(true);
   expect(media.loop).toBe(true);
   await video.evaluate((element: HTMLVideoElement) => {
@@ -539,13 +544,11 @@ test("welcome walks a new install through an unsent review, PDF and setup", asyn
   await welcome.emulateMedia({ reducedMotion: "no-preference" });
   await welcome.reload();
   const position = welcome.locator("#step-label");
-  for (const step of ["intro", "practice"]) {
+  for (const step of ["intro", "inline"]) {
     await expect(welcome.locator(`#${step}-skip`)).toHaveText("Skip");
     await expect(welcome.locator(`#${step}-next`)).toHaveText("Next");
   }
-  await expect(welcome.locator("#practice-title")).toHaveText(
-    "Redact in place",
-  );
+  await expect(welcome.locator("#inline-title")).toHaveText("Redact in place");
   await expect(welcome.locator("#pdf-title")).toHaveText(
     "Upload PDFs securely",
   );
@@ -560,27 +563,21 @@ test("welcome walks a new install through an unsent review, PDF and setup", asyn
     "paused",
     true,
   );
-  const practice = welcome.locator('[data-step="practice"]');
-  const draft = practice.locator(".practice-draft");
-  await expect(practice).toBeVisible();
-  await welcome.keyboard.press("Control+Shift+Space");
-  await expect(practice.locator("[data-act=apply]")).toBeVisible();
-  await checkWelcomeLayout(welcome, testInfo, "practice");
-  await welcome.keyboard.press("Shift+Tab");
-  await expect(draft.locator("[aria-current=true]")).toHaveText("415-555-0123");
-  await welcome.keyboard.press("Tab");
-  await expect(draft.locator("[aria-current=true]")).toHaveText("Sarah Chen");
-  await welcome.keyboard.press("m");
-  await welcome.keyboard.press("r");
-  await welcome.keyboard.press("Space");
-  await welcome.keyboard.press("Enter");
-  await expect(practice.locator("[data-act=undo]")).toBeVisible();
-  await expect(draft).toContainText("[[PERSON_");
-  await expect(draft).toContainText("[EMAIL]");
-  await expect(draft).toContainText("415-555-0123");
-  await expect(position).toHaveText("Step 2 of 4");
-
-  await welcome.locator("#practice-next").click();
+  const inline = welcome.locator('[data-step="inline"]');
+  await expect(inline.getByRole("heading")).toBeFocused();
+  await expect(inline.locator(".intro kbd")).toHaveText([
+    "Ctrl",
+    "Shift",
+    "Space",
+    "M",
+    "R",
+    "Space",
+  ]);
+  await checkWelcomeClip(welcome, "inline");
+  await expect(inline.locator("figcaption")).toHaveText("Pause demonstration");
+  await checkWelcomeLayout(welcome, testInfo, "inline");
+  await welcome.locator("#inline-next").click();
+  await expect(inline.locator("video")).toHaveJSProperty("paused", true);
   await expect(position).toHaveText("Step 3 of 4");
   await checkWelcomeClip(welcome, "pdf");
   await checkWelcomeLayout(welcome, testInfo, "pdf");
@@ -707,7 +704,7 @@ test("welcome keeps a reload warning when skipping to setup and leaves the open 
   await expect(editor).toHaveText("Unsent draft");
 });
 
-test("welcome replay from Settings practices locally without changing settings, onboarding or usage", async ({
+test("welcome replay from Settings shows the inline demo without changing settings, onboarding or usage", async ({
   extension,
 }) => {
   const settings = await extension.options();
@@ -742,19 +739,10 @@ test("welcome replay from Settings practices locally without changing settings, 
   const replay = await opened;
   await expect(replay.locator("#step-label")).toHaveText("Step 1 of 3");
   await replay.locator("#intro-next").click();
-  const practice = replay.locator('[data-step="practice"]');
-  const start = practice.locator("[data-act=start]");
-  await start.click();
-  await practice.locator("[data-choice=redact]").click();
-  await replay.keyboard.press("Escape");
-  await expect(start).toBeVisible();
-  await start.click();
-  await practice.locator("[data-act=apply]").click();
-  await practice.locator("[data-act=undo]").click();
-  await expect(practice).toContainText("sarah@example.com");
-  await start.click();
-  await practice.locator("[data-act=apply]").click();
-  await replay.locator("#practice-next").click();
+  await expect(replay.locator("#step-label")).toHaveText("Step 2 of 3");
+  await expect(replay.locator("#demo-inline-video")).toBeVisible();
+  await expect(replay.locator("#inline-skip")).toBeHidden();
+  await replay.locator("#inline-next").click();
   await expect(replay.locator("#step-label")).toHaveText("Step 3 of 3");
   const closed = replay.waitForEvent("close");
   await replay.locator("#pdf-next").click();
@@ -762,19 +750,23 @@ test("welcome replay from Settings practices locally without changing settings, 
   expect(await state()).toEqual(before);
 });
 
-test("welcome skips the PDF and Back returns to the unsent review", async ({
+test("welcome skips the PDF and Back preserves an explicit pause on the inline demo", async ({
   extension,
 }) => {
   const page = await extension.welcome();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.locator("#intro-next").click();
-  await page.keyboard.press("Control+Shift+Space");
-  await page.keyboard.press("r");
-  await page.locator("#practice-skip").click();
+  const video = page.locator("#demo-inline-video");
+  await expect(video).toHaveJSProperty("paused", false);
+  await page.locator("#inline-playback").click();
+  await page.locator("#inline-skip").click();
   await expect(page.locator("#entities-save")).toBeEnabled();
   await page.locator("#entities-back").click();
-  await expect(page.locator(".practice-draft")).toContainText("[PERSON]");
-  await page.keyboard.press("Enter");
-  await expect(page.locator("[data-act=undo]")).toBeVisible();
+  await expect(video).toBeVisible();
+  await expect(video).toHaveJSProperty("paused", true);
+  await expect(page.locator("#inline-playback")).toHaveAccessibleName(
+    "Play demonstration",
+  );
   await expect(
     page.locator('[data-step="restore"], [data-act=copy]'),
   ).toHaveCount(0);
@@ -1043,7 +1035,7 @@ test("welcome clips respect reduced motion and still support explicit keyboard p
   const welcome = await extension.welcome();
   await welcome.emulateMedia({ reducedMotion: "reduce" });
   await welcome.reload();
-  for (const step of ["intro", "pdf"]) {
+  for (const step of ["intro", "inline", "pdf"]) {
     const screen = welcome.locator(`[data-step="${step}"]`);
     const video = screen.locator("video");
     await expect(video).toBeVisible();
@@ -1061,10 +1053,7 @@ test("welcome clips respect reduced motion and still support explicit keyboard p
     await welcome.keyboard.press("Enter");
     await expect(video).toHaveJSProperty("paused", true);
     await expect(playback).toHaveAccessibleName(/play/i);
-    if (step === "intro") {
-      await welcome.locator("#intro-next").click();
-      await welcome.locator("#practice-next").click();
-    }
+    if (step !== "pdf") await welcome.locator(`#${step}-next`).click();
   }
   await welcome.locator("#pdf-next").click();
   await expect(welcome.locator("#done-destinations")).toBeHidden();

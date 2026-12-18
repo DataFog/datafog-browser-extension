@@ -5,7 +5,7 @@ import { welcomeSteps, welcomeTarget } from "./welcome-state";
 test("shows only the steps an install needs", () => {
   expect(welcomeSteps({ reload: false })).toEqual([
     "intro",
-    "practice",
+    "inline",
     "pdf",
     "entities",
     "done",
@@ -13,7 +13,7 @@ test("shows only the steps an install needs", () => {
   expect(welcomeSteps({ reload: true })).toEqual([
     "intro",
     "reload",
-    "practice",
+    "inline",
     "pdf",
     "entities",
     "done",
@@ -23,7 +23,7 @@ test("shows only the steps an install needs", () => {
 test("replay is independent of installation and settings", () => {
   expect(welcomeSteps({ reload: true, replay: true })).toEqual([
     "intro",
-    "practice",
+    "inline",
     "pdf",
   ]);
 });

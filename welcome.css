@@ -283,7 +283,7 @@ summary:focus-visible {
 .entity-presets {
   margin: 10px 0;
 }
-#pdf-playback {
+figcaption .playback {
   margin-left: auto;
 }
 .destinations {
@@ -457,21 +457,4 @@ summary:focus-visible {
 
 .shortcut {
   white-space: nowrap;
-}
-.choices-key {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 12px;
-  margin: 18px 0 0;
-}
-.choices-key dt {
-  font-weight: 550;
-}
-.choices-key dd {
-  margin: 0;
-  color: var(--muted);
-}
-[data-step="practice"]:has([data-phase="idle"]) .choices-key,
-[data-step="practice"]:not(:has([data-phase="idle"])) .start-instructions {
-  display: none;
 }

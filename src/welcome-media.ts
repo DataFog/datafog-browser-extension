@@ -39,7 +39,7 @@ export function welcomeMedia(
     } catch {
       if (mine === request)
         status.textContent =
-          "The demo couldn't play. You can still follow the preview and caption.";
+          "The demo couldn't play. You can still follow the preview.";
     }
     syncPlayback();
   }
