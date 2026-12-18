@@ -1,0 +1,40 @@
+name: Publish inline timing
+
+# Only the default branch's publisher can write a comment. Never check out
+# the PR, install its dependencies or execute anything from the artifact.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    if: >-
+      ${{ github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    concurrency:
+      group: inline-comment-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout trusted publisher
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Update the PR timing comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATAFOG_PERF_ROLLOUT: ${{ vars.DATAFOG_PERF_ROLLOUT }}
+          DATAFOG_PERF_ENFORCE: ${{ vars.DATAFOG_PERF_ENFORCE }}
+        run: node scripts/inline-timing-comment.mjs

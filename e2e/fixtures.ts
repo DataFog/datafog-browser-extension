@@ -1119,6 +1119,22 @@ export class Extension {
     return marked.includes(true);
   }
 
+  /** Uninstall only our isolated test build before reloading the typing fixture. */
+  async unloadForBenchmark(): Promise<void> {
+    if (this.borrowedBrowser || this.config.live)
+      throw new Error("Typing benchmarks require an isolated fixture");
+    const session = await this.context.browser()!.newBrowserCDPSession();
+    try {
+      const installer = extensionInstaller(session);
+      await this.installation.remove(installer);
+      expect((await installer.list()).some((item) => item.id === this.id)).toBe(
+        false,
+      );
+    } finally {
+      await session.detach();
+    }
+  }
+
   async stop(traces?: (name: string) => string): Promise<string[]> {
     const paths: string[] = [];
     const failures: unknown[] = [];

@@ -198,6 +198,113 @@ jobs:
             playwright-report/
             test-results/
 
+  # Every PR to main, including docs-only changes. During rollout, the
+  # required check can finish while the timing report is still running.
+  performance-report:
+    name: Inline timing report (Linux Chrome)
+    if: >-
+      ${{ github.event_name == 'pull_request' &&
+      (vars.DATAFOG_PERF_ENFORCE != 'true' || !vars.DATAFOG_PERF_ROLLOUT) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    # Build the exact base before running PR code on the same worker.
+    steps: &performance-steps
+      - name: Checkout main
+        id: baseline
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: main
+          persist-credentials: false
+
+      - name: Setup Node for main
+        if: ${{ steps.baseline.outcome == 'success' }}
+        id: baseline-node
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: main/.nvmrc
+          cache: npm
+          cache-dependency-path: main/package-lock.json
+
+      - name: Build main with its own locked dependencies
+        if: ${{ steps.baseline-node.outcome == 'success' }}
+        id: baseline-build
+        continue-on-error: true
+        working-directory: main
+        run: npm ci && npm run build
+
+      - name: Checkout PR head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Setup Node for candidate
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: candidate/.nvmrc
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+
+      - name: Build candidate
+        working-directory: candidate
+        run: npm ci && npm run build
+
+      - name: Install Google Chrome
+        working-directory: candidate
+        run: npx playwright install chrome
+
+      - name: Measure inline review on one worker
+        id: timing
+        working-directory: candidate
+        continue-on-error: true
+        env:
+          E2E_BROWSER: chrome
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # An absent directory signals a failed baseline. Never load a
+          # half-built dist, and still measure the candidate on its own.
+          DATAFOG_MAIN_BUILD_ROOT: ${{ github.workspace }}/${{ steps.baseline-build.outcome == 'success' && 'main' || 'main-unavailable' }}
+          DATAFOG_BENCH_OUTPUT: ${{ runner.temp }}/inline-benchmark
+          DATAFOG_PERF_ROLLOUT: ${{ vars.DATAFOG_PERF_ROLLOUT }}
+          DATAFOG_PERF_ENFORCE: ${{ vars.DATAFOG_PERF_ENFORCE }}
+        run: node scripts/inline-benchmark.mjs
+
+      - name: Report unavailable benchmark
+        if: ${{ !cancelled() && steps.timing.outcome != 'success' }}
+        run: |
+          echo "::warning::Inline timing unavailable. Check the setup and benchmark logs."
+          echo "### Inline timing unavailable (Linux Chrome)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Setup or measurement failed. See the logs for this job." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload timing samples and summary
+        if: ${{ !cancelled() && steps.timing.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inline-timing-ubuntu-latest-chrome
+          path: |
+            ${{ runner.temp }}/inline-benchmark/summary.md
+            ${{ runner.temp }}/inline-benchmark/benchmark.json
+          retention-days: 30
+
+  # The benchmark requires 14 days of observation and a repeat measurement
+  # before it can report a blocking regression. Setup errors stay advisory.
+  performance-enforced:
+    name: Inline timing check (Linux Chrome)
+    if: >-
+      ${{ github.event_name == 'pull_request' &&
+      vars.DATAFOG_PERF_ENFORCE == 'true' && vars.DATAFOG_PERF_ROLLOUT != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    steps: *performance-steps
+    outputs:
+      regression: ${{ steps.timing.outputs.regression }}
+
   # The one check for branch rules to require, so jobs that are skipped or
   # only run in some events don't need their own entries
   ci-passed:
@@ -206,6 +313,7 @@ jobs:
       - checks
       - changes
       - extension-integration
+      - performance-enforced
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -225,3 +333,9 @@ jobs:
           else
             [[ "$BROWSERS" == success ]]
           fi
+
+      - name: Reject a confirmed inline performance regression
+        if: ${{ needs.performance-enforced.outputs.regression == 'true' }}
+        run: |
+          echo "::error::Confirmed inline performance regression. See the timing report for this run."
+          exit 1
