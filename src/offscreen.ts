@@ -27,6 +27,7 @@ import {
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
+import { MaskedEdits } from "./masked-edit";
 import { ModelScanner } from "./model";
 import { RampartSession } from "./rampart";
 import { ScanOnce } from "./scan-once";
@@ -48,13 +49,16 @@ const openCnn = () =>
     // Its Worker loads from Core's own unbundled files
     workerUrl: chrome.runtime.getURL("datafog/wasm/cnn/worker.js"),
   });
-// Only serialized chat scans can reuse inference. Never share with PDFs.
+// The draft check running now, which a newer one for its tab can stop
 let activeScan:
-  { tabId: number; seq: number; controller: AbortController } | undefined;
-const openRampart = () => RampartSession.open(() => activeScan);
+  { message: OffscreenRequest; controller: AbortController } | undefined;
+const openRampart = () =>
+  RampartSession.open(() => activeScan?.controller.signal);
 const model = new ModelScanner(openRampart);
+// A draft DataFog just masked reuses the model's findings
+const maskedEdits = new MaskedEdits(model.scan, () => !model.unavailable);
 // A draft's review and its counts use the same scan
-const draftScan = new ScanOnce(model.scan);
+const draftScan = new ScanOnce(maskedEdits.scan);
 const scanDocument = documentScanner(model.scan);
 const selectModel = (settings: Settings) =>
   model.selectModel(settings.detector === "cnn" ? openCnn : openRampart);
@@ -121,6 +125,11 @@ const host = new VaultHost({
     const notice: PanelNotice = { target: "panel", type: "vault-changed" };
     // No panel open means no one to tell
     chrome.runtime.sendMessage(notice).catch(() => {});
+  },
+  // A locked vault keeps no draft around
+  locked: () => {
+    maskedEdits.forget();
+    model.forget();
   },
 });
 
@@ -532,10 +541,12 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
   const incomingRouting = message.routing ?? null;
   if (request.type === "vault-delete") {
     const routing = incomingRouting ?? (await devices.readRouting());
+    // Settings outlive the vault: the next vault takes them in like old ones
+    const { settings } = await settingsWithoutVault(message.legacySettings);
     const result = await host.deleteVault(routing);
     policyState = { phase: "unloaded" };
     accessState = { phase: "unloaded" };
-    return { result, storage: { deleted: true } };
+    return { result, storage: { deleted: true, settings } };
   }
   let routing: VaultRouting;
   try {
@@ -813,43 +824,84 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
 // Serialize ownership of Core's single prepared-change slot and policy commits.
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Each tab's latest draft check to arrive. */
+const latestScans = new Map<number, OffscreenRequest>();
+
+/**
+ * Whether a newer check for the same tab arrived while this one waited or
+ * ran. The badge only shows the newest answer, so an older check needn't
+ * start or finish.
+ *
+ * @param message The forwarded request.
+ * @returns True if a newer check replaces it.
+ */
+function superseded(message: OffscreenRequest): boolean {
+  const { request } = message;
+  if (request.type !== "scan" || request.tabId === undefined) return false;
+  const latest = latestScans.get(request.tabId);
+  // Compared by seq too, in case the two arrived out of order
+  return (
+    latest !== undefined &&
+    latest !== message &&
+    latest.request.type === "scan" &&
+    latest.request.seq > request.seq
+  );
+}
+
+/**
+ * Note a draft check as its tab's latest, until it's answered.
+ *
+ * @param message The forwarded request.
+ * @returns Forgets it once it's no longer the latest.
+ */
+function noteScan(message: OffscreenRequest): () => void {
+  const { request } = message;
+  if (request.type !== "scan" || request.tabId === undefined) return () => {};
+  const { tabId } = request;
+  latestScans.set(tabId, message);
+  return () => {
+    if (latestScans.get(tabId) === message) latestScans.delete(tabId);
+  };
+}
+
 // Content script messages reach every extension page; answer forwarded ones only
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
-    // Undo can arrive while the edited draft is still running through the
-    // model. Release only that obsolete scan, never a commit or another tab.
-    const { request } = message;
-    if (
-      request.type === "scan" &&
-      activeScan &&
-      activeScan.tabId === request.tabId &&
-      request.seq > activeScan.seq
-    )
+    const answered = noteScan(message);
+    // Stop the check that's running if this one replaces it, never a commit
+    // or another tab's check
+    if (activeScan && superseded(activeScan.message))
       activeScan.controller.abort();
     const pending = queue
       .then(() => {
-        if (
-          request.type === "scan" &&
-          request.tabId !== undefined &&
-          request.tabId >= 0
-        )
-          activeScan = {
-            tabId: request.tabId,
-            seq: request.seq,
-            controller: new AbortController(),
-          };
+        const { request } = message;
+        if (superseded(message)) return { error: "scan_superseded" };
+        if (request.type === "forget-draft") {
+          maskedEdits.forget(request.tabId);
+          model.forget();
+          return { cleared: true };
+        }
+        // Which tab a draft the model checks now belongs to
+        maskedEdits.tab =
+          "tabId" in request && typeof request.tabId === "number"
+            ? request.tabId
+            : undefined;
+        if (request.type === "scan")
+          activeScan = { message, controller: new AbortController() };
         return handle(message);
       })
       .finally(() => {
         activeScan = undefined;
         draftScan.clear();
+        answered();
       });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
-      // The code only: an error's message can quote prompt text
-      if (response.error !== "model.cancelled")
+      // The code only: an error's message can quote prompt text. A check
+      // replaced by a newer one didn't fail.
+      if (response.error !== "scan_superseded")
         console.warn(
           `datafog ${message.request.type} failed: ${response.error}`,
         );

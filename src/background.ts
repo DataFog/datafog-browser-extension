@@ -78,7 +78,12 @@ function settled<T>(response: T | ErrorResponse | undefined): T {
  */
 interface StorageResponse<T> {
   result: T;
-  storage?: { routing?: VaultRouting; migrated?: boolean; deleted?: boolean };
+  storage?: {
+    routing?: VaultRouting;
+    migrated?: boolean;
+    deleted?: boolean;
+    settings?: Settings;
+  };
 }
 function isStorageResponse<T>(
   response: T | StorageResponse<T>,
@@ -86,6 +91,18 @@ function isStorageResponse<T>(
   return (
     typeof response === "object" && response !== null && "result" in response
   );
+}
+
+/**
+ * Tell the offscreen document a tab's draft is gone: sent, emptied, or left
+ * behind by its page. Doesn't open the document just for this.
+ *
+ * @param tabId The tab, if known.
+ * @returns What the offscreen document answered.
+ */
+async function forgetDraft(tabId?: number): Promise<unknown> {
+  if (!(await chrome.offscreen.hasDocument())) return { cleared: true };
+  return forwardVault({ type: "forget-draft", tabId });
 }
 
 async function forwardVault<T>(
@@ -117,9 +134,13 @@ async function forwardVault<T>(
   if (!isStorageResponse(response)) return response;
   const { result, storage } = response;
   try {
-    if (storage?.deleted)
-      await chrome.storage.local.remove(["vault", "settings", "vaultDeleting"]);
-    else if (storage?.routing) {
+    if (storage?.deleted) {
+      // Kept where old settings wait, so the next vault takes them in
+      if (storage.settings)
+        await chrome.storage.local.set({ settings: storage.settings });
+      else await chrome.storage.local.remove("settings");
+      await chrome.storage.local.remove(["vault", "vaultDeleting"]);
+    } else if (storage?.routing) {
       await chrome.storage.local.set({ vault: storage.routing });
       // The offscreen host reports migration only after ciphertext readback.
       if (storage.migrated && bootstrap.settings !== undefined)
@@ -364,6 +385,7 @@ async function handle(
     );
   }
   if (request.type === "settings-get") return forwardVault(request, host);
+  if (request.type === "forget-draft") return forgetDraft(tabId);
   if (request.type === "always-flag") return savePolicy(request, host);
   if (request.type === "restore" && SCOPED_RESTORATION)
     throw coded("unverified_conversation");
@@ -423,8 +445,9 @@ chrome.runtime.onMessage.addListener(
     else pending = Promise.reject(coded("not_allowed"));
     pending.then(respond, (error) => {
       const response = toError(error);
-      // The code only: an error's message can quote prompt text
-      if (response.error !== "model.cancelled")
+      // The code only: an error's message can quote prompt text. A check
+      // replaced by a newer one didn't fail.
+      if (response.error !== "scan_superseded")
         console.warn(`datafog ${request.type} failed: ${response.error}`);
       respond(response);
     });
@@ -536,9 +559,14 @@ async function syncTabs(): Promise<void> {
 chrome.tabs.onUpdated.addListener((tabId, { url, status }, tab) => {
   if (url !== undefined || status !== undefined)
     void syncTab(tabId, tab.url).catch(() => {});
+  if (url !== undefined) void forgetDraft(tabId).catch(() => {});
 });
 
-// Turning a site off closes its panels; a deleted vault turns every site on
+chrome.tabs.onRemoved.addListener(
+  (tabId) => void forgetDraft(tabId).catch(() => {}),
+);
+
+// Turning a site off closes its panels; a new vault rereads which sites are off
 chrome.storage.onChanged.addListener((changes, area) => {
   const deleted = "vault" in changes && changes.vault.newValue === undefined;
   if (

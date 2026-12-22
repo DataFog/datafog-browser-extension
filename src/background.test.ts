@@ -54,6 +54,7 @@ let tabUpdated: (
   change: { url?: string; status?: string },
   tab: { url?: string },
 ) => void = () => {};
+let tabRemoved: (tabId: number) => void = () => {};
 let storageChanged: (
   changes: Record<string, { newValue?: unknown }>,
   area: string,
@@ -199,6 +200,11 @@ beforeEach(async () => {
             tabUpdated = added;
           },
         },
+        onRemoved: {
+          addListener: (added: typeof tabRemoved) => {
+            tabRemoved = added;
+          },
+        },
       },
     },
   });
@@ -331,6 +337,17 @@ test("answers and logs a code when the offscreen document fails", async () => {
   warn.mockRestore();
 });
 
+test("passes on a replaced draft check without logging it", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  sendMessage.mockResolvedValueOnce({ error: "scan_superseded" });
+
+  expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
+    error: "scan_superseded",
+  });
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
+});
+
 test("refuses unknown and removed request types from a content script before forwarding", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -418,11 +435,21 @@ test("forgets the vault's routing once it's deleted", async () => {
   expect(await send({ type: "vault-delete" }, PANEL)).toEqual({
     state: "none",
   });
-  expect(removeStorage).toHaveBeenCalledWith([
-    "vault",
-    "settings",
-    "vaultDeleting",
-  ]);
+  expect(removeStorage).toHaveBeenCalledWith("settings");
+  expect(removeStorage).toHaveBeenCalledWith(["vault", "vaultDeleting"]);
+});
+
+test("keeps the settings for the next vault once one is deleted", async () => {
+  const settings = { ...DEFAULT_SETTINGS, blockSends: true };
+  sendMessage.mockResolvedValueOnce({
+    result: { state: "none" },
+    storage: { deleted: true, settings },
+  });
+
+  await send({ type: "vault-delete" }, PANEL);
+  expect(setStorage).toHaveBeenCalledWith({ settings });
+  expect(removeStorage).toHaveBeenCalledWith(["vault", "vaultDeleting"]);
+  expect(removeStorage).not.toHaveBeenCalledWith("settings");
 });
 
 test("lets the settings page, open in a tab, delete vault data", async () => {
@@ -493,6 +520,52 @@ test("removes legacy plaintext only after verified encrypted migration", async (
   expect(removeStorage).toHaveBeenCalledWith("settings");
 });
 
+test("forwards a forgotten draft with its tab, without opening the offscreen document", async () => {
+  open = true;
+  sendMessage.mockResolvedValueOnce({ cleared: true });
+  expect(await send({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ request: { type: "forget-draft", tabId: 7 } }),
+  );
+
+  sendMessage.mockClear();
+  open = false;
+  expect(await send({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(createDocument).not.toHaveBeenCalled();
+});
+
+/**
+ * The drafts forgotten so far.
+ *
+ * @returns Each forget-draft request sent to the offscreen document.
+ */
+function forgotten(): unknown[] {
+  return sendMessage.mock.calls
+    .map(([message]) => message.request)
+    .filter((request) => request?.type === "forget-draft");
+}
+
+test("forgets a tab's draft when it moves to another page or closes", async () => {
+  open = true;
+  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
+  await vi.waitFor(() => expect(setPopup).toHaveBeenCalled());
+  expect(forgotten()).toEqual([]);
+
+  tabUpdated(
+    7,
+    { url: "https://chatgpt.com/c/1" },
+    { url: "https://chatgpt.com/c/1" },
+  );
+  tabRemoved(8);
+  await vi.waitFor(() =>
+    expect(forgotten()).toEqual([
+      { type: "forget-draft", tabId: 7 },
+      { type: "forget-draft", tabId: 8 },
+    ]),
+  );
+});
+
 test("reads bootstrap state in one get and skips storage writes on steady-state responses", async () => {
   stored = { vault: ROUTING };
   const getStorage = vi.mocked(chrome.storage.local.get);
@@ -537,11 +610,7 @@ test("partial deletion blocks access and permits explicit cleanup retry", async 
   expect(await send({ type: "vault-delete" }, PANEL)).toEqual({
     state: "none",
   });
-  expect(removeStorage).toHaveBeenCalledWith([
-    "vault",
-    "settings",
-    "vaultDeleting",
-  ]);
+  expect(removeStorage).toHaveBeenCalledWith(["vault", "vaultDeleting"]);
 });
 
 test("plaintext cleanup failure is reported and can safely be retried", async () => {
@@ -815,19 +884,6 @@ test("leaves the side panel alone for other storage changes", async () => {
   await Promise.resolve();
 
   expect(queryTabs).not.toHaveBeenCalled();
-});
-
-test("superseded model work returns a cancellation without a failure warning", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    sendMessage.mockResolvedValueOnce({ error: "model.cancelled" });
-    expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
-      error: "model.cancelled",
-    });
-    expect(warn).not.toHaveBeenCalled();
-  } finally {
-    warn.mockRestore();
-  }
 });
 
 test("refuses settings-save and always-allow from content scripts", async () => {

@@ -38,3 +38,14 @@ test("UUID detection remains Core's opt-in decision on the original text", async
     ]),
   );
 });
+
+test("DataFog placeholders are hidden from the model without moving text", () => {
+  const text = "Sent by [[PERSON_QFAK5D]] from [ADDRESS] to Miller.";
+  const input = rampartModelInput(text);
+  expect(input.length).toBe(text.length);
+  expect(input).not.toContain("PERSON");
+  expect(input).not.toContain("ADDRESS");
+  expect(input.indexOf("Miller")).toBe(text.indexOf("Miller"));
+  // Ordinary bracketed words aren't placeholders
+  expect(rampartModelInput("[note] and [[link]]")).toBe("[note] and [[link]]");
+});

@@ -21,6 +21,10 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Use one toolbar for the whole draft. Mask and Redact preview immediately, and skipped details stay highlighted after you apply. Use the badge for bulk changes.
 - Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.
 - The expanded review panel shows how many details will change. If you keep everything, close the review without editing your draft.
+- Deleting vault data keeps your settings. They used to reset to the defaults while the settings page still showed the old choices.
+- Find more of the names and addresses in a long draft in one check. Masking used to turn up new ones, so a draft could need several rounds of masking.
+- Skip draft checks that newer typing has already replaced, so the badge catches up sooner in a long draft.
+- Check a long draft faster after typing at the end. The model now reuses what it found in the unchanged part.
 - Canceling a PDF while it's being checked no longer affects the next one. The next PDF could show the wrong warnings or turn off Mask.
 
 ## [1.4.1] - 2026-12-16

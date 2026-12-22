@@ -1,5 +1,5 @@
 import { env } from "@huggingface/transformers";
-import { indexedClassifier } from "./rampart-classifier";
+import { cachedClassifier, indexedClassifier } from "./rampart-classifier";
 import { rampartModelInput } from "./rampart-input";
 import {
   detectNer,
@@ -17,7 +17,9 @@ env.localModelPath = new URL("./", import.meta.url).href;
 env.backends.onnx.wasm!.wasmPaths = new URL("./", import.meta.url).href;
 env.backends.onnx.wasm!.numThreads = 1;
 env.backends.onnx.wasm!.proxy = false;
-const classifier = loadNerClassifier({ model: "model", device: "wasm" });
+const classifier = loadNerClassifier({ model: "model", device: "wasm" }).then(
+  (loaded) => cachedClassifier(loaded),
+);
 // Surface load failures on scan requests rather than as unhandled rejections.
 classifier.catch(() => {});
 let queue = Promise.resolve();
@@ -26,12 +28,19 @@ self.addEventListener(
   "message",
   ({
     data,
-  }: MessageEvent<{ id: number; text: string } | { cancel: number }>) => {
+  }: MessageEvent<
+    { id: number; text: string } | { cancel: number } | { forget: true }
+  >) => {
     if ("cancel" in data) {
       cancelledThrough = Math.max(cancelledThrough, data.cancel);
       return;
     }
     queue = queue.then(async () => {
+      if ("forget" in data) {
+        // Drafts the model read are forgotten with the draft
+        (await classifier.catch(() => null))?.clear();
+        return;
+      }
       try {
         const loaded = await classifier;
         if (data.id <= cancelledThrough) return;
@@ -39,6 +48,7 @@ self.addEventListener(
         // disjoint fragments. All replacements preserve original UTF-16 length.
         const input = rampartModelInput(data.text);
         const map = premask(input, detectHeuristics(input));
+        // Stops before the cache, so only whole answers are kept
         const detected = await detectNer(
           map.masked,
           indexedClassifier(loaded, () => data.id <= cancelledThrough),

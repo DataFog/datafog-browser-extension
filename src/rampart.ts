@@ -3,6 +3,7 @@ import type { Finding, ScanConfig } from "@datafog/wasm";
 import type { Span } from "@nationaldesignstudio/rampart";
 import { scanRules } from "./detect";
 import { ScanSuperseded, type ModelSession } from "./model";
+import { repeatsOf } from "./repeats";
 
 export function rampartFindings(
   text: string,
@@ -129,32 +130,28 @@ export function rampartFindings(
   return merged;
 }
 
-// Reuse only validated model coordinates for the current and previous draft.
-// Never retain the prompt, matched text, rule results or a send decision.
-type DraftScope = () =>
-  { tabId: number; controller: AbortController } | undefined;
+/** The most times one check reads the text, hiding what it found before. */
+const MAX_PASSES = 2;
 
-type Inference = {
-  key: string;
-  expires: number;
-  ranges: Omit<Finding, "matchedText">[];
-};
-
-async function draftKey(
-  tab: number,
+/**
+ * The text with each range replaced by spaces, so places don't move.
+ *
+ * @param text The text.
+ * @param ranges The ranges to hide.
+ * @returns The text with those ranges blank.
+ */
+function blank(
   text: string,
-  entities: readonly string[],
-) {
-  // Hash exact UTF-16 code units, including any unpaired surrogates.
-  const units = new Uint16Array(text.length);
-  for (let i = 0; i < text.length; i++) units[i] = text.charCodeAt(i);
-  const digest = await crypto.subtle.digest("SHA-256", units);
-  return JSON.stringify([tab, entities, ...new Uint8Array(digest)]);
+  ranges: readonly { start: number; end: number }[],
+): string {
+  let result = text;
+  for (const { start, end } of ranges)
+    result =
+      result.slice(0, start) + " ".repeat(end - start) + result.slice(end);
+  return result;
 }
 
 export class RampartSession implements ModelSession {
-  private recent: Inference[] = [];
-  private expiry?: ReturnType<typeof setTimeout>;
   status = "ready";
   private sequence = 0;
   private pending = new Map<
@@ -167,7 +164,7 @@ export class RampartSession implements ModelSession {
   >();
   private constructor(
     private readonly worker: Worker,
-    private readonly scope?: DraftScope,
+    private readonly activeSignal?: () => AbortSignal | undefined,
   ) {
     worker.addEventListener("message", ({ data }) => {
       const pending = this.pending.get(data.id);
@@ -183,12 +180,21 @@ export class RampartSession implements ModelSession {
     worker.addEventListener("error", () => this.fail());
     worker.addEventListener("messageerror", () => this.fail());
   }
-  static async open(scope?: DraftScope): Promise<RampartSession> {
+  /**
+   * Start a session with the model loaded.
+   *
+   * @param activeSignal Gives the signal that stops the check running now, if
+   *   it can be stopped.
+   * @returns The session.
+   */
+  static async open(
+    activeSignal?: () => AbortSignal | undefined,
+  ): Promise<RampartSession> {
     const session = new RampartSession(
       new Worker(chrome.runtime.getURL("rampart/worker.js"), {
         type: "module",
       }),
-      scope,
+      activeSignal,
     );
     try {
       await session.request("");
@@ -218,88 +224,50 @@ export class RampartSession implements ModelSession {
       this.worker.postMessage({ id, text }, []);
     }).finally(() => signal?.removeEventListener("abort", cancel));
   }
-  private prune() {
-    clearTimeout(this.expiry);
-    const now = performance.now();
-    this.recent = this.recent.filter((entry) => entry.expires > now);
-    if (this.recent.length)
-      this.expiry = setTimeout(
-        () => this.prune(),
-        this.recent[0].expires - now,
-      );
-  }
-  private async infer(text: string, entities: readonly string[]) {
-    const draft = this.scope?.();
-    if (!draft || !crypto.subtle)
-      return rampartFindings(text, await this.request(text), entities);
-
-    // A fingerprint is only an optimization. If unavailable, run the model.
-    const key = await draftKey(draft.tabId, text, entities).catch(() => null);
-    if (!key)
-      return rampartFindings(
-        text,
-        await this.request(text, draft.controller.signal),
-        entities,
-      );
-    if (draft.controller.signal.aborted) throw new ScanSuperseded();
-    const hit = this.recent.find(
-      (entry) => entry.key === key && entry.expires > performance.now(),
-    );
-    if (hit)
-      return hit.ranges.map((range) => ({
-        ...range,
-        matchedText: text.slice(range.utf16Range.start, range.utf16Range.end),
-      }));
-
-    const findings = rampartFindings(
-      text,
-      await this.request(text, draft.controller.signal),
-      entities,
-    );
-    this.recent = this.recent.slice(-1);
-    this.recent.push({
-      key,
-      expires: performance.now() + 30_000,
-      ranges: findings.map(
-        ({
-          entityType,
-          utf16Range,
-          byteRange,
-          codepointRange,
-          confidence,
-          detectorName,
-          detectorVersion,
-        }) => ({
-          entityType,
-          utf16Range,
-          byteRange,
-          codepointRange,
-          confidence,
-          detectorName,
-          detectorVersion,
-        }),
-      ),
-    });
-    this.prune();
-    return findings;
-  }
   async scan(
     text: string,
     config: ScanConfig,
   ): Promise<{ findings: Finding[] }> {
+    // Both reads stop with the check they're for
+    const signal = this.activeSignal?.();
     const entities = config.entities ?? ["PERSON", "ADDRESS"];
     const rules = await scanRules(
       text,
       [...entities],
       config.deny?.map((entry) => entry.phrase),
     );
-    return {
-      findings: [...rules, ...(await this.infer(text, entities))],
-    };
+    // Masking swaps values for placeholders, which the model doesn't see, so
+    // the next check reads the text with those values gone. Read it that way
+    // now, hiding each value found, then read once more. The first
+    // read sees the rules' values, as an address needs its ZIP code.
+    const ruled = rules.map((finding) => finding.utf16Range);
+    const hidden: Finding["utf16Range"][] = [];
+    const found: Finding[] = [];
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      const spans = (await this.request(blank(text, hidden), signal)).filter(
+        (span) =>
+          !hidden.some(
+            (range) => span.start < range.end && span.end > range.start,
+          ),
+      );
+      const named = rampartFindings(text, spans, entities);
+      // Once saved, a value is recalled wherever else it's written
+      const more = [...named, ...repeatsOf(text, named, [...ruled, ...hidden])];
+      found.push(...more);
+      const newly = [
+        ...(pass === 0 ? ruled : []),
+        ...more.map((finding) => finding.utf16Range),
+      ];
+      if (!newly.length) break;
+      hidden.push(...newly);
+    }
+    return { findings: [...rules, ...found] };
+  }
+  /** Forget the drafts the model read, which its Worker keeps to read faster. */
+  forget(): void {
+    if (this.status === "ready") this.worker.postMessage({ forget: true }, []);
   }
   private fail(): void {
-    this.recent = [];
-    clearTimeout(this.expiry);
     this.status = "error";
     this.worker.terminate();
     for (const pending of this.pending.values()) {

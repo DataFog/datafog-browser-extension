@@ -174,6 +174,26 @@ test("deletion cancellation preserves originals and confirmation removes them", 
   ).toBeFalsy();
 });
 
+test("deleting vault data keeps the settings", async ({ extension }) => {
+  const options = await extension.options();
+  await options.locator("#block-sends").check();
+  await expect(options.locator("#status")).toHaveText("Saved");
+  await options.locator("#delete-open").click();
+  await options.locator("#delete-confirm").fill("DELETE");
+  await options.locator("#delete-submit").click();
+  await expect(options.locator("#delete-status")).toContainText("deleted");
+  const reopened = await extension.options();
+  await expect(reopened.locator("#block-sends")).toBeChecked();
+  // The new vault takes them in, and nothing is left in plain storage
+  await expect
+    .poll(() =>
+      extension.worker.evaluate(
+        async () => (await chrome.storage.local.get("settings")).settings,
+      ),
+    )
+    .toBeUndefined();
+});
+
 test("missing automatic key preserves existing storage and still allows Redact", async ({
   extension,
   chat,
