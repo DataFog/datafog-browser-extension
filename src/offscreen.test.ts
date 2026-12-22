@@ -894,6 +894,26 @@ test("reads a PDF without a tab, so nothing in it is kept", async () => {
   expect(reads.every((call) => call[3] === undefined)).toBe(true);
 });
 
+test("forgets a tab's draft a minute after its last check", async () => {
+  vi.useFakeTimers();
+  try {
+    await check("Ann", 7);
+    await vi.advanceTimersByTimeAsync(59_000);
+    await check("Ann B", 7);
+    await check("Bob", 8);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(state.modelForget).not.toHaveBeenCalled();
+
+    await forward({ type: "forget-draft", tabId: 8 });
+    expect(state.modelForget.mock.calls).toEqual([[8]]);
+    // Tab 8 has nothing left to expire
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(state.modelForget.mock.calls).toEqual([[8], [7]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("reuses the model's findings for a masked draft until it's forgotten", async () => {
   await check("Ann");
   await check("[[PERSON_AB12CD]]");

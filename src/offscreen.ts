@@ -27,6 +27,7 @@ import {
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
+import { IdleTabs } from "./idle-tabs";
 import { MaskedEdits } from "./masked-edit";
 import { ModelScanner } from "./model";
 import { RampartSession } from "./rampart";
@@ -67,6 +68,7 @@ function forgetDraft(tab?: number): void {
   maskedEdits.forget(tab);
   model.forget(tab);
 }
+const idleTabs = new IdleTabs(forgetDraft);
 
 // A draft's review and its counts use the same scan
 const draftScan = new ScanOnce(maskedEdits.scan);
@@ -889,6 +891,7 @@ chrome.runtime.onMessage.addListener(
         : undefined;
     const pending = queue
       .then(() => {
+        if (tab !== undefined) idleTabs.stop(tab);
         if (superseded(message)) return { error: "scan_superseded" };
         if (request.type === "forget-draft") {
           forgetDraft(tab);
@@ -903,6 +906,8 @@ chrome.runtime.onMessage.addListener(
         activeScan = undefined;
         draftScan.clear();
         answered();
+        if (tab !== undefined && request.type !== "forget-draft")
+          idleTabs.start(tab);
       });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
