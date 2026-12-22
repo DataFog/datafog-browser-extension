@@ -1,5 +1,5 @@
 import { env } from "@huggingface/transformers";
-import { cachedClassifier, indexedClassifier } from "./rampart-classifier";
+import { indexedClassifier, TabAnswers } from "./rampart-classifier";
 import { rampartModelInput } from "./rampart-input";
 import {
   detectNer,
@@ -17,11 +17,11 @@ env.localModelPath = new URL("./", import.meta.url).href;
 env.backends.onnx.wasm!.wasmPaths = new URL("./", import.meta.url).href;
 env.backends.onnx.wasm!.numThreads = 1;
 env.backends.onnx.wasm!.proxy = false;
-const classifier = loadNerClassifier({ model: "model", device: "wasm" }).then(
-  (loaded) => cachedClassifier(loaded),
+const answers = loadNerClassifier({ model: "model", device: "wasm" }).then(
+  (loaded) => new TabAnswers(loaded),
 );
 // Surface load failures on scan requests rather than as unhandled rejections.
-classifier.catch(() => {});
+answers.catch(() => {});
 let queue = Promise.resolve();
 let cancelledThrough = -1;
 self.addEventListener(
@@ -29,7 +29,9 @@ self.addEventListener(
   ({
     data,
   }: MessageEvent<
-    { id: number; text: string } | { cancel: number } | { forget: true }
+    | { id: number; text: string; tab?: number }
+    | { cancel: number }
+    | { forget: true; tab?: number }
   >) => {
     if ("cancel" in data) {
       cancelledThrough = Math.max(cancelledThrough, data.cancel);
@@ -38,11 +40,11 @@ self.addEventListener(
     queue = queue.then(async () => {
       if ("forget" in data) {
         // Drafts the model read are forgotten with the draft
-        (await classifier.catch(() => null))?.clear();
+        (await answers.catch(() => null))?.forget(data.tab);
         return;
       }
       try {
-        const loaded = await classifier;
+        const loaded = await answers;
         if (data.id <= cancelledThrough) return;
         // Normalize before heuristic premasking so a UUID cannot first become
         // disjoint fragments. All replacements preserve original UTF-16 length.
@@ -51,7 +53,10 @@ self.addEventListener(
         // Stops before the cache, so only whole answers are kept
         const detected = await detectNer(
           map.masked,
-          indexedClassifier(loaded, () => data.id <= cancelledThrough),
+          indexedClassifier(
+            loaded.for(data.tab),
+            () => data.id <= cancelledThrough,
+          ),
         );
         if (data.id <= cancelledThrough) return;
         const spans = detected.flatMap((span) => {

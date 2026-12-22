@@ -1,8 +1,8 @@
 import type { Finding } from "@datafog/wasm";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Scanner } from "./detect";
 import { MaskedEdits, maskedPieces } from "./masked-edit";
+import type { DraftScanner } from "./model";
 
 vi.mock("./detect", () => ({
   scanRules: vi.fn(async () => []),
@@ -30,7 +30,7 @@ function found(text: string, value: string, entityType = "PERSON"): Finding {
 }
 
 const before = "Ann Lee met Bob Kim at ann@example.com.";
-const scanner = vi.fn<Scanner>();
+const scanner = vi.fn<DraftScanner>();
 let edits: MaskedEdits;
 
 beforeEach(() => {
@@ -100,6 +100,7 @@ test("runs the model for edits, other types, another tab and a down model", asyn
   edits.tab = 2;
   await edits.scan(masked, ["PERSON"]);
   expect(scanner).toHaveBeenCalledTimes(6);
+  expect(scanner.mock.calls.slice(-2).map((call) => call[3])).toEqual([1, 2]);
 
   const down = new MaskedEdits(scanner, () => false);
   await down.scan(before, ["PERSON"]);

@@ -9,6 +9,7 @@ import type { Finding } from "@datafog/wasm";
 
 import { scanRules, type Scanner } from "./detect";
 import { sourceFinding } from "./document-scan";
+import type { DraftScanner } from "./model";
 import { PLACEHOLDER } from "./placeholders";
 import { MODEL_ENTITIES } from "./settings";
 
@@ -106,7 +107,7 @@ export class MaskedEdits {
    * @param usable Whether the model answered the last scan.
    */
   constructor(
-    private readonly scanner: Scanner,
+    private readonly scanner: DraftScanner,
     private readonly usable: () => boolean,
   ) {}
 
@@ -131,7 +132,7 @@ export class MaskedEdits {
       this.remember(text, key, model);
       return [...(await scanRules(text, entities, deny)), ...model];
     }
-    const found = await this.scanner(text, entities, deny);
+    const found = await this.scanner(text, entities, deny, this.tab);
     if (this.usable())
       this.remember(
         text,

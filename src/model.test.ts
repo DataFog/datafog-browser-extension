@@ -38,13 +38,16 @@ class FakeSession implements ModelSession {
   closed = 0;
   scans: string[] = [];
   configs: ScanConfig[] = [];
+  tabs: (number | undefined)[] = [];
   private finish: (() => void)[] = [];
 
   async scan(
     text: string,
     config: ScanConfig,
+    tab?: number,
   ): Promise<{ findings: Finding[] }> {
     this.scans.push(text);
+    this.tabs.push(tab);
     this.configs.push(config);
     await new Promise<void>((resolve) => this.finish.push(resolve));
     return { findings: [NAME] };
@@ -55,9 +58,9 @@ class FakeSession implements ModelSession {
     this.finish.shift()?.();
   }
 
-  forgotten = 0;
-  forget(): void {
-    this.forgotten++;
+  forgotten: (number | undefined)[] = [];
+  forget(tab?: number): void {
+    this.forgotten.push(tab);
   }
 
   close(): void {
@@ -97,16 +100,18 @@ test("uses the rules, with no session, when the model isn't needed", async () =>
   expect(sessions).toHaveLength(0);
 });
 
-test("has the session forget the drafts it keeps", async () => {
+test("tells the session whose draft to keep and forget", async () => {
   scanner.forget();
-  const scan = scanner.scan("Ann", ["PERSON"]);
+  const scan = scanner.scan("Ann", ["PERSON"], [], 7);
   await settle();
   sessions[0].next();
   await scan;
 
+  scanner.forget(7);
   scanner.forget();
   await settle();
-  expect(sessions[0].forgotten).toBe(1);
+  expect(sessions[0].tabs).toEqual([7]);
+  expect(sessions[0].forgotten).toEqual([7, undefined]);
 });
 
 test("opens one session and runs one scan at a time", async () => {
