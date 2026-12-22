@@ -6,11 +6,21 @@ import type { TokenClassifier } from "@nationaldesignstudio/rampart";
  */
 export function indexedClassifier(
   classifier: TokenClassifier,
+  cancelled?: () => boolean,
 ): TokenClassifier {
-  return Object.assign((text: string) => classifier(text), {
-    countTokens: classifier.countTokens,
-    tokenize: classifier.tokenize,
-  });
+  return Object.assign(
+    async (text: string) => {
+      // A running WASM call finishes, but skip subsequent token windows. The
+      // Worker only receives a cancel message if it pauses between them.
+      if (cancelled) await new Promise((resume) => setTimeout(resume));
+      if (cancelled?.()) throw new Error("superseded");
+      return classifier(text);
+    },
+    {
+      countTokens: classifier.countTokens,
+      tokenize: classifier.tokenize,
+    },
+  );
 }
 
 /** How many windows' answers the model's Worker keeps. */

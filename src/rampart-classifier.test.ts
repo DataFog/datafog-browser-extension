@@ -111,3 +111,39 @@ test("reads only the last window again after typing at the end", async () => {
   expect(read).toHaveBeenCalledOnce();
   expect(read.mock.calls[0][0]).toMatch(/ Ann$/);
 });
+
+test("a stopped read keeps only the windows it finished", async () => {
+  const { classifier, read } = wordModel();
+  const cached = cachedClassifier(classifier);
+  let stopped = false;
+  const stoppable = indexedClassifier(cached, () => stopped);
+
+  await stoppable("one");
+  stopped = true;
+  await expect(stoppable("two")).rejects.toThrow("superseded");
+  expect(read).toHaveBeenCalledOnce();
+
+  stopped = false;
+  await stoppable("one");
+  await stoppable("two");
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test("a stop that arrives during a long read skips the windows left", async () => {
+  const { classifier, read } = wordModel();
+  const draft = Array.from({ length: 1200 }, (_, word) => `w${word}`).join(" ");
+  let stopped = false;
+  // Like a message to the Worker, it's only seen once the read pauses
+  read.mockImplementationOnce(async () => {
+    setTimeout(() => (stopped = true));
+    return [];
+  });
+
+  await expect(
+    detectNer(
+      draft,
+      indexedClassifier(classifier, () => stopped),
+    ),
+  ).rejects.toThrow("superseded");
+  expect(read).toHaveBeenCalledOnce();
+});

@@ -34,14 +34,14 @@ export interface PreviewCallbacks {
  * @param bulk The container for the bulk action header.
  * @param findings Findings to group and render.
  * @param callbacks Callbacks that update Badge state when controls change.
- * @returns Counts of chosen (non-kept) and user-added findings.
+ * @returns Counts of chosen (non-kept), redacted and user-added findings.
  */
 export function renderPreview(
   previewList: HTMLUListElement,
   bulk: HTMLElement,
   findings: readonly PreviewItem[],
   callbacks: PreviewCallbacks,
-): { chosen: number; added: number } {
+): { chosen: number; redactions: number; added: number } {
   const groups = new Map<string, PreviewItem[]>();
   for (const finding of findings) {
     const key = finding.added ?? finding.original;
@@ -49,6 +49,9 @@ export function renderPreview(
     groups.get(key)!.push(finding);
   }
   const chosen = findings.filter((item) => modeOf(item) !== "keep").length;
+  const redactions = findings.filter(
+    (item) => modeOf(item) === "redact",
+  ).length;
   const added = findings.filter((item) => item.added).length;
   const ordered = Array.from(groups.values()).toSorted(
     ([a], [b]) =>
@@ -135,17 +138,20 @@ export function renderPreview(
       ? modeOf(findings[0])
       : undefined;
     const note = document.createElement("p");
-    note.textContent = explanation(current);
+    if (current === "keep") {
+      note.className = "kept-token";
+      note.textContent = "All kept as typed";
+    } else note.textContent = explanation(current);
     const title = document.createElement("strong");
-    title.textContent = "All";
+    title.textContent = "All details";
     bulk.append(
       title,
-      actionControl("Action for all", current, (choice) => {
+      actionControl("Action for all listed details", current, (choice) => {
         callbacks.onFocusTarget(`.bulk [data-mode="${choice}"]`);
         callbacks.onModeAll?.(choice);
       }),
       note,
     );
   }
-  return { chosen, added };
+  return { chosen, redactions, added };
 }

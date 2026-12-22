@@ -13,9 +13,11 @@ import { STYLE } from "./badge-styles";
 import { icon, iconLabel } from "./icons";
 import {
   addField,
+  detailCount,
   heading as findingHeading,
   type MaskAction,
 } from "./mask-controls";
+import { panelComparison } from "./inline-tooltip";
 import { MARK } from "./logo";
 import { LABELS } from "./settings";
 import { siteFor, type BadgeShape, type Site } from "./site";
@@ -103,7 +105,7 @@ function visibleBox(element: Element): Box | null {
 }
 
 /**
- * Say on a Reversible mask button why it's off while the vault can't be
+ * Say on a Mask button why it's off while the vault can't be
  * opened, as a tooltip and to screen readers.
  *
  * @param button The button.
@@ -129,10 +131,12 @@ export class Badge {
   private readonly wrap: HTMLDivElement;
   private readonly dot: HTMLButtonElement;
   private readonly panel: HTMLDivElement;
+  private readonly menu: HTMLElement;
   private readonly title: HTMLHeadingElement;
   private readonly field: ReturnType<typeof addField>;
   private added = 0;
   private chosen = 0;
+  private redactions = 0;
   private flagged = new Set<string>();
   private restoreFocus?: string;
   private readonly files: HTMLParagraphElement;
@@ -161,9 +165,10 @@ export class Badge {
   private frame = 0;
   private busy = false;
   private readonly toast: HTMLDivElement;
+  private readonly comparison: HTMLDivElement;
   private readonly previewList: HTMLUListElement;
   private readonly progress: HTMLParagraphElement;
-  /** Whether only Mask works, since originals can't be saved right now. */
+  /** Whether Mask is unavailable because originals cannot be saved. */
   private maskOnlyMode = false;
   private readonly mode?: (original: string, mode: MaskAction) => void;
   private readonly modeAll?: (mode: MaskAction) => void;
@@ -175,6 +180,8 @@ export class Badge {
   constructor(
     actions: Record<Action, () => void> & {
       retry?: () => void;
+      review?: () => void;
+      blur?: (on: boolean) => void;
       mode?: (original: string, mode: MaskAction) => void;
       modeAll?: (mode: MaskAction) => void;
       count?: (phrase: string) => number;
@@ -197,22 +204,23 @@ export class Badge {
             <h2></h2>
             <div class="history">
               <button class="act icon undo" type="button"
-                title="Undo: put back the values datafog masked">${iconLabel("undo", "Undo")}</button>
+                title="Undo changes to the draft">${iconLabel("undo", "Undo")}</button>
               <button class="act icon redo" type="button"
-                title="Redo: mask the same values again">${iconLabel("redo", "Redo")}</button>
+                title="Redo changes to the draft">${iconLabel("redo", "Redo")}</button>
             </div>
             <button class="act icon close" type="button" title="Close">${iconLabel("remove", "Close")}</button>
           </div>
           <div class="notices" role="status"></div>
           <p class="files" hidden title="datafog only checks text in the chat box.">${icon("attachment", 14)}<span>Attached files aren't protected.</span></p>
           <p class="paused" hidden></p>
+          <div class="inline-menu" hidden><button type="button" class="inline-start"><span></span><kbd>Ctrl Shift Space</kbd></button><label class="inline-blur"><input type="checkbox" role="switch" aria-label="Blur detected text">Blur</label></div>
           <div class="bulk" hidden></div><ul class="preview" hidden></ul><div class="unresolved" hidden><p>Couldn't check these, so they stay as typed. Edit or remove them before sending.</p><ul></ul></div><p class="progress" role="status"></p><p class="note"></p>
           <p class="report" hidden>
             Report this problem to
             <a href="mailto:${HELP_EMAIL}">${HELP_EMAIL}</a>
           </p>
           <div class="actions">
-            <button class="act primary pseudonymize" type="button">Nothing to mask</button>
+            <button class="act primary pseudonymize" type="button"></button>
             <button class="act retry" type="button" hidden>${icon("retry", 14)}Retry checking</button>
             <button class="act send" type="button" hidden>Send anyway</button>
           </div>
@@ -223,7 +231,14 @@ export class Badge {
     this.applyShape();
     this.dot = root.querySelector(".dot")!;
     this.panel = root.querySelector(".panel")!;
+    this.comparison = panelComparison(this.panel, root);
     this.title = root.querySelector("h2")!;
+    this.menu = root.querySelector(".inline-menu")!;
+    root
+      .querySelector(".inline-start")!
+      .addEventListener("click", () => actions.review?.());
+    const blur = root.querySelector<HTMLInputElement>(".inline-blur input")!;
+    blur.addEventListener("change", () => actions.blur?.(blur.checked));
 
     this.files = root.querySelector(".files")!;
     this.paused = root.querySelector(".paused")!;
@@ -249,27 +264,51 @@ export class Badge {
     this.progress = root.querySelector(".progress")!;
     const tooltip = root.querySelector<HTMLElement>(".tooltip")!;
     const showTooltip = () => {
-      tooltip.textContent = this.dot.title;
-      tooltip.hidden = !this.panel.hidden;
+      if (!this.panel.hidden) return;
+      const status = document.createElement("span");
+      status.textContent = this.dot.title;
+      status.className = this.menu.hidden ? "" : "sr";
+      tooltip.replaceChildren(status);
+      if (!this.menu.hidden) tooltip.append(this.menu);
+      tooltip.hidden = false;
     };
     this.dot.addEventListener("mouseenter", showTooltip);
     this.dot.addEventListener("focus", showTooltip);
-    this.dot.addEventListener("mouseleave", () => {
-      tooltip.hidden = true;
+    // The pointer briefly leaves the round badge on its way to the menu.
+    let dismiss: number | undefined;
+    this.wrap.addEventListener("mouseenter", () =>
+      window.clearTimeout(dismiss),
+    );
+    this.wrap.addEventListener("mouseleave", () => {
+      dismiss = window.setTimeout(() => {
+        if (!tooltip.matches(":focus-within")) tooltip.hidden = true;
+      }, 200);
     });
-    this.dot.addEventListener("blur", () => {
-      tooltip.hidden = true;
+    this.controller.signal.addEventListener("abort", () =>
+      window.clearTimeout(dismiss),
+    );
+    this.dot.addEventListener("mouseleave", () => {
+      if (this.menu.hidden) tooltip.hidden = true;
+    });
+    this.wrap.addEventListener("focusout", (event) => {
+      if (!(
+        event.relatedTarget instanceof Node &&
+        tooltip.contains(event.relatedTarget)
+      ))
+        tooltip.hidden = true;
     });
     this.dot.setAttribute("aria-haspopup", "dialog");
     this.dot.setAttribute("aria-expanded", "false");
-    root.querySelector(".close")!.addEventListener("click", () => {
+    const dismissPanel = () => {
       this.close();
       this.dot.focus();
-    });
+    };
+    root.querySelector(".close")!.addEventListener("click", dismissPanel);
     root
       .querySelector(".retry")!
       .addEventListener("click", () => actions.retry?.());
     this.field = addField(
+      "Add text to mask",
       actions.count ?? (() => 0),
       (phrase) => actions.add?.(phrase),
       actions.listed,
@@ -301,8 +340,7 @@ export class Badge {
       ) {
         event.preventDefault();
         event.stopPropagation();
-        this.close();
-        this.dot.focus();
+        dismissPanel();
       }
     });
 
@@ -356,6 +394,15 @@ export class Badge {
     };
     for (const action of ACTIONS) {
       this.buttons[action].addEventListener("click", () => {
+        // Closing an unchanged draft must never run the apply or send path.
+        if (
+          action === "pseudonymize" &&
+          this.paused.hidden &&
+          !this.changeCount
+        ) {
+          dismissPanel();
+          return;
+        }
         // Undo and Redo can be repeated; the others resolve the warning
         if (action === "send") this.close();
         actions[action]();
@@ -376,6 +423,30 @@ export class Badge {
       signal,
     });
     document.documentElement.append(this.host);
+  }
+
+  inlineMenu(count: number, shortcuts: boolean) {
+    const menu = this.menu;
+    menu.hidden = !count;
+    const start = menu.querySelector("button")!;
+    if (shortcuts)
+      start.setAttribute("aria-keyshortcuts", "Control+Shift+Space");
+    else start.removeAttribute("aria-keyshortcuts");
+    menu.querySelector("span")!.textContent = `Review ${detailCount(count)}`;
+    menu.querySelector("kbd")!.hidden = !shortcuts;
+    this.place();
+  }
+  reviewing(active: boolean) {
+    if (active) {
+      this.wrap.querySelector<HTMLElement>(".tooltip")!.hidden = true;
+      this.close();
+      this.toast.hidden = true;
+    }
+    this.host.style.display = active ? "none" : "";
+  }
+  showDetails() {
+    this.openPopup();
+    this.place();
   }
 
   /** Remove the circle and popup for good, for a retired copy. */
@@ -421,6 +492,7 @@ export class Badge {
       (previous === "found" || previous === "clean");
     this.settled = state.kind === "checking" ? previous : state.kind;
     this.kind = state.kind;
+    if (state.kind !== "found") this.menu.hidden = true;
     this.wrap.hidden = state.kind === "hidden";
     this.dot.className = `dot ${state.kind}`;
     if (recheck) this.dot.dataset.previous = previous;
@@ -441,10 +513,11 @@ export class Badge {
       this.dot.replaceChildren(count);
       if (total > this.total) this.bump();
       this.total = total;
+      const heading = findingHeading(total, this.added);
+      this.title.textContent = heading;
       this.dot.title = state.notices?.length
-        ? `${total} found · ${state.notices.map((notice) => notice.title).join(" · ")}`
-        : `${total} found · click to review`;
-      this.title.textContent = findingHeading(total, this.added);
+        ? `${heading} · ${state.notices.map((notice) => notice.title).join(" · ")}`
+        : `${heading} · click to review`;
     } else if (state.kind === "failed") {
       // Say so rather than look like a check still running
       const updated = state.code === "extension_reloaded";
@@ -623,8 +696,13 @@ export class Badge {
     return true;
   }
 
-  replaced(count: number, sent = false): void {
-    this.showUndoToast(`Masked ${count}${sent ? " and sent" : ""}`);
+  replaced(count: number, sent = false, redacted = 0): void {
+    const action = !redacted
+      ? "Masked"
+      : redacted === count
+        ? "Redacted"
+        : "Protected";
+    this.showUndoToast(`${action} ${count}${sent ? " and sent" : ""}`);
   }
 
   inserted(): void {
@@ -663,13 +741,15 @@ export class Badge {
   }
 
   /**
-   * Say whether only Mask works right now, and turn Reversible mask off if
-   * so. The popup's notices say why.
+   * Disable Mask while the vault is unavailable. The notices explain why.
    *
    * @param on Whether originals can't be saved right now.
    */
   setMaskOnly(on: boolean): void {
     this.maskOnlyMode = on;
+    const label = on ? "Add text to redact" : "Add text to mask";
+    this.field.input.placeholder = label;
+    this.field.input.setAttribute("aria-label", label);
     this.showActions();
   }
 
@@ -707,7 +787,8 @@ export class Badge {
 
   /** Group repeated values for display only. Core still reviews every occurrence. */
   preview(findings: readonly PreviewItem[]): void {
-    const { chosen, added } = renderPreview(
+    this.comparison.hidden = true;
+    const { chosen, added, redactions } = renderPreview(
       this.previewList,
       this.panel.querySelector<HTMLElement>(".bulk")!,
       findings,
@@ -725,6 +806,7 @@ export class Badge {
       },
     );
     this.chosen = chosen;
+    this.redactions = redactions;
     this.added = added;
     this.showActions();
     this.place();
@@ -765,12 +847,14 @@ export class Badge {
   }
 
   private openPopup(): void {
+    this.panel.querySelector(".bulk")!.before(this.menu);
     this.panel.hidden = false;
     this.wrap.querySelector<HTMLElement>(".tooltip")!.hidden = true;
     this.dot.setAttribute("aria-expanded", "true");
   }
 
   close(): void {
+    this.comparison.hidden = true;
     this.panel.hidden = true;
     this.dot.setAttribute("aria-expanded", "false");
   }
@@ -793,6 +877,11 @@ export class Badge {
     );
   }
 
+  private get changeCount(): number {
+    if (this.settled !== "found") return 0;
+    return this.previewList.hidden ? this.maskable : this.chosen;
+  }
+
   private showActions(): void {
     // During a re-check the last findings' actions stay, but wait
     const rechecking =
@@ -801,23 +890,45 @@ export class Badge {
     const intercepted = !this.paused.hidden;
     this.buttons.send.disabled = this.busy;
     const primary = this.buttons.pseudonymize;
-    const chosen =
-      found && this.previewList.hidden ? this.maskable : this.chosen;
+    const chosen = this.changeCount;
     primary.hidden = !found && this.kind !== "clean";
-    primary.textContent = chosen
-      ? `Mask ${chosen}${intercepted ? " and send" : ""}`
-      : intercepted
-        ? "Send as is"
-        : "Nothing to mask";
-    primary.disabled = this.busy || rechecking || (!chosen && !intercepted);
+    primary.removeAttribute("aria-describedby");
+    if (chosen) {
+      const action =
+        this.maskOnlyMode || this.redactions === chosen
+          ? "Redact"
+          : this.redactions
+            ? "Apply"
+            : "Mask";
+      if (action !== "Apply")
+        primary.setAttribute("aria-describedby", this.comparison.id);
+      const count = document.createElement("span");
+      count.className = "action-count";
+      count.textContent = String(chosen);
+      const suffix = intercepted ? " and send" : "";
+      primary.replaceChildren(action + " ", count, suffix);
+      const verb = action === "Apply" ? "Apply changes to" : action;
+      primary.setAttribute(
+        "aria-label",
+        `${verb} ${detailCount(chosen)}${suffix}`,
+      );
+    } else {
+      primary.removeAttribute("aria-label");
+      primary.textContent = intercepted ? "Send as is" : "Close (no changes)";
+    }
+    primary.disabled = this.busy || rechecking;
     const locked = this.busy || this.kind === "checking";
     this.field.form.hidden = !found && this.kind !== "clean";
+    this.menu.querySelector<HTMLButtonElement>(".inline-start")!.disabled =
+      locked;
     this.field.input.disabled = locked;
     this.field.update();
     for (const control of this.panel.querySelectorAll<HTMLButtonElement>(
       ".seg button",
     )) {
       const reversible = control.dataset.mode === "replace";
+      if (reversible || control.dataset.mode === "redact")
+        control.setAttribute("aria-describedby", this.comparison.id);
       if (reversible) explainVaultDown(control, this.maskOnlyMode);
       control.disabled = locked || (reversible && this.maskOnlyMode);
     }

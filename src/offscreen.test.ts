@@ -567,6 +567,65 @@ test("an ambiguously saved policy revokes its old cache until durable readback r
   expect(state.write).toHaveBeenCalledTimes(2); // Reconciliation reads, never overwrites.
 });
 
+test.each([false, true])(
+  "inline selection validates the reservation without rerunning detection (vault down: %s)",
+  async (down) => {
+    if (down) vaultDown();
+    const text = "a@b.co";
+    const scanned = await forward({ type: "scan", seq: 1, text, tabId: 7 });
+    const selection: Extract<Request, { type: "select" }> = {
+      type: "select",
+      seq: 2,
+      text,
+      tabId: 7,
+      previewId: previewIdOf(scanned),
+      previewOnly: true,
+      keep: [],
+      redact: [{ start: 0, end: 6 }],
+    };
+    const selected = await forward(selection);
+    expect(selected).toMatchObject({
+      result: {
+        enabled: true,
+        seq: 2,
+        previewId: expect.any(String),
+        findings: down ? [{ action: "redact" }] : [],
+        policyVersion: expect.any(String),
+        ...(down ? { maskOnly: true } : {}),
+      },
+    });
+    expect(selected).not.toHaveProperty("result.counts");
+    expect(selected).not.toHaveProperty("result.unresolved");
+    expect(selected).not.toHaveProperty("result.blockSends");
+    if (!down) {
+      expect(state.select).toHaveBeenCalledWith(
+        text,
+        expect.any(Object),
+        7,
+        selection.previewId,
+        expect.any(String),
+        [],
+        selection.redact,
+      );
+      state.select.mockRejectedValueOnce(
+        Object.assign(new Error(), { code: "preview_expired" }),
+      );
+    }
+    expect(
+      await forward({
+        ...selection,
+        tabId: 8,
+        previewId: previewIdOf(selected),
+      }),
+    ).toEqual({
+      error: "preview_expired",
+    });
+    expect(checkFindings).toHaveBeenCalledOnce();
+    await forward({ type: "scan", seq: 3, text: "[EMAIL]", tabId: 7 });
+    expect(checkFindings).toHaveBeenCalledTimes(2);
+  },
+);
+
 test("selection uses the committed policy", async () => {
   const keep = [{ start: 0, end: 6 }];
   const response = await forward({
@@ -619,9 +678,10 @@ test("forget responds only after durable host retirement and exposes failures", 
   ).toEqual({ error: "OutcomeUnknown" });
 });
 
-test("older encrypted preferences keep paste replacement off without rewriting storage", async () => {
+test("older encrypted preferences default shortcuts on and paste replacement off without rewriting storage", async () => {
   const older: Partial<typeof DEFAULT_SETTINGS> = { ...DEFAULT_SETTINGS };
   delete older.autoReplaceOnPaste;
+  delete older.keyboardShortcuts;
   state.preferences = {
     version: 1,
     policyVersion: "existing",
@@ -629,21 +689,28 @@ test("older encrypted preferences keep paste replacement off without rewriting s
     markers: [],
   };
   expect(await forward({ type: "settings-get" })).toMatchObject({
-    result: { autoReplaceOnPaste: false },
+    result: { autoReplaceOnPaste: false, keyboardShortcuts: true },
   });
   expect(state.write).not.toHaveBeenCalled();
 });
 
-test("paste opt-in is committed with encrypted policy and malformed saved values fail closed", async () => {
-  state.preferences = {
-    version: 1,
-    policyVersion: "existing",
-    settings: { ...DEFAULT_SETTINGS, autoReplaceOnPaste: "true" },
-    markers: [],
-  };
-  expect(await forward({ type: "settings-get" })).toEqual({
-    error: "preferences_invalid",
-  });
+test.each(["keyboardShortcuts", "autoReplaceOnPaste"])(
+  "rejects a non-boolean %s preference",
+  async (key) => {
+    state.preferences = {
+      version: 1,
+      policyVersion: "existing",
+      settings: { ...DEFAULT_SETTINGS, [key]: "true" },
+      markers: [],
+    };
+    expect(await forward({ type: "settings-get" })).toEqual({
+      error: "preferences_invalid",
+    });
+  },
+);
+
+test("stores paste opt-in and shortcut opt-out with encrypted policy", async () => {
+  const choices = { autoReplaceOnPaste: true, keyboardShortcuts: false };
   state.preferences = {
     version: 1,
     policyVersion: "existing",
@@ -653,16 +720,16 @@ test("paste opt-in is committed with encrypted policy and malformed saved values
   expect(
     await forward({
       type: "settings-save",
-      settings: { ...DEFAULT_SETTINGS, autoReplaceOnPaste: true },
+      settings: { ...DEFAULT_SETTINGS, ...choices },
     }),
   ).toMatchObject({ result: { saved: true } });
   expect(state.write).toHaveBeenCalledWith(
     expect.objectContaining({
-      settings: expect.objectContaining({ autoReplaceOnPaste: true }),
+      settings: expect.objectContaining(choices),
     }),
   );
   expect(await forward({ type: "settings-get" })).toMatchObject({
-    result: { autoReplaceOnPaste: true },
+    result: choices,
   });
 });
 
@@ -981,6 +1048,46 @@ test("forget-original prunes the marker from preferences without failing on inde
       routing,
     }),
   ).toEqual({ result: { saved: true } });
+});
+
+test("only a newer scan of the same tab may supersede an active scan", async () => {
+  const abort = vi.spyOn(AbortController.prototype, "abort");
+  let complete!: () => void;
+  const waiting = new Promise<void>((done) => {
+    complete = done;
+  });
+  const normal = state.preview.getMockImplementation()!;
+  state.preview.mockImplementationOnce(async () => {
+    await waiting;
+    return normal();
+  });
+  const pending = [scan(1, 5)];
+  try {
+    await vi.waitFor(() => expect(state.preview).toHaveBeenCalled());
+    pending.push(scan(2, 6), scan(1, 4));
+    expect(abort).not.toHaveBeenCalled();
+    pending.push(scan(1, 6));
+    expect(abort).toHaveBeenCalledTimes(1);
+  } finally {
+    complete();
+    await Promise.all(pending);
+    abort.mockRestore();
+  }
+});
+
+test("superseded model work returns a cancellation without a failure warning", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    vi.mocked(checkFindings).mockRejectedValueOnce(
+      Object.assign(new Error(), { code: "scan_superseded" }),
+    );
+    expect(await forward({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
+      error: "scan_superseded",
+    });
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 test("always-flag keeps every other saved setting, including sites turned off", async () => {

@@ -6,6 +6,11 @@
 
 import { siteFor, type Site } from "./site";
 
+const consume = (event: KeyboardEvent) => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+};
+
 export interface PageEvents {
   /**
    * The user asked to send; one send can report more than once. A key held
@@ -14,6 +19,8 @@ export interface PageEvents {
   send: (repeat: boolean) => boolean;
   /** The user attached a file. */
   files: () => void;
+  reviewControl?: (target: EventTarget | null) => boolean;
+  reviewKey?: (event: KeyboardEvent) => boolean;
   popupKey?: (event: KeyboardEvent) => boolean;
 }
 
@@ -47,6 +54,50 @@ export function watchPage(
     event.preventDefault();
     event.stopImmediatePropagation();
   };
+
+  // Swallow the whole physical Enter press, even when the async write
+  // finishes before the user releases it and the composer regains focus.
+  let applyingEnter = false;
+  if (events.reviewKey) {
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Enter" && applyingEnter && event.repeat) {
+          consume(event);
+          return;
+        }
+        if (event.key === "Enter") applyingEnter = false;
+        if (event.key === "Enter" && events.reviewControl?.(event.target)) {
+          // Allow native button activation, but shield the chat from the
+          // keydown and its release even if the button disappears on click.
+          applyingEnter = true;
+          event.stopImmediatePropagation();
+          if (event.isComposing || event.repeat) event.preventDefault();
+          return;
+        }
+        const composer = findComposer();
+        if (
+          event.target instanceof Node &&
+          composer?.contains(event.target) &&
+          events.reviewKey?.(event)
+        ) {
+          if (event.key === "Enter") applyingEnter = true;
+          consume(event);
+        }
+      },
+      capture,
+    );
+    for (const type of ["keypress", "keyup"] as const)
+      window.addEventListener(
+        type,
+        (event) => {
+          if (!applyingEnter || event.key !== "Enter") return;
+          consume(event);
+          if (type === "keyup") applyingEnter = false;
+        },
+        capture,
+      );
+  }
 
   document.addEventListener(
     "keydown",

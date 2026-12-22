@@ -69,7 +69,7 @@ test("live: Close preserves findings and editing still rechecks the real compose
   await badge.click(".close");
   await expect
     .poll(async () => (await badge.state(".dot")).title)
-    .toBe("1 found · click to review");
+    .toBe("1 detail found · click to review");
   await composer.fill(`Please contact ${EMAIL}`);
   await found(badge, 1);
 });

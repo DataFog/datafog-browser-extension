@@ -1,12 +1,13 @@
 # Onboarding clips
 
-The four silent clips show the extension in an isolated Chromium profile with a local chat fixture. The proposal, email addresses and PDF are fictional. No real account, vault or message was used.
+The Getting started guide uses the draft, inline editing and PDF clips. The two older reply clips remain here as references and are excluded from the build. The chat, reply, contact details and PDF are fictional. Each current recording uses a separate temporary Chrome profile.
 
-- `replace.webm` (6 seconds) shows the badge finding one address in a draft. With Reversible mask selected, Mask 1 replaces it with a placeholder.
-- `originals.webm` (3 seconds) shows the same placeholder in a simulated answer. Show originals reveals the address locally.
-- `copy.webm` (3 seconds) shows Copy with originals followed by a paste into an email draft. The capture cleared the clipboard first and checked both the copy status and the pasted address.
-- `upload.webm` (11 seconds) shows `brief.pdf` dropped on the Mask tab. Preview opens with two reversible placeholders. In Original, the user chooses Mask for one address. Preview then shows one mask and one reversible placeholder. The demonstration stops at Insert into chat with the composer still empty.
+- `replace.webm` (12 seconds) shows Ctrl + Shift + Space opening review for an email address and a phone number. Hovering over Mask compares it with Redact. M previews the mask with dots until Apply issues the final placeholder, R redacts the phone number and Enter applies both changes. The draft stays unsent and Undo appears.
+- `inline.webm` (10 seconds) shows a click on a highlighted email opening the review toolbar. M masks that email, R redacts the phone number, Space keeps the team email and Enter updates the draft without sending.
+- `originals.webm` (3 seconds) shows the same email placeholder in a simulated reply. Show originals reveals the address locally.
+- `copy.webm` (3 seconds) shows Copy with originals followed by a paste into an email draft. The capture checked the copy status, clipboard contents and pasted address.
+- `upload.webm` (11 seconds) shows `brief.pdf` dropped on the Mask tab. Preview opens with two reversible placeholders. In Original, the user chooses Redact for one address. Preview then shows one redaction and one reversible mask. The demonstration stops at Insert into chat with the composer still empty.
 
-Each clip is a 420 × 360, 30 fps VP9 WebM with no audio track. Its matching PNG shows the review or result for paused and reduced-motion viewing.
+Each clip is a 420 × 360, 30 fps VP9 WebM with no audio track. Its matching PNG shows the review or result for paused and reduced-motion viewing. The README GIF uses the same frames as `replace.webm` at 15 fps.
 
-The capture used the repository's Playwright extension fixture and a fresh temporary profile for each scenario. Only the fictional chat and email page, dragged-file chip and pointer were styled for presentation. The controls are from the built extension. The recordings checked that no message was sent and that the PDF preview hid both original addresses. FFmpeg encoded timestamped screenshots. Temporary capture scripts and frames live under the ignored `.playwright/` directory.
+The capture used the repository’s Playwright extension fixture. The chat and email layouts, keyboard hints, dragged-file chip and pointer were styled for the recording. The controls and comparison animation come from the built extension. The recordings checked that no message was sent and that the PDF preview hid both original addresses. FFmpeg encoded timestamped screenshots. Temporary capture scripts and frames live under the ignored `.playwright/` directory.

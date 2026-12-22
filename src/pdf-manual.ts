@@ -84,7 +84,7 @@ export function validateManual(chunks: PdfPreviewChunk[]) {
 }
 
 export const MANUAL_REASON =
-  "Reversible mask isn't available for text added by hand in a PDF.";
+  "Mask is unavailable for text you add manually in a PDF.";
 
 /** Only a verified selection can request a reversible save in a scoped build. */
 export function selectionDisabledReason(
@@ -94,7 +94,7 @@ export function selectionDisabledReason(
   if (maskOnly) return VAULT_DOWN_REASON;
   if (!SCOPED_RESTORATION) return MANUAL_REASON;
   if (!reversibleManual)
-    return "Reversible mask is unavailable because delivery to this conversation cannot be verified.";
+    return "Mask is unavailable because delivery to this conversation cannot be verified.";
   return undefined;
 }
 

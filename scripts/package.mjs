@@ -19,9 +19,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Required root manifest and legal notices that must ship in every zip. */
+/** Required extension files and legal notices that must ship in every zip. */
 export const REQUIRED_ENTRIES = [
   "manifest.json",
+  "panel.js",
+  "whats-new.css",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "licenses/lucide-LICENSE.txt",

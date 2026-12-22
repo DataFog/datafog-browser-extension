@@ -2,7 +2,7 @@
 import type { Finding, ScanConfig } from "@datafog/wasm";
 import type { Span } from "@nationaldesignstudio/rampart";
 import { scanRules } from "./detect";
-import type { ModelSession } from "./model";
+import { ScanSuperseded, type ModelSession } from "./model";
 import { repeatsOf } from "./repeats";
 
 export function rampartFindings(
@@ -162,14 +162,17 @@ export class RampartSession implements ModelSession {
       timer: ReturnType<typeof setTimeout>;
     }
   >();
-  private constructor(private readonly worker: Worker) {
+  private constructor(
+    private readonly worker: Worker,
+    private readonly activeSignal?: () => AbortSignal | undefined,
+  ) {
     worker.addEventListener("message", ({ data }) => {
+      const pending = this.pending.get(data.id);
+      if (!pending) return;
       if (data.error) {
         this.fail();
         return;
       }
-      const pending = this.pending.get(data.id);
-      if (!pending) return;
       this.pending.delete(data.id);
       clearTimeout(pending.timer);
       pending.resolve(data.spans);
@@ -177,11 +180,21 @@ export class RampartSession implements ModelSession {
     worker.addEventListener("error", () => this.fail());
     worker.addEventListener("messageerror", () => this.fail());
   }
-  static async open(): Promise<RampartSession> {
+  /**
+   * Start a session with the model loaded.
+   *
+   * @param activeSignal Gives the signal that stops the check running now, if
+   *   it can be stopped.
+   * @returns The session.
+   */
+  static async open(
+    activeSignal?: () => AbortSignal | undefined,
+  ): Promise<RampartSession> {
     const session = new RampartSession(
       new Worker(chrome.runtime.getURL("rampart/worker.js"), {
         type: "module",
       }),
+      activeSignal,
     );
     try {
       await session.request("");
@@ -191,20 +204,32 @@ export class RampartSession implements ModelSession {
       throw error;
     }
   }
-  private request(text: string): Promise<Span[]> {
+  private request(text: string, signal?: AbortSignal): Promise<Span[]> {
     if (this.status !== "ready")
       return Promise.reject(new Error("rampart_failed"));
     const id = this.sequence++;
-    return new Promise((resolve, reject) => {
+    if (signal?.aborted) return Promise.reject(new ScanSuperseded());
+    const cancel = () => {
+      const pending = this.pending.get(id);
+      if (!pending) return;
+      this.pending.delete(id);
+      clearTimeout(pending.timer);
+      pending.reject(new ScanSuperseded());
+      this.worker.postMessage({ cancel: id }, []);
+    };
+    return new Promise<Span[]>((resolve, reject) => {
       const timer = setTimeout(() => this.fail(), 120_000);
       this.pending.set(id, { resolve, reject, timer });
+      signal?.addEventListener("abort", cancel);
       this.worker.postMessage({ id, text }, []);
-    });
+    }).finally(() => signal?.removeEventListener("abort", cancel));
   }
   async scan(
     text: string,
     config: ScanConfig,
   ): Promise<{ findings: Finding[] }> {
+    // Both reads stop with the check they're for
+    const signal = this.activeSignal?.();
     const entities = config.entities ?? ["PERSON", "ADDRESS"];
     const rules = await scanRules(
       text,
@@ -219,7 +244,7 @@ export class RampartSession implements ModelSession {
     const hidden: Finding["utf16Range"][] = [];
     const found: Finding[] = [];
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      const spans = (await this.request(blank(text, hidden))).filter(
+      const spans = (await this.request(blank(text, hidden), signal)).filter(
         (span) =>
           !hidden.some(
             (range) => span.start < range.end && span.end > range.start,

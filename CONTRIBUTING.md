@@ -81,6 +81,77 @@ Documentation-only PRs and merge groups skip browser tests. Release tags
 always run the full suite, even after a documentation-only change.
 `npm run test:e2e:report` opens the last local report.
 
+## Inline performance
+
+To benchmark inline review, run the following after building on an idle machine.
+
+```sh
+DATAFOG_BENCHMARK=1 npx playwright test e2e/inline-latency.spec.ts --workers=1
+```
+
+The Chrome fixture confirms 200 email detections and measures 200 presses
+each for Mask, Redact, Keep, Next and Previous. Each has a separate ordinary typing
+pass in the same composer (m, r, Space, n or p). Backspace restores
+the draft between characters. Delays vary across frame phases. Each test
+saves its samples under the Playwright output directory.
+
+The processing budgets are 2 ms at p50, 5 ms at p95 and 10 ms at p99.
+Chrome tracing measures time in content script callbacks between keydowns,
+excluding initial detection and final Apply. Keydown to compositor feedback
+is a separate presentation proxy. Visible response targets are p50 of
+10 ms at 120 Hz, and p50 of 16.7 ms and p95 of 33 ms at 60 Hz. Verifying
+physical display latency requires separate hardware measurements.
+
+A separate typing test appends the same 200 characters with the extension
+enabled, then uninstalls the test build in its isolated profile and reloads
+the fixture. It checks for zero content script callbacks in the unloaded
+pass. The target is at most 2 ms of additional median typing latency.
+
+### Reporting and enforcement
+
+Run `node scripts/inline-benchmark.mjs` after `npm run build` for the CI report
+and raw samples in `.playwright/inline-benchmark/`. Optionally set
+`DATAFOG_MAIN_BUILD_ROOT` to a second build's parent directory containing
+`dist/`. The same fixture runs both builds sequentially on one worker.
+
+Only pull requests targeting `main` run automated benchmarks. Linux Chrome
+measures the PR head and its exact base SHA. A base without inline review
+can still provide typing data. Missing, mismatched or invalid pairs are
+marked unavailable. Merge queue, nightly, manual and release runs keep
+their ordinary checks without running performance benchmarks.
+
+The read-only CI job always writes a job summary. Once the publisher is
+on the default branch, its separate `workflow_run` job updates one bot
+comment on the matching open PR. It checks the current head and source
+repository and formats numeric results from a bounded JSON artifact.
+The publisher uses trusted default-branch code only. If the PR cannot be
+verified or GitHub denies comments, use the CI job summary.
+
+The PR comment compares the median processing time of each action with
+the same action on main. The visible response table compares the median
+frame estimate, and typing compares the additional median latency when
+main's overhead is positive. Red means at least one target was exceeded.
+Yellow means the median increased by more than 10% within budget. Green
+means the measured targets were met without that increase. A white circle
+identifies unavailable measurements or comparisons. Expand the methodology
+for the paired samples, refresh rates, deltas and workflow link.
+
+1. On rollout, record the first reporting day in the repository Actions
+   variable `DATAFOG_PERF_ROLLOUT` as a UTC date (`YYYY-MM-DD`). Leave
+   `DATAFOG_PERF_ENFORCE` unset. Reporting works with both variables unset.
+   Missing or malformed rollout dates keep reporting nonblocking.
+2. Review at least 14 days of Actions job summaries and `inline-timing-*`
+   artifacts. CI keeps `benchmark.json` and `summary.md` for 30 days. Compare
+   each OS, browser and frame rate separately. Check coverage and outliers,
+   then reproduce persistent misses on an idle machine before opting in.
+3. Set `DATAFOG_PERF_ENFORCE=true` only after reviewing the baseline.
+   Enforcement starts no earlier than 14 days after the recorded date
+   (for example, December 17 UTC permits enforcement on December 31 UTC).
+   Only two valid misses of the same processing or added typing budget in
+   the same job can fail the required check. Main deltas and physical
+   display targets are informational. Unset the opt-in to resume reporting
+   only. Setup errors and unavailable samples never trigger a regression.
+
 ## Changelog
 
 A PR that changes what users see, such as behavior, settings, permissions or

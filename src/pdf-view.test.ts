@@ -63,7 +63,11 @@ describe("PDF shared document rendering", () => {
       ".pdf-inline-controls button",
     );
     buttons[0].click();
-    expect(buttons).toHaveLength(3);
+    expect(Array.from(buttons, (button) => button.textContent)).toEqual([
+      "Mask",
+      "Redact",
+      "Keep",
+    ]);
     const updated = state();
     updated.pages[0].findings[1].action = "replace";
     renderPdfView(container, { ...updated, selectedId: "second" }, command);
@@ -76,7 +80,7 @@ describe("PDF shared document rendering", () => {
       [{ type: "action", id: "second", action: "redact" }],
     ]);
   });
-  it("keeps reversible modes disabled and re-includes by masking without the vault", () => {
+  it("keeps Mask disabled and allows Redact without the vault or for manual phrases", () => {
     const finding = state().pages[0].findings[1];
     const command = vi.fn();
     for (const manual of [false, true]) {
@@ -149,9 +153,14 @@ describe("PDF shared document rendering", () => {
     const onCommand = vi.fn();
     renderAllControls(container, snapshot.pages, false, onCommand);
     expect(container.hidden).toBe(false);
-    expect(container.textContent).toContain("Mask doesn't.");
+    expect(container.textContent).toContain(
+      "Mask saves originals in your vault. Redact doesn’t.",
+    );
     const mode = (action: string) =>
       container.querySelector<HTMLButtonElement>(`[data-mode="${action}"]`)!;
+    expect(mode("replace").textContent).toBe("Mask");
+    expect(mode("redact").textContent).toBe("Redact");
+    expect(mode("keep").textContent).toBe("Keep");
     expect(mode("replace").getAttribute("aria-pressed")).toBe("false");
     expect(mode("redact").getAttribute("aria-pressed")).toBe("false");
     mode("keep").click();
@@ -195,7 +204,7 @@ it("keeps original offsets for reverse keyboard selections and releases the sele
   select();
   const bar = document.querySelector<HTMLElement>(".manual-bar")!;
   expect(bar.querySelector("button.primary")?.getAttribute("title")).toBe(
-    "Mask " + text.slice(3),
+    "Redact " + text.slice(3),
   );
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   expect(bar.querySelector("button")).toBeNull();

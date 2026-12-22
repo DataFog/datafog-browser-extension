@@ -2,725 +2,301 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Welcome to datafog</title>
     <link rel="stylesheet" href="theme.css" />
-    <style>
-      body {
-        margin: 0;
-        min-height: 100vh;
-        font: 13px/1.5 var(--sans);
-        background: var(--background);
-        color: var(--text);
-      }
-      [hidden] {
-        display: none !important;
-      }
-      svg.lucide {
-        flex: none;
-      }
-      /* The page behind the dialog: the wordmark, quietly */
-      .backdrop {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: flex-start;
-        gap: 12px;
-        padding-top: 10vh;
-        color: var(--muted);
-      }
-      .backdrop .mark {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        color: var(--text);
-        font-size: 48px;
-        font-weight: 200;
-        letter-spacing: -0.045em;
-      }
-      .backdrop .mark svg {
-        width: 48px;
-        height: auto;
-      }
-      .scrim {
-        position: fixed;
-        inset: 0;
-        background: rgb(14 19 22 / 0.55);
-      }
-      main {
-        position: relative;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        padding: 24px;
-        box-sizing: border-box;
-      }
-      .dialog {
-        width: min(420px, 100%);
-        box-sizing: border-box;
-        padding: 24px;
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        border: 1px solid var(--line);
-        border-radius: var(--radius-card);
-        background: var(--surface);
-      }
-      .progress {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        color: var(--muted);
-        font: 10px/1.4 var(--mono);
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-      }
-      .dots {
-        display: flex;
-        gap: 4px;
-      }
-      .dots span {
-        width: 6px;
-        height: 6px;
-        border-radius: var(--radius-pill);
-        background: var(--line);
-      }
-      .dots span.past {
-        background: var(--text);
-      }
-      .dots span.now {
-        width: 18px;
-        background: var(--accent);
-      }
-      section {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-      }
-      h1 {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin: 0;
-        font-size: 22px;
-        font-weight: 300;
-        letter-spacing: -0.035em;
-      }
-      p {
-        margin: 0;
-        color: var(--muted);
-      }
-      .inline-icon svg {
-        vertical-align: -2px;
-      }
-      .status {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .status.ok {
-        color: var(--ok);
-      }
-      ul {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-        border-bottom: 1px solid var(--line);
-      }
-      li label {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 40px;
-        border-top: 1px solid var(--line);
-      }
-      li .host {
-        margin-left: auto;
-        color: var(--muted);
-        font: 11px var(--mono);
-      }
-      li .title {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      input[type="checkbox"] {
-        margin: 0;
-        accent-color: var(--accent);
-      }
-      .demo {
-        display: flex;
-        align-items: flex-end;
-        gap: 8px;
-      }
-      .demo .box {
-        flex: 1;
-        min-height: 56px;
-        box-sizing: border-box;
-        padding: 10px 12px;
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .demo .circle {
-        display: grid;
-        place-items: center;
-        width: 36px;
-        height: 36px;
-        border-radius: 50%;
-        background: var(--orange);
-        color: #fff;
-        font-weight: 600;
-      }
-      .actions {
-        display: flex;
-        justify-content: flex-end;
-        align-items: center;
-        gap: 8px;
-      }
-      button,
-      a.button {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 36px;
-        padding: 0 16px;
-        border: 0;
-        border-radius: var(--radius-pill);
-        background: none;
-        color: var(--muted);
-        font: inherit;
-        text-decoration: none;
-        cursor: pointer;
-      }
-      button:hover:not(:disabled),
-      a.button:hover {
-        color: var(--text);
-      }
-      button.primary,
-      a.button.primary {
-        background: var(--primary);
-        color: var(--primary-text);
-        font-weight: 500;
-      }
-      button.primary:hover:not(:disabled),
-      a.button.primary:hover {
-        background: var(--primary);
-        color: var(--primary-text);
-        opacity: 0.88;
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      button:focus-visible,
-      a.button:focus-visible,
-      input:focus-visible {
-        outline: 2px solid var(--focus);
-        outline-offset: 2px;
-      }
-      .walkthrough {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .demo-navigation {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-      }
-      .demo-dots {
-        display: flex;
-        gap: 2px;
-      }
-      .demo-dots button {
-        width: 28px;
-        min-height: 32px;
-        padding: 0;
-        border: 0;
-        background: transparent;
-      }
-      .demo-dots button::after {
-        content: "";
-        display: block;
-        width: 6px;
-        height: 6px;
-        margin: auto;
-        border-radius: 50%;
-        background: var(--muted);
-        opacity: 0.35;
-      }
-      .demo-dots button[aria-current="true"]::after {
-        opacity: 1;
-        background: var(--text);
-      }
-      #demo-position {
-        color: var(--muted);
-        font-size: 11px;
-        min-width: 30px;
-        text-align: center;
-      }
-      .walkthrough figure {
-        margin: 0;
-      }
-      .walkthrough video {
-        display: block;
-        width: 100%;
-        aspect-ratio: 7 / 6;
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        background: var(--background);
-        box-sizing: border-box;
-      }
-      .demo-controls {
-        display: grid;
-        grid-template-columns: minmax(32px, 1fr) auto minmax(32px, 1fr);
-        align-items: center;
-        gap: 8px;
-      }
-      .demo-controls .demo-navigation {
-        grid-column: 2;
-      }
-      #demo-playback {
-        grid-column: 3;
-        justify-self: end;
-      }
-      @media (max-width: 390px) {
-        .demo-controls {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .demo-controls .demo-navigation,
-        #demo-playback {
-          grid-column: 1;
-        }
-      }
-      .demo-controls button {
-        min-height: 32px;
-        width: 32px;
-        padding: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-      }
-      #demo-status:empty {
-        display: none;
-      }
-      .destinations {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-      }
-      .destinations a.button {
-        justify-content: space-between;
-        border: 1px solid var(--line);
-        color: var(--text);
-      }
-      .destinations a.button:last-child:nth-child(odd) {
-        grid-column: 1 / -1;
-      }
-      .entity-presets {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-      }
-      .entity-presets button {
-        padding: 0 10px;
-        border: 1px solid var(--line);
-      }
-      .entity-presets button[aria-pressed="true"] {
-        color: var(--text);
-        border-color: var(--accent);
-      }
-      .entity-types {
-        max-height: min(36vh, 320px);
-        overflow-y: auto;
-        padding: 4px;
-      }
-      .entity-types fieldset {
-        border: 0;
-        padding: 0;
-        margin: 0 0 12px;
-      }
-      .entity-types legend {
-        font-weight: 500;
-      }
-      .entity-types label,
-      .usage-choice label {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 32px;
-      }
-      .usage-choice {
-        border-top: 1px solid var(--line);
-        padding-top: 8px;
-      }
-      .usage-choice label {
-        font-weight: 500;
-        cursor: pointer;
-      }
-      #usage-description {
-        margin-left: 21px;
-        font-size: 12px;
-      }
-      #entities-status:empty,
-      #done-usage-status:empty {
-        display: none;
-      }
-      .sr {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
-        white-space: nowrap;
-        border: 0;
-      }
-      @media (max-width: 480px) {
-        main {
-          padding: 12px;
-        }
-        .dialog {
-          padding: 16px;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="welcome.css" />
   </head>
   <body>
-    <div class="backdrop" aria-hidden="true">
-      <div class="mark" id="mark">datafog</div>
-      <div>Keep personal data out of your AI chats.</div>
-    </div>
-    <div class="scrim" aria-hidden="true"></div>
-    <main>
-      <div
-        class="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="step-title"
-      >
+    <main aria-labelledby="intro-title">
+      <header>
+        <div class="mark" id="mark">datafog</div>
         <div class="progress" id="progress">
-          <span id="step-label">Step 1</span>
-          <span class="dots" id="step-dots" aria-hidden="true"></span>
+          <span id="step-label">Step 1</span
+          ><span class="dots" id="step-dots" aria-hidden="true"></span>
         </div>
-
-        <section data-step="pin">
-          <h1 id="step-title">Pin datafog</h1>
-          <p>
-            Open
-            <span class="inline-icon" data-icon="puzzle"></span>
-            Extensions, then pin datafog. The sidebar is then one click away.
-          </p>
-          <p id="pin-status" class="status" role="status"></p>
-          <div class="actions">
-            <button type="button" data-next disabled>Skip</button
-            ><button
-              type="button"
-              class="primary"
-              id="pin-next"
-              data-next
-              disabled
+      </header>
+      <section data-step="intro">
+        <div class="intro">
+          <h1 id="intro-title" tabindex="-1">Choose what AI sees</h1>
+          <p>Mask or redact sensitive details in seconds.</p>
+        </div>
+        <div class="stage">
+          <figure class="clip">
+            <video
+              id="demo-replace-video"
+              muted
+              playsinline
+              preload="metadata"
+              poster="assets/onboarding/replace.png"
+              aria-labelledby="intro-title"
+              aria-describedby="intro-description"
             >
-              Next
-            </button>
-          </div>
-        </section>
-
-        <section data-step="reload" hidden>
-          <h1>Protect your open chats</h1>
-          <p>
-            datafog couldn't reach these tabs. Reload them to start checking.
-            Unsent text may be lost.
-          </p>
-          <ul id="reload-list"></ul>
-          <div class="actions">
-            <button type="button" data-next disabled>Skip</button
-            ><button type="button" class="primary" id="reload-go">
-              Reload
-            </button>
-          </div>
-        </section>
-
-        <section data-step="walkthrough" hidden>
-          <h1><span data-icon="allow"></span>Getting started</h1>
-          <div
-            class="walkthrough"
-            id="walkthrough"
-            aria-label="See how datafog works"
-          >
-            <figure
-              id="demo-replace-panel"
-              data-demo-panel="replace"
-              role="group"
-              aria-labelledby="demo-replace-caption"
-            >
-              <video
-                id="demo-replace-video"
-                muted
-                playsinline
-                preload="metadata"
-                poster="assets/onboarding/replace.png"
-                aria-label="Mask sensitive details demonstration"
-                aria-describedby="demo-replace-caption demo-replace-description"
-              >
-                <source
-                  src="assets/onboarding/replace.webm"
-                  type="video/webm"
-                />
-              </video>
-              <figcaption class="sr" id="demo-replace-caption">
-                Mask sensitive details before you send.
-              </figcaption>
-              <p class="sr" id="demo-replace-description">
-                A fictional draft asks to send the revised proposal to
-                avery.morgan@northpine.studio by Thursday. The circle finds one
-                email. With Reversible mask selected, choosing Mask 1 saves the
-                original in the local vault and puts a placeholder in the draft.
-              </p>
-            </figure>
-            <figure
-              id="demo-originals-panel"
-              data-demo-panel="originals"
-              role="group"
-              aria-labelledby="demo-originals-caption"
-              hidden
-            >
-              <video
-                id="demo-originals-video"
-                muted
-                playsinline
-                preload="metadata"
-                poster="assets/onboarding/originals.png"
-                aria-label="Read original details demonstration"
-                aria-describedby="demo-originals-caption demo-originals-description"
-              >
-                <source
-                  src="assets/onboarding/originals.webm"
-                  type="video/webm"
-                />
-              </video>
-              <figcaption class="sr" id="demo-originals-caption">
-                Read original details. The AI keeps the placeholders.
-              </figcaption>
-              <p class="sr" id="demo-originals-description">
-                An assistant answer contains an email placeholder. Show
-                originals reveals the fictional email locally, with a subtle
-                fade. The provider's answer still contains the placeholder.
-              </p>
-            </figure>
-            <figure
-              id="demo-copy-panel"
-              data-demo-panel="copy"
-              role="group"
-              aria-labelledby="demo-copy-caption"
-              hidden
-            >
-              <video
-                id="demo-copy-video"
-                muted
-                playsinline
-                preload="metadata"
-                poster="assets/onboarding/copy.png"
-                aria-label="Copy with originals demonstration"
-                aria-describedby="demo-copy-caption demo-copy-description"
-              >
-                <source src="assets/onboarding/copy.webm" type="video/webm" />
-              </video>
-              <figcaption class="sr" id="demo-copy-caption">
-                Copy your answer with details restored.
-              </figcaption>
-              <p class="sr" id="demo-copy-description">
-                Copy with originals copies the assistant answer with the
-                fictional email restored. Pasting it into a draft gives a usable
-                message addressed to Avery Morgan.
-              </p>
-            </figure>
-            <figure
-              id="demo-upload-panel"
-              data-demo-panel="upload"
-              role="group"
-              aria-labelledby="demo-upload-caption"
-              hidden
-            >
-              <video
-                id="demo-upload-video"
-                muted
-                playsinline
-                preload="metadata"
-                poster="assets/onboarding/upload.png"
-                aria-label="Review a PDF before inserting demonstration"
-                aria-describedby="demo-upload-caption demo-upload-description"
-              >
-                <source src="assets/onboarding/upload.webm" type="video/webm" />
-              </video>
-              <figcaption class="sr" id="demo-upload-caption">
-                Review a local PDF and insert only the approved text.
-              </figcaption>
-              <p class="sr" id="demo-upload-description">
-                Dropping a fictional PDF on the Mask tab opens Preview with two
-                email placeholders. In Original, the user chooses Mask for one
-                address and leaves the other reversible. Back in Preview, both
-                addresses are hidden. Insert into chat adds only the reviewed
-                text to the draft.
-              </p>
-            </figure>
-            <div class="demo-controls">
-              <div class="demo-navigation" aria-label="Demonstrations">
-                <button
-                  type="button"
-                  id="demo-prev"
-                  aria-label="Previous demonstration"
-                >
-                  <span aria-hidden="true">←</span>
-                </button>
-                <div class="demo-dots">
-                  <button
-                    type="button"
-                    data-demo-slide="0"
-                    aria-label="Show demonstration 1"
-                    aria-current="true"
-                    aria-controls="demo-replace-panel"
-                  ></button>
-                  <button
-                    type="button"
-                    data-demo-slide="1"
-                    aria-label="Show demonstration 2"
-                    aria-current="false"
-                    aria-controls="demo-originals-panel"
-                    tabindex="-1"
-                  ></button>
-                  <button
-                    type="button"
-                    data-demo-slide="2"
-                    aria-label="Show demonstration 3"
-                    aria-current="false"
-                    aria-controls="demo-copy-panel"
-                    tabindex="-1"
-                  ></button>
-                  <button
-                    type="button"
-                    data-demo-slide="3"
-                    aria-label="Show demonstration 4"
-                    aria-current="false"
-                    aria-controls="demo-upload-panel"
-                    tabindex="-1"
-                  ></button>
-                </div>
-                <span id="demo-position" aria-live="polite">1 / 4</span>
-                <button
-                  type="button"
-                  id="demo-next"
-                  aria-label="Next demonstration"
-                >
-                  <span aria-hidden="true">→</span>
-                </button>
-              </div>
+              <source src="assets/onboarding/replace.webm" type="video/webm" />
+            </video>
+            <figcaption>
               <button
                 type="button"
-                id="demo-playback"
+                class="playback"
+                id="intro-playback"
                 aria-label="Play demonstration"
+                aria-controls="demo-replace-video"
               ></button>
-            </div>
-            <p id="demo-status" class="status" role="status"></p>
-          </div>
-          <div class="actions">
-            <button
-              type="button"
-              class="primary"
-              id="walkthrough-next"
-              data-next
-            >
-              Continue
-            </button>
-          </div>
-        </section>
-
-        <section data-step="entities" hidden>
-          <h1>Choose what datafog identifies</h1>
-          <p>
-            Select the sensitive details to check for. You can change these in
-            Settings.
-          </p>
-          <div
-            class="entity-presets"
-            role="group"
-            aria-label="Entity selection"
-          >
-            <button type="button" id="entities-recommended">Recommended</button>
-            <button type="button" id="entities-all">Select all</button>
-            <button type="button" id="entities-none">Select none</button>
-          </div>
-          <p id="entities-summary" role="status" aria-live="polite"></p>
-          <div
-            id="entity-types"
-            class="entity-types"
-            aria-label="Sensitive details"
-            aria-describedby="entities-scroll-hint"
-          ></div>
-          <p id="entities-scroll-hint">Scroll to see all types.</p>
-          <p id="entities-empty" hidden>
-            No built-in types will be identified. Custom flagged phrases can
-            still match.
-          </p>
-          <div class="usage-choice">
-            <label>
-              <input
-                type="checkbox"
-                id="usage-consent"
-                autocomplete="off"
-                aria-describedby="usage-description"
-                disabled
-              />
-              Share anonymous usage statistics (optional)
-            </label>
-            <p id="usage-description">
-              We use these statistics only to improve datafog. Counts are
-              grouped by day, never by user. Turn this off anytime in Settings.
+            </figcaption>
+            <p class="sr" id="intro-description">
+              Ctrl + Shift + Space opens review. M masks the email and R redacts
+              the phone number. While review is active, Enter applies the
+              choices without sending the message. Undo restores the draft.
             </p>
-          </div>
-          <p id="entities-status" role="status" aria-live="polite">
-            Loading your settings…
-          </p>
-          <button type="button" id="entities-retry" hidden>
-            Retry loading settings
+            <p class="status" role="status"></p>
+          </figure>
+        </div>
+        <div class="actions">
+          <button type="button" id="intro-skip" data-setup disabled>Skip</button
+          ><button
+            id="intro-next"
+            type="button"
+            class="primary"
+            data-next
+            disabled
+          >
+            Next
           </button>
-          <div class="actions">
-            <button type="button" id="entities-back">Back</button>
-            <button type="button" class="primary" id="entities-save" disabled>
-              Save and continue
-            </button>
-          </div>
-        </section>
-
-        <section data-step="done" hidden>
-          <h1><span data-icon="allow"></span>You’re ready</h1>
+        </div>
+      </section>
+      <section data-step="reload" hidden>
+        <div class="intro">
+          <h1 id="reload-title" tabindex="-1">Protect your open chats</h1>
           <p>
-            Your detection choices are saved. Open your AI chat to start using
-            datafog.
+            datafog couldn’t reach these tabs. Reload them to start checking.
+            Save any unsent text first.
           </p>
-          <p id="done-selection"></p>
+        </div>
+        <div class="stage"><ul id="reload-list"></ul></div>
+        <div class="actions">
+          <button type="button" data-next disabled>Skip</button
+          ><button type="button" class="primary" id="reload-go">Reload</button>
+        </div>
+      </section>
+      <section data-step="inline" hidden>
+        <div class="intro">
+          <h1 id="inline-title" tabindex="-1">Redact in place</h1>
+          <p>
+            Click a highlighted detail or press
+            <span class="shortcut"
+              ><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd></span
+            >
+            to open the review toolbar. Press <kbd>M</kbd> to mask,
+            <kbd>R</kbd> to redact, or <kbd>Space</kbd> to keep.
+            <kbd>Enter</kbd> applies only your choices.
+          </p>
+        </div>
+        <div class="stage">
+          <figure class="clip">
+            <video
+              id="demo-inline-video"
+              muted
+              playsinline
+              preload="metadata"
+              poster="assets/onboarding/inline.png"
+              aria-labelledby="inline-title"
+              aria-describedby="inline-description"
+            >
+              <source src="assets/onboarding/inline.webm" type="video/webm" />
+            </video>
+            <figcaption>
+              <button
+                type="button"
+                class="playback"
+                id="inline-playback"
+                aria-label="Play demonstration"
+                aria-controls="demo-inline-video"
+              ></button>
+            </figcaption>
+            <p class="sr" id="inline-description">
+              Clicking the first email opens review. M masks the email, R
+              redacts the phone number, and Space keeps the team email. Enter
+              applies the changes to the draft without sending it.
+            </p>
+            <p class="status" role="status"></p>
+          </figure>
+        </div>
+        <div class="actions">
+          <button type="button" data-back>Back</button
+          ><button type="button" id="inline-skip" data-setup>Skip</button
+          ><button
+            id="inline-next"
+            type="button"
+            class="primary"
+            data-next
+            disabled
+          >
+            Next
+          </button>
+        </div>
+      </section>
+      <section data-step="pdf" hidden>
+        <div class="intro">
+          <h1 id="pdf-title" tabindex="-1">Upload PDFs securely</h1>
+          <p>
+            Drop a PDF into the Mask tab, review the highlights, then select
+            <strong>Insert into chat</strong>.
+          </p>
+        </div>
+        <div class="stage">
+          <figure class="clip">
+            <video
+              id="demo-upload-video"
+              muted
+              playsinline
+              preload="metadata"
+              poster="assets/onboarding/upload.png"
+              aria-labelledby="pdf-title"
+              aria-describedby="pdf-description"
+            >
+              <source src="assets/onboarding/upload.webm" type="video/webm" />
+            </video>
+            <figcaption>
+              <button
+                type="button"
+                class="playback"
+                id="pdf-playback"
+                aria-label="Play demonstration"
+                aria-controls="demo-upload-video"
+              ></button>
+            </figcaption>
+            <p class="sr" id="pdf-description">
+              A sample PDF opens with two masked email addresses. In Original,
+              select Redact for one address. Preview hides both addresses. Only
+              the masked address can be restored. The pointer stops over Insert
+              into chat.
+            </p>
+            <p class="status" role="status"></p>
+          </figure>
+        </div>
+        <div class="actions">
+          <button type="button" data-back>Back</button
+          ><button
+            id="pdf-next"
+            type="button"
+            class="primary"
+            data-next
+            data-icon-after="arrow"
+            disabled
+          >
+            Continue
+          </button>
+        </div>
+      </section>
+      <section data-step="entities" hidden>
+        <div class="intro">
+          <h1 id="entities-title" tabindex="-1">Make it yours</h1>
+          <p>
+            Start with the recommended checks or choose which details to flag.
+            You can change these in Settings.
+          </p>
+        </div>
+        <div class="stage">
+          <div class="preferences">
+            <div class="preference">
+              <h2 data-icon="preferences">Protection</h2>
+              <p id="entities-summary" role="status" aria-live="polite"></p>
+              <p id="entities-empty" hidden>
+                No built-in types will be identified. Custom flagged phrases can
+                still match.
+              </p>
+
+              <details>
+                <summary id="entities-customize">Customize</summary>
+                <div
+                  class="entity-presets"
+                  role="group"
+                  aria-label="Entity selection"
+                >
+                  <button type="button" id="entities-recommended">
+                    Recommended
+                  </button>
+                  <button type="button" id="entities-all">Select all</button>
+                  <button type="button" id="entities-none">Select none</button>
+                </div>
+                <div
+                  id="entity-types"
+                  class="entity-types"
+                  aria-label="Sensitive details"
+                  aria-describedby="entities-scroll-hint"
+                ></div>
+                <p id="entities-scroll-hint">Scroll to see all types.</p>
+              </details>
+              <p id="entities-status" role="status" aria-live="polite">
+                Loading your settings…
+              </p>
+              <button type="button" id="entities-retry" hidden>
+                Retry loading settings
+              </button>
+            </div>
+            <div class="preference">
+              <h2 data-icon="puzzle">
+                Pin datafog
+                <span id="pin-status" role="status" class="status"></span>
+              </h2>
+              <p id="pin-tip">
+                Open Extensions in Chrome and pin datafog for quick access to
+                PDFs, Vault and Settings.
+              </p>
+            </div>
+            <div class="usage-choice">
+              <label>
+                <input
+                  type="checkbox"
+                  id="usage-consent"
+                  autocomplete="off"
+                  aria-describedby="usage-description"
+                  disabled
+                />
+                Share anonymous usage statistics (optional)
+              </label>
+              <p id="usage-description">
+                We use these statistics only to improve datafog. Counts are
+                grouped by day, never by user. Turn this off anytime in
+                Settings.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" id="entities-back" data-back>Back</button
+          ><button
+            type="button"
+            class="primary"
+            id="entities-save"
+            data-icon-after="arrow"
+            disabled
+          >
+            Save and continue
+          </button>
+        </div>
+      </section>
+      <section data-step="done" hidden>
+        <div class="intro">
+          <h1 id="done-title" tabindex="-1">You’re ready</h1>
+          <p id="done-selection">
+            Choose a chat to start protecting your messages.
+          </p>
           <p id="done-usage-status" role="alert"></p>
           <p class="sr" id="vault-line"></p>
-          <p id="done-destinations-title">Try it on your favorite AI chat</p>
+        </div>
+        <div class="stage">
           <div
             id="done-destinations"
             class="destinations"
             role="group"
-            aria-labelledby="done-destinations-title"
+            aria-label="Open an AI chat"
           ></div>
-          <div class="actions">
-            <button type="button" id="done-close">Close</button>
-          </div>
-        </section>
-      </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="done-close">Close</button>
+        </div>
+      </section>
     </main>
     <script src="welcome.js"></script>
   </body>

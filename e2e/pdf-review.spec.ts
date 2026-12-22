@@ -135,9 +135,14 @@ test("approved PDF text enters the provider only on insertion and leaves only on
   await expect(panel.locator("#pdf-preview .pdf-inline-value")).toHaveCount(3);
   const marks = panel.locator("#pdf-preview .pdf-inline-value");
   await marks.nth(1).click();
+  await expect(
+    panel
+      .locator("#pdf-preview")
+      .getByRole("button", { name: "Mask", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await panel
     .locator("#pdf-preview")
-    .getByRole("button", { name: "Mask", exact: true })
+    .getByRole("button", { name: "Redact", exact: true })
     .click();
   await expect(marks.nth(1)).toHaveClass(/redact/);
   await marks.nth(2).click();
@@ -440,7 +445,7 @@ test("says up front when names and addresses weren't checked in a PDF", async ({
   await panel.screenshot({ path: testInfo.outputPath("pdf-model-down.png") });
 });
 
-test("without the vault, PDF review warns up front and inserts only masked values", async ({
+test("without the vault, PDF review warns up front and inserts only redacted values", async ({
   extension,
   chat,
 }, testInfo) => {
@@ -516,7 +521,7 @@ for (const fallback of [false, true])
     await panel.mouse.up();
     await panel.screenshot({ path: "output/selection-" + fallback + ".png" });
     const bar = panel.locator(".manual-bar");
-    const reversible = bar.getByRole("button", { name: "Reversible mask" });
+    const reversible = bar.getByRole("button", { name: "Mask", exact: true });
     await expect(reversible).toBeDisabled();
     await expect(reversible).toHaveAttribute(
       "title",
@@ -524,10 +529,10 @@ for (const fallback of [false, true])
         ? /vault can't be opened/
         : process.env.DATAFOG_EXPECT_SCOPED === "1"
           ? /delivery to this conversation cannot be verified/
-          : /text added by hand/,
+          : /text you add manually/,
     );
     await bar
-      .getByRole("button", { name: "Mask", exact: true })
+      .getByRole("button", { name: "Redact", exact: true })
       .click({ timeout: 3000 });
     await panel.locator("#pdf-as-sent").click();
     await expect(view).toHaveText("orchid delta and [CUSTOM]");
@@ -578,7 +583,9 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   await popup.mouse.move(coords.end, coords.y, { steps: 15 });
   await popup.mouse.up();
   await expect(
-    popup.locator(".manual-bar").getByText("Reversible mask"),
+    popup
+      .locator(".manual-bar")
+      .getByRole("button", { name: "Mask", exact: true }),
   ).toBeDisabled();
   await popup.locator(".manual-bar .primary").click();
   await expect(panel.locator(".manual")).toHaveText("ref first@example.org");
@@ -609,7 +616,7 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   await expect(chat.locator("#prompt-textarea")).toHaveText(expected!);
 });
 
-test("manual merchant mask and undo preserve the statement", async ({
+test("manual merchant redaction and undo preserve the statement", async ({
   extension,
   chat,
 }) => {
@@ -739,13 +746,13 @@ test("typed PDF phrases cover all pages and share Keep and Undo with selections"
   const open = panel.context().waitForEvent("page");
   await panel.locator("#pdf-larger").click();
   const popup = await open;
-  const field = popup.getByPlaceholder("Add text to mask");
+  const field = popup.getByPlaceholder("Add text to redact");
   await field.fill("orchid");
   await expect(popup.locator(".maskadd span")).toHaveText("2 matches");
   await field.press("Enter");
   await expect(view.locator(".manual")).toHaveCount(2);
   await expect(popup.locator("#finding-count")).toHaveText(
-    "1 found, 2 added by you",
+    "1 detail found, 2 added by you",
   );
   await expect(panel.locator("#pdf-insert")).toBeEnabled();
   await panel.locator('#pdf-all [data-mode="keep"]').click();

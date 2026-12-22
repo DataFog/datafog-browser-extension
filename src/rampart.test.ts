@@ -1,11 +1,13 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Span } from "@nationaldesignstudio/rampart";
 import type { Finding } from "@datafog/wasm";
+import { ModelScanner, ScanSuperseded } from "./model";
 import { scanRules } from "./detect";
 import { rampartFindings, RampartSession } from "./rampart";
 
 vi.mock("./detect", () => ({
   scanRules: vi.fn(async () => []),
+  scanConfig: (entities: string[]) => ({ entities }),
 }));
 
 afterEach(() => {
@@ -177,22 +179,39 @@ test("rejects immediately when scanning a closed RampartSession", async () => {
 /**
  * Open a session whose model answers each text with `answer`.
  *
- * @param answer The spans the model finds in a text.
- * @returns The session and every text the model was given.
+ * @param answer The spans the model finds in a text, or null to never answer.
+ * @param activeSignal Gives the signal that stops the check running now.
+ * @returns The session, every text the model was given, and when it was told
+ *   to forget or stop.
  */
 async function sessionAnswering(
-  answer: (text: string) => Span[],
-): Promise<{ session: RampartSession; seen: string[]; forgets: number[] }> {
+  answer: (text: string) => Span[] | null,
+  activeSignal?: () => AbortSignal | undefined,
+): Promise<{
+  session: RampartSession;
+  seen: string[];
+  forgets: number[];
+  cancels: number[];
+}> {
   const seen: string[] = [];
   const forgets: number[] = [];
+  const cancels: number[] = [];
   class FakeWorker extends EventTarget {
-    postMessage(data: { id: number; text: string } | { forget: true }) {
+    postMessage(
+      data:
+        { id: number; text: string } | { forget: true } | { cancel: number },
+    ) {
       if ("forget" in data) {
         forgets.push(seen.length);
         return;
       }
+      if ("cancel" in data) {
+        cancels.push(data.cancel);
+        return;
+      }
       if (data.id > 0) seen.push(data.text);
       const spans = data.id === 0 ? [] : answer(data.text);
+      if (!spans) return;
       queueMicrotask(() =>
         this.dispatchEvent(
           new MessageEvent("message", { data: { id: data.id, spans } }),
@@ -205,7 +224,8 @@ async function sessionAnswering(
   vi.stubGlobal("chrome", {
     runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
   });
-  return { session: await RampartSession.open(), seen, forgets };
+  const session = await RampartSession.open(activeSignal);
+  return { session, seen, forgets, cancels };
 }
 
 test("tells the model's Worker to forget what it read", async () => {
@@ -280,4 +300,50 @@ test("finds a name again everywhere else it's written", async () => {
   const { findings } = await session.scan(text, { entities: ["PERSON"] });
   expect(findings.map((finding) => finding.utf16Range.start)).toEqual([7, 22]);
   expect(seen).toHaveLength(2);
+});
+
+test.each([
+  { read: "first", stopped: "Ann", cancelled: 1 },
+  { read: "second", stopped: "   ", cancelled: 2 },
+])(
+  "a newer check stops the $read read and keeps the model usable",
+  async ({ stopped, cancelled }) => {
+    let controller = new AbortController();
+    let stop = true;
+    const { session, seen, cancels } = await sessionAnswering(
+      (input) => {
+        if (stop && input === stopped) {
+          queueMicrotask(() => controller.abort());
+          return null;
+        }
+        return input === "Ann" ? [span(input, "Ann", "GIVEN_NAME")] : [];
+      },
+      () => controller.signal,
+    );
+    const model = new ModelScanner(async () => session);
+
+    await expect(model.scan("Ann", ["PERSON"])).rejects.toBeInstanceOf(
+      ScanSuperseded,
+    );
+    expect(cancels).toEqual([cancelled]);
+    expect(seen).toHaveLength(cancelled);
+    expect(model.unavailable).toBe(false);
+    expect(session.status).toBe("ready");
+
+    stop = false;
+    controller = new AbortController();
+    const found = await model.scan("Ann", ["PERSON"]);
+    expect(found.map((finding) => finding.matchedText)).toEqual(["Ann"]);
+  },
+);
+
+test("a check stopped before its first read never reaches the model", async () => {
+  const { session, seen } = await sessionAnswering(
+    () => [],
+    () => AbortSignal.abort(),
+  );
+  await expect(
+    session.scan("Ann", { entities: ["PERSON"] }),
+  ).rejects.toBeInstanceOf(ScanSuperseded);
+  expect(seen).toEqual([]);
 });

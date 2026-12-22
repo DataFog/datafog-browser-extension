@@ -70,7 +70,7 @@ test("logged-out ChatGPT: the badge sits beside the chat box, clear of the page'
   await chat.locator("#mobile-composer-prompt").fill(SAMPLE);
   await expect
     .poll(() => badge.state(".dot").then((state) => state.title))
-    .toBe("2 found · click to review");
+    .toBe("2 details found · click to review");
   await expectBadgeFitsBox(badge, box, 56, "50%");
 });
 

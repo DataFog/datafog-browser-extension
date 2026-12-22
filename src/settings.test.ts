@@ -128,6 +128,13 @@ test("adds a list value once, trimmed, and removes it", async () => {
   vi.unstubAllGlobals();
 });
 
+test("in-chat shortcuts default on and disabling them leaves detection unchanged", () => {
+  expect(normalizeSettings({}).keyboardShortcuts).toBe(true);
+  const disabled = normalizeSettings({ keyboardShortcuts: false });
+  expect(disabled.keyboardShortcuts).toBe(false);
+  expect(sameChecks(disabled, DEFAULT_SETTINGS)).toBe(true);
+});
+
 test("paste replacement defaults safely off for older or malformed preferences", () => {
   expect(normalizeSettings({}).autoReplaceOnPaste).toBe(false);
   expect(

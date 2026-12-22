@@ -11,7 +11,7 @@ test("Claude: checks the chat box, matches its size and redacts", async ({
   await composer.fill(SAMPLE);
   await expect
     .poll(() => badge.state(".dot").then((state) => state.title))
-    .toBe("2 found · click to review");
+    .toBe("2 details found · click to review");
   await expectBadgeFitsBox(badge, box, 44, "14px");
 
   await badge.click(".dot");
@@ -96,5 +96,5 @@ test("settings: turning Claude off leaves ChatGPT checked", async ({
         .state(".dot")
         .then((state) => state.title),
     )
-    .toBe("2 found · click to review");
+    .toBe("2 details found · click to review");
 });

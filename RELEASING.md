@@ -21,6 +21,36 @@ submission. Google publishes the update automatically after approval.
    Keep these values out of repository files and logs. Only the submission
    step uses them. Missing configuration fails that job after GitHub publication.
 
+## Sidebar release notes
+
+For an announcement, add this optional block under `## [Unreleased]` in
+`CHANGELOG.md`. Put other changes under a separate level-three heading.
+These highlights also appear in the GitHub release notes.
+
+```md
+### What's new
+
+#### Redact right in your chat.
+
+- Review highlighted details without leaving your draft.
+- Choose Mask, Redact or Keep in both chats and PDFs.
+
+### Other changes
+
+- Additional fixes go here.
+```
+
+Use one short plain-text headline (up to 60 characters) and one to three
+plain-text bullets (up to 160 characters each). CI validates and bundles
+the highlights during packaging. Restart watch mode after editing the changelog.
+An unreleased block displays the beta's `version_name` or “Preview” locally.
+When preparing the version below, move the block with the rest of the section.
+The tag check rejects a pending announcement. The dated heading supplies the
+published version automatically.
+
+For a quiet release, omit the block. The previous highlights stay accessible
+and readers who have seen them won't get a new notification.
+
 ## Prepare the release
 
 1. In a PR, set the new version in `manifest.json` and `package.json`

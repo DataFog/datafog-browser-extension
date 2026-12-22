@@ -560,7 +560,7 @@ function maskOnlyReply(request: Request): unknown {
   };
 }
 
-test("without the vault, the popup warns up front, Reversible mask says why it's off, and Mask applies", async () => {
+test("without the vault, the popup warns up front, Mask says why it's off, and Redact applies", async () => {
   const seen: Request[] = [];
   const box = await start(async (request) => {
     seen.push(request);
@@ -575,7 +575,7 @@ test("without the vault, the popup warns up front, Reversible mask says why it's
     VAULT_DOWN.body,
   );
   expect(root.querySelector<HTMLElement>(".dot")!.title).toBe(
-    `1 found · ${VAULT_DOWN.title}`,
+    `1 detail found · ${VAULT_DOWN.title}`,
   );
   const reversible = root.querySelector<HTMLButtonElement>(
     'li button[data-mode="replace"]',
@@ -591,18 +591,25 @@ test("without the vault, the popup warns up front, Reversible mask says why it's
     root.querySelector<HTMLButtonElement>('li button[data-mode="redact"]')!
       .disabled,
   ).toBe(false);
+  expect(panelButton("pseudonymize").textContent).toBe("Redact 1");
+  expect(root.querySelector(".maskadd input")?.getAttribute("aria-label")).toBe(
+    "Add text to redact",
+  );
   panelButton("pseudonymize").click();
   await vi.advanceTimersByTimeAsync(0);
+  expect(root.querySelector(".paste-toast")?.textContent).toContain(
+    "Redacted 1",
+  );
   expect(seen).toContainEqual(
     expect.objectContaining({ type: "apply", previewId: "mask-only" }),
   );
   expect(box.value).toBe("my email is [EMAIL]");
   expect(root.querySelector(".progress")!.textContent).toBe(
-    "Applied. 1 masked; 0 reversibly masked.",
+    "Applied. 1 redacted, 0 masked.",
   );
 });
 
-test("without the vault and the model, both warnings show and the All Reversible mask says why it's off", async () => {
+test("without the vault and the model, both warnings show and the bulk Mask button says why it's off", async () => {
   const email = {
     original: "jane@example.com",
     entityType: "EMAIL",
@@ -914,3 +921,151 @@ test("rebinds within one frame when the old composer stays in the DOM but become
   );
   expect(pressEnter(nextBox)).toBe(false);
 });
+
+function reviewKey(
+  box: HTMLElement,
+  key: string,
+  modifiers: KeyboardEventInit = {},
+) {
+  return box.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key,
+      cancelable: true,
+      bubbles: true,
+      ...modifiers,
+    }),
+  );
+}
+
+function startReview(box: HTMLTextAreaElement) {
+  box.focus();
+  box.setSelectionRange(0, 0);
+  expect(reviewKey(box, " ", { ctrlKey: true, shiftKey: true })).toBe(false);
+}
+
+test.each(["no choices", "all kept"])(
+  "inline Enter with %s neither edits nor exempts the draft from send checks",
+  async (scenario) => {
+    const operations: string[] = [];
+    const box = await start(async (request) => {
+      if (request.type === "select" || request.type === "apply")
+        operations.push(request.type);
+      return replacementReply(request);
+    }, SEND_PAGE);
+    const sent = watchSent();
+    await type(box, "jane@example.com");
+    startReview(box);
+    expect(reviewKey(box, "Tab", { ctrlKey: true })).toBe(true);
+    expect(reviewKey(box, "m", { altKey: true })).toBe(true);
+    expect(reviewKey(box, "Enter", { shiftKey: true })).toBe(true);
+    if (scenario === "all kept") {
+      expect(reviewKey(box, "r")).toBe(false);
+      expect(reviewKey(box, " ")).toBe(false);
+    }
+    expect(pressEnter(box)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.value).toBe("jane@example.com");
+    expect(operations).toEqual([]);
+    expect(sent).not.toHaveBeenCalled();
+    expect(pressEnter(box)).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
+  },
+);
+
+test.each(["expired", "different marker", "edited", "settings"])(
+  "inline Apply rejects a stale preview (%s) without sending",
+  async (outcome) => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    const box = await start(
+      async (request) =>
+        request.type === "apply" ? pending : replacementReply(request),
+      SEND_PAGE,
+    );
+    const sent = watchSent();
+    await type(box, "jane@example.com");
+    startReview(box);
+    expect(reviewKey(box, "m")).toBe(false);
+    expect(pressEnter(box)).toBe(false);
+    if (outcome === "edited") await type(box, "a later draft");
+    if (outcome === "settings") await setChecking(false);
+    const token =
+      outcome === "different marker" ? "[[EMAIL_B]]" : "[[EMAIL_A]]";
+    finish(
+      outcome === "expired"
+        ? { error: "preview_expired" }
+        : {
+            saved: true,
+            applied: true,
+            replaced: 1,
+            text: token,
+            edits: [{ start: 0, end: 16, replacement: token }],
+          },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.value).toBe(
+      outcome === "edited" ? "a later draft" : "jane@example.com",
+    );
+    expect(sent).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["immediate undo", "pending undo", "edit", "failed", "clean"])(
+  "inline confirmation precedes the scan and still guards sends (%s)",
+  async (scenario) => {
+    let finish: ((value: unknown) => void) | undefined;
+    const box = await start(
+      async (request) =>
+        request.type === "scan" && request.text === "[[EMAIL_A]]"
+          ? new Promise((done) => {
+              finish = done;
+            })
+          : replacementReply(request),
+      SEND_PAGE,
+    );
+    const sent = watchSent();
+    await type(box, "jane@example.com");
+    startReview(box);
+    expect(reviewKey(box, "m")).toBe(false);
+    expect(pressEnter(box)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    const root = document.querySelector("datafog-inline-controls")!.shadowRoot!;
+    const undo = root.querySelector<HTMLButtonElement>('[data-act="undo"]')!;
+    const toast = root.querySelector<HTMLElement>(".toast")!;
+    expect(box.value).toBe("[[EMAIL_A]]");
+    expect(undo.hidden || toast.hidden).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    expect(finish).toBeDefined();
+
+    if (scenario !== "immediate undo") {
+      if (scenario === "pending undo") await vi.advanceTimersByTimeAsync(500);
+      expect(pressEnter(box)).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(finish).toBeDefined();
+      expect(toast.hidden).toBe(false);
+      expect(sent).not.toHaveBeenCalled();
+    }
+    if (scenario.endsWith("undo")) {
+      undo.click();
+      expect(box.value).toBe("jane@example.com");
+    } else if (scenario === "edit") {
+      await type(box, "a different draft");
+      expect(toast.hidden).toBe(true);
+    }
+    finish?.(
+      scenario === "failed"
+        ? { error: "scan_failed" }
+        : { enabled: true, findings: [], counts: {} },
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(sent).toHaveBeenCalledTimes(scenario === "clean" ? 1 : 0);
+    if (scenario.endsWith("undo")) {
+      expect(pressEnter(box)).toBe(false);
+      expect(panelButton("pseudonymize").textContent).toBe("Mask 1 and send");
+    }
+    if (scenario === "failed") expect(pressEnter(box)).toBe(false);
+  },
+);

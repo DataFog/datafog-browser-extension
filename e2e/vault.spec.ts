@@ -194,7 +194,7 @@ test("deleting vault data keeps the settings", async ({ extension }) => {
     .toBeUndefined();
 });
 
-test("missing automatic key preserves existing storage and still masks for good", async ({
+test("missing automatic key preserves existing storage and still allows Redact", async ({
   extension,
   chat,
   badge,
@@ -224,7 +224,7 @@ test("missing automatic key preserves existing storage and still masks for good"
   expect((await restartedBadge.state(".panel")).visible).toBe(true);
   expect((await restartedBadge.state(".dot .warn")).visible).toBe(true);
   expect((await restartedBadge.state(".dot")).title).toBe(
-    "1 found · The vault can't be opened right now",
+    "1 detail found · The vault can't be opened right now",
   );
   // Let the popup finish sliding in
   await restarted.waitForTimeout(180);
@@ -239,6 +239,7 @@ test("missing automatic key preserves existing storage and still masks for good"
     "Unavailable because the vault can't be opened right now",
   );
   await expect(restarted.locator("#prompt-textarea")).toHaveText(EMAIL);
+  expect((await restartedBadge.state(".pseudonymize")).text).toBe("Redact 1");
   await restartedBadge.click(".pseudonymize");
   await expect(restarted.locator("#prompt-textarea")).toContainText("[EMAIL]");
   await expect(restarted.locator("#prompt-textarea")).not.toContainText("@");
@@ -250,7 +251,7 @@ test("missing automatic key preserves existing storage and still masks for good"
   const panel = await extension.panel(undefined, restarted);
   await panel.locator('[data-view="vault"]').click();
   await expect(panel.locator("#vault-error")).toContainText(
-    "Everything in it stays as it was.",
+    "Your saved originals are unchanged. Redact and Keep still work.",
   );
   await expect(panel.locator("#retry-access")).toBeVisible();
   await panel.screenshot({ path: testInfo.outputPath("vault-down-panel.png") });
@@ -298,7 +299,7 @@ test("another tab expiring a preview preserves the first draft until its refresh
   await expect(other.locator("#sent-count")).toHaveText("0");
 });
 
-test("one choice controls repeated values for Replace and Redact", async ({
+test("one choice controls repeated values for Mask and Redact", async ({
   chat,
   badge,
 }) => {
@@ -312,7 +313,7 @@ test("one choice controls repeated values for Replace and Redact", async ({
   await badge.click('.preview [data-mode="keep"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)
-    .toBe("Nothing to mask");
+    .toBe("Close (no changes)");
   await badge.click('.preview [data-mode="replace"]');
   await expect
     .poll(async () => (await badge.state(".pseudonymize")).text)

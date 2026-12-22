@@ -4,17 +4,27 @@ import { welcomeSteps, welcomeTarget } from "./welcome-state";
 
 test("shows only the steps an install needs", () => {
   expect(welcomeSteps({ reload: false })).toEqual([
-    "pin",
-    "walkthrough",
+    "intro",
+    "inline",
+    "pdf",
     "entities",
     "done",
   ]);
   expect(welcomeSteps({ reload: true })).toEqual([
-    "pin",
+    "intro",
     "reload",
-    "walkthrough",
+    "inline",
+    "pdf",
     "entities",
     "done",
+  ]);
+});
+
+test("replay is independent of installation and settings", () => {
+  expect(welcomeSteps({ reload: true, replay: true })).toEqual([
+    "intro",
+    "inline",
+    "pdf",
   ]);
 });
 

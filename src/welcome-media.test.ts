@@ -15,23 +15,21 @@ afterEach(() => {
   dispose = undefined;
   vi.restoreAllMocks();
 });
-function setup(reduced = false) {
-  const root = document.getElementById("walkthrough")!;
-  const videos = Array.from(root.querySelectorAll("video"));
-  const paused = videos.map(() => true);
-  const loads = videos.map((video) =>
-    vi.spyOn(video, "load").mockImplementation(() => {}),
-  );
-  const plays = videos.map((video, index) => {
-    vi.spyOn(video, "paused", "get").mockImplementation(() => paused[index]);
-    vi.spyOn(video, "pause").mockImplementation(() => {
-      paused[index] = true;
-      video.dispatchEvent(new Event("pause"));
-    });
-    return vi.spyOn(video, "play").mockImplementation(async () => {
-      paused[index] = false;
-      video.dispatchEvent(new Event("play"));
-    });
+function setup(reduced = false, step = "intro") {
+  const root = document.querySelector<HTMLElement>(
+    `[data-step="${step}"] .clip`,
+  )!;
+  const video = root.querySelector("video")!;
+  const playback = { paused: true };
+  const load = vi.spyOn(video, "load").mockImplementation(() => {});
+  vi.spyOn(video, "paused", "get").mockImplementation(() => playback.paused);
+  vi.spyOn(video, "pause").mockImplementation(() => {
+    playback.paused = true;
+    video.dispatchEvent(new Event("pause"));
+  });
+  const play = vi.spyOn(video, "play").mockImplementation(async () => {
+    playback.paused = false;
+    video.dispatchEvent(new Event("play"));
   });
   let motionChange: () => void = vi.fn();
   const preference = {
@@ -43,79 +41,78 @@ function setup(reduced = false) {
   };
   // Only the media-query members used by the controller are relevant here.
   const controller = welcomeMedia(root, preference);
-  dispose = controller.dispose;
+  dispose = () => controller.dispose();
   return {
     root,
-    videos,
-    plays,
-    paused,
-    loads,
+    playback,
+    play,
+    video,
+    load,
     controller,
     preference,
     motionChange: () => motionChange(),
-    button: root.querySelector<HTMLButtonElement>("#demo-playback")!,
-    tabs: Array.from(
-      root.querySelectorAll<HTMLButtonElement>("[data-demo-slide]"),
-    ),
+    button: root.querySelector<HTMLButtonElement>(".playback")!,
   };
 }
 
-test("welcome clips are local silent demonstrations with captions and looping and no autoplay markup", () => {
-  const { videos, root } = setup();
-  expect(videos).toHaveLength(4);
-  videos.forEach((video) => {
-    expect(video.muted).toBe(true);
-    expect(video.loop).toBe(true);
-    expect(video.autoplay).toBe(false);
-    expect(video.getAttribute("poster")).toMatch(
-      /^assets\/onboarding\/.+\.png$/,
-    );
-    expect(video.querySelector("source")!.getAttribute("src")).toMatch(
-      /^assets\/onboarding\/.+\.webm$/,
-    );
-    expect(video.getAttribute("aria-describedby")).toBeTruthy();
-  });
-  expect(root.textContent).toContain("Mask sensitive details before you send.");
-  expect(root.textContent).toContain("The AI keeps the placeholders.");
-  expect(root.textContent).toContain("Copy your answer with details restored.");
-  expect(root.textContent).toContain(
-    "Review a local PDF and insert only the approved text.",
+test.each([
+  ["intro", "replace"],
+  ["inline", "inline"],
+  ["pdf", "upload"],
+])("%s has its own silent local clip and accessible controls", (step, name) => {
+  const { video, button } = setup(false, step);
+  expect(video.muted).toBe(true);
+  expect(video.loop).toBe(true);
+  expect(video.autoplay).toBe(false);
+  expect(video.getAttribute("poster")).toBe(`assets/onboarding/${name}.png`);
+  expect(video.querySelector("source")!.getAttribute("src")).toBe(
+    `assets/onboarding/${name}.webm`,
   );
+  expect(button.getAttribute("aria-controls")).toBe(video.id);
+  for (const attribute of ["aria-labelledby", "aria-describedby"]) {
+    expect(
+      document
+        .getElementById(video.getAttribute(attribute)!)
+        ?.textContent?.trim(),
+    ).toBeTruthy();
+  }
 });
-test("only the selected visible clip starts once and explicit pause is respected", async () => {
+test("playback only starts on its own screen and remembers Pause on Back", async () => {
   const state = setup();
-  expect(state.plays[0]).not.toHaveBeenCalled();
+  expect(state.play).not.toHaveBeenCalled();
   state.controller.setVisible(true);
   await Promise.resolve();
-  expect(state.plays[0]).toHaveBeenCalledOnce();
+  expect(state.play).toHaveBeenCalledOnce();
   expect(state.button.textContent).toBe("Pause demonstration");
   state.button.click();
-  expect(state.paused[0]).toBe(true);
+  expect(state.video.paused).toBe(true);
   expect(state.button.textContent).toBe("Play demonstration");
-  state.controller.setVisible(true);
-  expect(state.plays[0]).toHaveBeenCalledOnce();
-  state.tabs[1].click();
-  await Promise.resolve();
-  expect(state.paused[0]).toBe(true);
-  expect(state.plays[1]).toHaveBeenCalledOnce();
-  expect(state.plays[2]).not.toHaveBeenCalled();
-  expect(state.button.getAttribute("aria-controls")).toBe(
-    "demo-originals-video",
-  );
   state.controller.setVisible(false);
-  expect(state.paused.every(Boolean)).toBe(true);
+  state.controller.setVisible(true);
+  expect(state.play).toHaveBeenCalledOnce();
+  state.button.click();
+  await Promise.resolve();
+  expect(state.video.paused).toBe(false);
+  state.controller.setVisible(false);
+  expect(state.video.paused).toBe(true);
 });
-test("reduced motion starts with posters and allows only explicit playback", async () => {
+test("reduced motion starts with posters and allows explicit playback", async () => {
   const state = setup(true);
   state.controller.setVisible(true);
-  state.tabs[1].click();
-  expect(state.plays.every((play) => play.mock.calls.length === 0)).toBe(true);
+  expect(state.play).not.toHaveBeenCalled();
   state.button.click();
   await Promise.resolve();
-  expect(state.plays[1]).toHaveBeenCalledOnce();
-  expect(state.button.textContent).toBe("Pause demonstration");
+  expect(state.video.paused).toBe(false);
   state.button.click();
-  expect(state.paused[1]).toBe(true);
+  expect(state.video.paused).toBe(true);
+});
+test("hidden pages stop playback", async () => {
+  const state = setup();
+  state.controller.setVisible(true);
+  await Promise.resolve();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(state.video.paused).toBe(true);
 });
 test("turning reduced motion on pauses playback and restores poster state", async () => {
   const state = setup();
@@ -123,133 +120,55 @@ test("turning reduced motion on pauses playback and restores poster state", asyn
   await Promise.resolve();
   state.preference.matches = true;
   state.motionChange();
-  expect(state.paused.every(Boolean)).toBe(true);
-  state.loads.forEach((load) => expect(load).toHaveBeenCalledOnce());
+  expect(state.video.paused).toBe(true);
+  expect(state.load).toHaveBeenCalledOnce();
   state.preference.matches = false;
   state.motionChange();
-  expect(state.plays[0]).toHaveBeenCalledOnce();
-});
-test("keyboard slide dots select one clip and hidden pages stop playback", async () => {
-  const state = setup();
-  state.controller.setVisible(true);
-  state.tabs[0].focus();
-  state.tabs[0].dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "ArrowRight",
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-  await Promise.resolve();
-  expect(document.activeElement).toBe(state.tabs[1]);
-  expect(state.tabs[1].getAttribute("aria-current")).toBe("true");
-  expect(state.tabs[0].tabIndex).toBe(-1);
-  expect(
-    state.root.querySelector<HTMLElement>('[data-demo-panel="replace"]')!
-      .hidden,
-  ).toBe(true);
-  vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-  document.dispatchEvent(new Event("visibilitychange"));
-  expect(state.paused.every(Boolean)).toBe(true);
+  expect(state.play).toHaveBeenCalledOnce();
 });
 test("a late play promise cannot restart a hidden clip and failures keep readable fallback", async () => {
   const state = setup();
   let finish!: () => void;
-  state.plays[0].mockImplementationOnce(
+  state.play.mockImplementationOnce(
     () =>
       new Promise<void>((resolve) => {
         finish = resolve;
       }),
   );
   state.controller.setVisible(true);
-  state.tabs[1].click();
+  state.controller.setVisible(false);
   finish();
   await Promise.resolve();
-  expect(state.paused[0]).toBe(true);
-  state.plays[1].mockRejectedValueOnce(new Error("media unavailable"));
-  state.button.click();
-  state.button.click();
+  expect(state.video.paused).toBe(true);
+  state.play.mockRejectedValueOnce(new Error("media unavailable"));
+  state.controller.setVisible(true);
   await Promise.resolve();
-  expect(state.root.querySelector("#demo-status")!.textContent).toContain(
-    "preview and caption",
+  expect(state.root.querySelector('[role="status"]')!.textContent).toContain(
+    "follow the preview",
   );
-  expect(state.root.querySelector("figcaption")!.textContent).toContain(
-    "Mask sensitive",
+  expect(state.root.querySelector("figcaption")!.textContent?.trim()).toBe(
+    "Play demonstration",
   );
 });
 
 test("a late earlier play does not cancel a newer explicit play of the same clip", async () => {
   const state = setup();
   let finish!: () => void;
-  state.plays[0].mockImplementationOnce(
+  state.play.mockImplementationOnce(
     () =>
       new Promise<void>((resolve) => {
-        state.paused[0] = false;
+        state.playback.paused = false;
         finish = resolve;
       }),
   );
   state.controller.setVisible(true);
   state.button.click();
-  expect(state.paused[0]).toBe(true);
+  expect(state.video.paused).toBe(true);
   state.button.click();
   await Promise.resolve();
-  expect(state.paused[0]).toBe(false);
+  expect(state.video.paused).toBe(false);
   finish();
   await Promise.resolve();
-  expect(state.paused[0]).toBe(false);
+  expect(state.video.paused).toBe(false);
   expect(state.button.textContent).toBe("Pause demonstration");
-});
-
-test("arrows wrap manually while looping never advances the slide", async () => {
-  const state = setup();
-  state.controller.setVisible(true);
-  state.root.querySelector<HTMLButtonElement>("#demo-prev")!.click();
-  await Promise.resolve();
-  expect(state.tabs[3].getAttribute("aria-current")).toBe("true");
-  expect(state.root.querySelector("#demo-position")!.textContent).toBe("4 / 4");
-  expect(state.paused[0]).toBe(true);
-  state.videos[3].dispatchEvent(new Event("ended"));
-  expect(state.tabs[3].getAttribute("aria-current")).toBe("true");
-  state.root.querySelector<HTMLButtonElement>("#demo-next")!.click();
-  expect(state.tabs[0].getAttribute("aria-current")).toBe("true");
-  expect(state.root.querySelector("#demo-position")!.textContent).toBe("1 / 4");
-  expect(state.root.querySelectorAll("figcaption.sr")).toHaveLength(4);
-  expect(state.root.querySelector('[role="tab"]')).toBeNull();
-  expect(state.button.querySelector("svg")).not.toBeNull();
-  expect(state.button.querySelector(".sr")!.textContent).toBe(
-    "Pause demonstration",
-  );
-});
-
-test("keyboard End selects the upload poster under reduced motion and Home returns to the first clip", async () => {
-  const state = setup(true);
-  state.controller.setVisible(true);
-  state.tabs[0].focus();
-  state.tabs[0].dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "End",
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-  expect(document.activeElement).toBe(state.tabs[3]);
-  expect(state.tabs[3].getAttribute("aria-current")).toBe("true");
-  expect(state.root.querySelector("#demo-position")!.textContent).toBe("4 / 4");
-  expect(state.plays.every((play) => play.mock.calls.length === 0)).toBe(true);
-  state.button.click();
-  await Promise.resolve();
-  expect(state.plays[3]).toHaveBeenCalledOnce();
-  expect(state.button.getAttribute("aria-controls")).toBe("demo-upload-video");
-  state.tabs[3].dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "Home",
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-  expect(document.activeElement).toBe(state.tabs[0]);
-  expect(state.paused.every(Boolean)).toBe(true);
-  expect(
-    state.root.querySelectorAll("figcaption:not(.sr), figure > p:not(.sr)"),
-  ).toHaveLength(0);
 });

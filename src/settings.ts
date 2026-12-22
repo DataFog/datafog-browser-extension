@@ -137,6 +137,8 @@ export interface Settings {
   denylist: string[];
   /** Hold a send until the user has chosen what to do about found values. */
   blockSends: boolean;
+  /** Enable the shortcut to start review and the review keys in chat. */
+  keyboardShortcuts: boolean;
   /** Replace findings in pasted text automatically, only when explicitly enabled. */
   autoReplaceOnPaste: boolean;
 }
@@ -149,6 +151,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowlist: [],
   denylist: [],
   blockSends: false,
+  keyboardShortcuts: true,
   autoReplaceOnPaste: false,
 };
 
@@ -282,6 +285,7 @@ export function normalizeSettings(saved: Partial<Settings>): Settings {
     ...saved,
     off,
     detector: saved.detector === "cnn" ? "cnn" : "rampart",
+    keyboardShortcuts: saved.keyboardShortcuts !== false,
     autoReplaceOnPaste: saved.autoReplaceOnPaste === true,
   };
 }

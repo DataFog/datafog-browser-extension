@@ -23,6 +23,7 @@ import {
   toError,
   type OffscreenRequest,
   type PanelNotice,
+  type PreviewResponse,
   type Request,
 } from "./messages";
 import { documentScanner } from "./document-scan";
@@ -48,7 +49,11 @@ const openCnn = () =>
     // Its Worker loads from Core's own unbundled files
     workerUrl: chrome.runtime.getURL("datafog/wasm/cnn/worker.js"),
   });
-const openRampart = () => RampartSession.open();
+// The draft check running now, which a newer one for its tab can stop
+let activeScan:
+  { message: OffscreenRequest; controller: AbortController } | undefined;
+const openRampart = () =>
+  RampartSession.open(() => activeScan?.controller.signal);
 const model = new ModelScanner(openRampart);
 // A draft DataFog just masked reuses the model's findings
 const maskedEdits = new MaskedEdits(model.scan, () => !model.unavailable);
@@ -296,6 +301,8 @@ function isPreferences(value: unknown): value is Preferences {
     settings.denylist.every((item) => typeof item === "string") &&
     "blockSends" in settings &&
     typeof settings.blockSends === "boolean" &&
+    (!("keyboardShortcuts" in settings) ||
+      typeof settings.keyboardShortcuts === "boolean") &&
     (!("autoReplaceOnPaste" in settings) ||
       typeof settings.autoReplaceOnPaste === "boolean")
   );
@@ -425,7 +432,10 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
           maskOnly: true,
         };
       }
-      const checked = await checkFindings(request.text, settings, scanner);
+      const checked =
+        request.type === "select" && request.previewOnly === true
+          ? undefined
+          : await checkFindings(request.text, settings, scanner);
       const preview =
         request.type === "select"
           ? maskOnly.select(
@@ -442,15 +452,19 @@ async function handleWithoutVault(message: OffscreenRequest): Promise<unknown> {
               version,
               request.keep,
             );
-      return {
+      const reservation: PreviewResponse = {
         seq: request.seq,
         enabled: true,
-        counts: checked.counts,
-        unresolved: unresolvedSpans(checked.unresolved),
         ...preview,
         policyVersion: version,
-        blockSends: blockingSends(settings),
         maskOnly: true,
+      };
+      if (!checked) return reservation;
+      return {
+        ...reservation,
+        counts: checked.counts,
+        unresolved: unresolvedSpans(checked.unresolved),
+        blockSends: blockingSends(settings),
       };
     }
     case "apply":
@@ -650,12 +664,23 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
               request.redact,
             )
         : { findings: [] };
+      const reservation: PreviewResponse = {
+        seq: request.seq,
+        enabled: settings.enabled,
+        ...preview,
+        policyVersion: version,
+      };
+      // Inline Apply needs the validated reservation only. The badge and
+      // post-edit scan still need fresh counts and unresolved findings.
+      if (request.type === "select" && request.previewOnly === true) {
+        result = reservation;
+        break;
+      }
       const checked = settings.enabled
         ? await checkFindings(request.text, settings, scanner)
         : { counts: {}, unresolved: [] };
       result = {
-        seq: request.seq,
-        enabled: settings.enabled,
+        ...reservation,
         counts: checked.counts,
         unresolved: settings.enabled
           ? unresolvedSpans([
@@ -664,8 +689,6 @@ async function handle(message: OffscreenRequest): Promise<unknown> {
             ])
           : [],
         modelUnavailable: settings.enabled && model.unavailable,
-        ...preview,
-        policyVersion: version,
         blockSends: blockingSends(settings),
       };
       break;
@@ -805,8 +828,9 @@ let queue: Promise<unknown> = Promise.resolve();
 const latestScans = new Map<number, OffscreenRequest>();
 
 /**
- * Whether a newer check for the same tab arrived while this one waited. The
- * badge only shows the newest answer, so an older check needn't run.
+ * Whether a newer check for the same tab arrived while this one waited or
+ * ran. The badge only shows the newest answer, so an older check needn't
+ * start or finish.
  *
  * @param message The forwarded request.
  * @returns True if a newer check replaces it.
@@ -845,6 +869,10 @@ chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | Request | PanelNotice, _sender, respond) => {
     if (!("target" in message) || message.target !== "offscreen") return false;
     const answered = noteScan(message);
+    // Stop the check that's running if this one replaces it, never a commit
+    // or another tab's check
+    if (activeScan && superseded(activeScan.message))
+      activeScan.controller.abort();
     const pending = queue
       .then(() => {
         const { request } = message;
@@ -859,17 +887,24 @@ chrome.runtime.onMessage.addListener(
           "tabId" in request && typeof request.tabId === "number"
             ? request.tabId
             : undefined;
+        if (request.type === "scan")
+          activeScan = { message, controller: new AbortController() };
         return handle(message);
       })
       .finally(() => {
+        activeScan = undefined;
         draftScan.clear();
         answered();
       });
     queue = pending.catch(() => {});
     pending.then(respond, (error) => {
       const response = toError(error);
-      // The code only: an error's message can quote prompt text
-      console.warn(`datafog ${message.request.type} failed: ${response.error}`);
+      // The code only: an error's message can quote prompt text. A check
+      // replaced by a newer one didn't fail.
+      if (response.error !== "scan_superseded")
+        console.warn(
+          `datafog ${message.request.type} failed: ${response.error}`,
+        );
       respond(response);
     });
     return true;
