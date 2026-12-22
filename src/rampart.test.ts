@@ -181,8 +181,8 @@ test("rejects immediately when scanning a closed RampartSession", async () => {
  *
  * @param answer The spans the model finds in a text, or null to never answer.
  * @param activeSignal Gives the signal that stops the check running now.
- * @returns The session, every text the model was given, and when it was told
- *   to forget or stop.
+ * @returns The session, every text the model was given and its tab, and which
+ *   tabs and reads it was told to forget or stop.
  */
 async function sessionAnswering(
   answer: (text: string) => Span[] | null,
@@ -190,26 +190,33 @@ async function sessionAnswering(
 ): Promise<{
   session: RampartSession;
   seen: string[];
-  forgets: number[];
+  tabs: (number | undefined)[];
+  forgets: (number | undefined)[];
   cancels: number[];
 }> {
   const seen: string[] = [];
-  const forgets: number[] = [];
+  const tabs: (number | undefined)[] = [];
+  const forgets: (number | undefined)[] = [];
   const cancels: number[] = [];
   class FakeWorker extends EventTarget {
     postMessage(
       data:
-        { id: number; text: string } | { forget: true } | { cancel: number },
+        | { id: number; text: string; tab?: number }
+        | { forget: true; tab?: number }
+        | { cancel: number },
     ) {
       if ("forget" in data) {
-        forgets.push(seen.length);
+        forgets.push(data.tab);
         return;
       }
       if ("cancel" in data) {
         cancels.push(data.cancel);
         return;
       }
-      if (data.id > 0) seen.push(data.text);
+      if (data.id > 0) {
+        seen.push(data.text);
+        tabs.push(data.tab);
+      }
       const spans = data.id === 0 ? [] : answer(data.text);
       if (!spans) return;
       queueMicrotask(() =>
@@ -225,18 +232,28 @@ async function sessionAnswering(
     runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
   });
   const session = await RampartSession.open(activeSignal);
-  return { session, seen, forgets, cancels };
+  return { session, seen, tabs, forgets, cancels };
 }
 
 test("tells the model's Worker to forget what it read", async () => {
   const { session, forgets } = await sessionAnswering(() => []);
+  session.forget(7);
   session.forget();
-  expect(forgets).toEqual([0]);
+  expect(forgets).toEqual([7, undefined]);
 
   // A closed Worker has nothing left to forget
   session.close();
   session.forget();
-  expect(forgets).toEqual([0]);
+  expect(forgets).toEqual([7, undefined]);
+});
+
+test("tells the Worker whose draft both reads are from", async () => {
+  const { session, tabs } = await sessionAnswering((input) =>
+    input.includes("Ann") ? [span(input, "Ann", "GIVEN_NAME")] : [],
+  );
+  await session.scan("Ann", { entities: ["PERSON"] }, 7);
+  await session.scan("Ann", { entities: ["PERSON"] });
+  expect(tabs).toEqual([7, 7, undefined, undefined]);
 });
 
 test("finds in one check what the model sees only once other values are hidden", async () => {

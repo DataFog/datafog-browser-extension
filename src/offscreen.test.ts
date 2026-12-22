@@ -1,6 +1,6 @@
 /** The offscreen boundary serializes encrypted state and fails closed. */
 import { beforeEach, expect, test, vi } from "vitest";
-import { checkFindings, workspaceFindings } from "./detect";
+import { checkFindings, maskFindings, workspaceFindings } from "./detect";
 import type { OffscreenRequest, PdfFinding, Request } from "./messages";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
@@ -843,16 +843,56 @@ test("runs both draft checks when they arrive out of order", async () => {
  * Check a draft the way the badge does.
  *
  * @param text The draft.
+ * @param tabId The tab it's in.
  */
-async function check(text: string): Promise<void> {
+async function check(text: string, tabId?: number): Promise<void> {
   vi.mocked(checkFindings).mockImplementationOnce(
     async (draft, { entities, denylist }, scanner) => {
       await scanner(draft, entities, denylist);
       return { counts: {}, unresolved: [] };
     },
   );
-  await forward({ type: "scan", seq: 1, text });
+  await forward({ type: "scan", seq: 1, text, tabId });
 }
+
+test("tells the model which tab's draft to forget", async () => {
+  await check("Ann", 7);
+  expect(state.modelScan).toHaveBeenCalledWith(
+    "Ann",
+    expect.any(Array),
+    expect.any(Array),
+    7,
+  );
+  await forward({ type: "forget-draft", tabId: 7 });
+  expect(state.modelForget.mock.calls).toEqual([[7]]);
+});
+
+test("reads a PDF without a tab, so nothing in it is kept", async () => {
+  state.access.mockRejectedValueOnce(
+    Object.assign(new Error(), { code: "vault_key_missing" }),
+  );
+  vi.mocked(maskFindings).mockImplementationOnce(
+    async (text, { entities, denylist }, scanner) => {
+      await scanner(text, entities, denylist);
+      return { findings: [], unresolved: [] };
+    },
+  );
+  await forward({
+    type: "pdf-scan",
+    text: "Bob",
+    draft: {
+      tabId: 7,
+      url: "https://chatgpt.com/",
+      text: "",
+      revision: 1,
+      documentId: "doc",
+    },
+  });
+  const calls: unknown[][] = state.modelScan.mock.calls;
+  const reads = calls.filter(([text]) => text === "Bob");
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every((call) => call[3] === undefined)).toBe(true);
+});
 
 test("reuses the model's findings for a masked draft until it's forgotten", async () => {
   await check("Ann");

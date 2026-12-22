@@ -23,11 +23,13 @@ export function indexedClassifier(
   );
 }
 
-/** How many windows' answers the model's Worker keeps. */
+/** How many windows' answers the model's Worker keeps for each tab. */
 export const CACHED_WINDOWS = 64;
 
-/** A classifier that keeps its answers until told to forget them. */
-export type CachedClassifier = TokenClassifier & { clear(): void };
+/** How many tabs it keeps answers for. */
+export const CACHED_TABS = 8;
+
+type Answer = Awaited<ReturnType<TokenClassifier>>;
 
 /**
  * Keep the model's answer for each window of text it reads. Rampart reads
@@ -36,20 +38,20 @@ export type CachedClassifier = TokenClassifier & { clear(): void };
  * gives the same answer for the same text, so nothing found changes.
  *
  * @param classifier The model.
+ * @param answers Where to keep the answers, by a hash of the window's text.
  * @param size How many windows to keep, dropping the least recently used.
- * @returns The classifier, with `clear` to forget every answer.
+ * @returns The classifier.
  */
-export function cachedClassifier(
+function cachedClassifier(
   classifier: TokenClassifier,
-  size = CACHED_WINDOWS,
-): CachedClassifier {
-  type Answer = Awaited<ReturnType<TokenClassifier>>;
-  const answers = new Map<string, Answer>();
+  answers: Map<string, Answer>,
+  size: number,
+): TokenClassifier {
   const classify = async (
     text: string,
     options?: Parameters<TokenClassifier>[1],
   ): Promise<Answer> => {
-    const key = JSON.stringify([text, options ?? null]);
+    const key = await hash(JSON.stringify([text, options ?? null]));
     const kept = answers.get(key);
     // Reinserted so the least recently used comes first
     answers.delete(key);
@@ -61,6 +63,62 @@ export function cachedClassifier(
   return Object.assign(classify, {
     countTokens: classifier.countTokens,
     tokenize: classifier.tokenize,
-    clear: () => answers.clear(),
   });
+}
+
+/**
+ * The SHA-256 of some text, to recognize it without keeping it.
+ *
+ * @param text The text.
+ * @returns The hash.
+ */
+async function hash(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return new Uint8Array(digest).join();
+}
+
+/** Keeps the model's answers for each tab apart, until told to forget them. */
+export class TabAnswers {
+  private readonly tabs = new Map<number, Map<string, Answer>>();
+
+  /**
+   * @param classifier The model.
+   * @param windows How many windows to keep for each tab.
+   * @param size How many tabs to keep, dropping the least recently used.
+   */
+  constructor(
+    private readonly classifier: TokenClassifier,
+    private readonly windows = CACHED_WINDOWS,
+    private readonly size = CACHED_TABS,
+  ) {}
+
+  /**
+   * The model, reusing its answers for a tab's draft.
+   *
+   * @param tab The tab, or undefined to keep nothing, as for a PDF.
+   * @returns The classifier.
+   */
+  for(tab?: number): TokenClassifier {
+    if (tab === undefined) return this.classifier;
+    const answers = this.tabs.get(tab) ?? new Map<string, Answer>();
+    // Reinserted so the least recently used comes first
+    this.tabs.delete(tab);
+    this.tabs.set(tab, answers);
+    if (this.tabs.size > this.size)
+      this.tabs.delete(this.tabs.keys().next().value!);
+    return cachedClassifier(this.classifier, answers, this.windows);
+  }
+
+  /**
+   * Forget a tab's answers.
+   *
+   * @param tab The tab, or undefined for every tab.
+   */
+  forget(tab?: number): void {
+    if (tab === undefined) this.tabs.clear();
+    else this.tabs.delete(tab);
+  }
 }

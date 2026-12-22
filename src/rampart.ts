@@ -204,7 +204,19 @@ export class RampartSession implements ModelSession {
       throw error;
     }
   }
-  private request(text: string, signal?: AbortSignal): Promise<Span[]> {
+  /**
+   * Have the Worker read some text.
+   *
+   * @param text The text.
+   * @param signal Stops the read.
+   * @param tab The tab whose draft it's from, if its answers can be reused.
+   * @returns What the model found.
+   */
+  private request(
+    text: string,
+    signal?: AbortSignal,
+    tab?: number,
+  ): Promise<Span[]> {
     if (this.status !== "ready")
       return Promise.reject(new Error("rampart_failed"));
     const id = this.sequence++;
@@ -221,12 +233,13 @@ export class RampartSession implements ModelSession {
       const timer = setTimeout(() => this.fail(), 120_000);
       this.pending.set(id, { resolve, reject, timer });
       signal?.addEventListener("abort", cancel);
-      this.worker.postMessage({ id, text }, []);
+      this.worker.postMessage({ id, text, tab }, []);
     }).finally(() => signal?.removeEventListener("abort", cancel));
   }
   async scan(
     text: string,
     config: ScanConfig,
+    tab?: number,
   ): Promise<{ findings: Finding[] }> {
     // Both reads stop with the check they're for
     const signal = this.activeSignal?.();
@@ -244,7 +257,9 @@ export class RampartSession implements ModelSession {
     const hidden: Finding["utf16Range"][] = [];
     const found: Finding[] = [];
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      const spans = (await this.request(blank(text, hidden), signal)).filter(
+      const spans = (
+        await this.request(blank(text, hidden), signal, tab)
+      ).filter(
         (span) =>
           !hidden.some(
             (range) => span.start < range.end && span.end > range.start,
@@ -263,9 +278,14 @@ export class RampartSession implements ModelSession {
     }
     return { findings: [...rules, ...found] };
   }
-  /** Forget the drafts the model read, which its Worker keeps to read faster. */
-  forget(): void {
-    if (this.status === "ready") this.worker.postMessage({ forget: true }, []);
+  /**
+   * Forget what the Worker keeps to read a tab's draft faster.
+   *
+   * @param tab The tab, or undefined for every tab.
+   */
+  forget(tab?: number): void {
+    if (this.status === "ready")
+      this.worker.postMessage({ forget: true, tab }, []);
   }
   private fail(): void {
     this.status = "error";

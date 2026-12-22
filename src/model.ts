@@ -13,12 +13,22 @@ export class ScanSuperseded extends Error {
   readonly code = "scan_superseded";
 }
 
+/** A scanner that can be told which tab's draft it reads. */
+export type DraftScanner = (
+  ...args: [...Parameters<Scanner>, tab?: number]
+) => ReturnType<Scanner>;
+
 /** What the scanner needs from Core's CnnSession. */
 export interface ModelSession {
   readonly status: string;
-  scan(text: string, config: ScanConfig): Promise<{ findings: Finding[] }>;
-  /** Forget any drafts it keeps, if it keeps any. */
-  forget?(): void;
+  /** The tab says whose draft the text is, if what's read can be kept. */
+  scan(
+    text: string,
+    config: ScanConfig,
+    tab?: number,
+  ): Promise<{ findings: Finding[] }>;
+  /** Forget a tab's draft, or every one, if it keeps any. */
+  forget?(tab?: number): void;
   close(): void;
 }
 
@@ -86,10 +96,11 @@ export class ModelScanner {
    * @param text The prompt.
    * @param entities The types to find.
    * @param deny Phrases to always find.
+   * @param tab The tab whose draft it is, or undefined to keep nothing.
    * @returns What Core found.
    */
-  readonly scan: Scanner = (text, entities, deny = []) => {
-    const next = this.queue.then(() => this.run(text, entities, deny));
+  readonly scan: DraftScanner = (text, entities, deny = [], tab) => {
+    const next = this.queue.then(() => this.run(text, entities, deny, tab));
     this.queue = next.catch(() => {});
     return next;
   };
@@ -101,12 +112,14 @@ export class ModelScanner {
    * @param text The prompt.
    * @param entities The types to find.
    * @param deny Phrases to always find.
+   * @param tab The tab whose draft it is, if any.
    * @returns What Core found.
    */
   private async run(
     text: string,
     entities: string[],
     deny: string[],
+    tab: number | undefined,
   ): Promise<Finding[]> {
     if (!needsModel(entities)) {
       // Free the model's Worker while names and addresses are off
@@ -121,7 +134,7 @@ export class ModelScanner {
     }
     try {
       const session = await this.ready();
-      const result = await session.scan(text, scanConfig(entities, deny));
+      const result = await session.scan(text, scanConfig(entities, deny), tab);
       this.down = false;
       return result.findings;
     } catch (error) {
@@ -150,10 +163,14 @@ export class ModelScanner {
     return this.session;
   }
 
-  /** Have the session forget any drafts it keeps. */
-  forget(): void {
+  /**
+   * Have the session forget a draft it keeps.
+   *
+   * @param tab The tab it was in, or undefined for every tab.
+   */
+  forget(tab?: number): void {
     void this.session?.then(
-      (session) => session.forget?.(),
+      (session) => session.forget?.(tab),
       () => {},
     );
   }

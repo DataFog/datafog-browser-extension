@@ -57,6 +57,17 @@ const openRampart = () =>
 const model = new ModelScanner(openRampart);
 // A draft DataFog just masked reuses the model's findings
 const maskedEdits = new MaskedEdits(model.scan, () => !model.unavailable);
+
+/**
+ * Forget a draft that's gone, and what the model read in it.
+ *
+ * @param tab The tab it was in, or undefined for every tab.
+ */
+function forgetDraft(tab?: number): void {
+  maskedEdits.forget(tab);
+  model.forget(tab);
+}
+
 // A draft's review and its counts use the same scan
 const draftScan = new ScanOnce(maskedEdits.scan);
 const scanDocument = documentScanner(model.scan);
@@ -127,10 +138,7 @@ const host = new VaultHost({
     chrome.runtime.sendMessage(notice).catch(() => {});
   },
   // A locked vault keeps no draft around
-  locked: () => {
-    maskedEdits.forget();
-    model.forget();
-  },
+  locked: () => forgetDraft(),
 });
 
 // The badge and Redact skip values remembered as not sensitive, while unlocked
@@ -873,20 +881,20 @@ chrome.runtime.onMessage.addListener(
     // or another tab's check
     if (activeScan && superseded(activeScan.message))
       activeScan.controller.abort();
+    const { request } = message;
+    // Which tab's draft it's about
+    const tab =
+      "tabId" in request && typeof request.tabId === "number"
+        ? request.tabId
+        : undefined;
     const pending = queue
       .then(() => {
-        const { request } = message;
         if (superseded(message)) return { error: "scan_superseded" };
         if (request.type === "forget-draft") {
-          maskedEdits.forget(request.tabId);
-          model.forget();
+          forgetDraft(tab);
           return { cleared: true };
         }
-        // Which tab a draft the model checks now belongs to
-        maskedEdits.tab =
-          "tabId" in request && typeof request.tabId === "number"
-            ? request.tabId
-            : undefined;
+        maskedEdits.tab = tab;
         if (request.type === "scan")
           activeScan = { message, controller: new AbortController() };
         return handle(message);
