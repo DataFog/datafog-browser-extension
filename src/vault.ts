@@ -96,6 +96,8 @@ export interface VaultDeps<V extends Vault> {
   deleteStore: (name: string) => Promise<void>;
   /** Tell an open side panel to show the new status. */
   notify: () => void;
+  /** Called each time the vault locks. */
+  locked?: () => void;
 }
 
 /** A prepared review, waiting for approval in the side panel. */
@@ -937,6 +939,7 @@ export class VaultHost<V extends Vault = Vault> {
     manual = false,
   ): Promise<VaultStatus> {
     clearTimeout(this.idle);
+    this.deps.locked?.();
     if (manual && this.deps.devices.rememberedUntil(this.deps.now()))
       await this.deps.devices.setPaused(true);
     this.drop();

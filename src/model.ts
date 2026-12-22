@@ -12,6 +12,8 @@ import { MODEL_ENTITIES } from "./settings";
 export interface ModelSession {
   readonly status: string;
   scan(text: string, config: ScanConfig): Promise<{ findings: Finding[] }>;
+  /** Forget any drafts it keeps, if it keeps any. */
+  forget?(): void;
   close(): void;
 }
 
@@ -139,6 +141,14 @@ export class ModelScanner {
     current?.close();
     this.session = this.open();
     return this.session;
+  }
+
+  /** Have the session forget any drafts it keeps. */
+  forget(): void {
+    void this.session?.then(
+      (session) => session.forget?.(),
+      () => {},
+    );
   }
 
   /** Close the session, if there is one. */

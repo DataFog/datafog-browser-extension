@@ -130,7 +130,15 @@ export function projectDocumentFinding(
   return ranges.map((range) => sourceFinding(text, finding, range));
 }
 
-function sourceFinding(
+/**
+ * A finding moved to another range of the text, with every range in step.
+ *
+ * @param text The text.
+ * @param finding The finding.
+ * @param range Its new UTF-16 range.
+ * @returns The finding at that range.
+ */
+export function sourceFinding(
   text: string,
   finding: Finding,
   range: Finding["utf16Range"],

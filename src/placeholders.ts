@@ -5,6 +5,9 @@ interface Range {
   end: number;
 }
 
+/** DataFog's own markers, such as [[EMAIL_7KQ4ZM]], and labels, such as [EMAIL]. */
+export const PLACEHOLDER = /\[\[[A-Z][A-Z_]*_[A-Z0-9]+\]\]|\[[A-Z][A-Z_]*\]/g;
+
 /** Not a word character, so it ends a neighboring value as a bracket would. */
 const FILLER = "~";
 

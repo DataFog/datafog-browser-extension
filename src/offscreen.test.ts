@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   unresolvedIn: vi.fn((_text: string): unknown[] => []),
   modelDown: false,
   modelScan: vi.fn(async () => []),
+  modelForget: vi.fn(),
+  locked: undefined as (() => void) | undefined,
   findings: undefined as
     ((text: string, settings: Settings) => Promise<unknown>) | undefined,
   forget: vi.fn(async () => {}),
@@ -65,6 +67,7 @@ vi.mock("@datafog/wasm/cnn", () => ({ CnnSession: { open: vi.fn() } }));
 vi.mock("./model", () => ({
   ModelScanner: class {
     scan = state.modelScan;
+    forget = state.modelForget;
     selectModel = vi.fn(async () => {});
     get unavailable() {
       return state.modelDown;
@@ -88,8 +91,12 @@ vi.mock("./device", () => ({
 }));
 vi.mock("./vault", () => ({
   VaultHost: class {
-    constructor(deps: { findings: typeof state.findings }) {
+    constructor(deps: {
+      findings: typeof state.findings;
+      locked: typeof state.locked;
+    }) {
       state.findings = deps.findings;
+      state.locked = deps.locked;
     }
     automaticAccess = state.access;
     deleteVault = state.deleteVault;
@@ -705,8 +712,8 @@ test("reports values set aside by detection and by the review, alongside the res
 });
 
 test("scans a draft once for both its review and its counts", async () => {
-  const text = "Ann";
   for (const scans of [1, 2]) {
+    const text = scans === 1 ? "Ann" : "Bob";
     vi.mocked(workspaceFindings).mockImplementationOnce(
       async (draft, { entities, denylist }, scanner) => {
         await scanner(draft, entities, denylist);
@@ -725,9 +732,81 @@ test("scans a draft once for both its review and its counts", async () => {
     });
     await forward({ type: "scan", seq: scans, text });
     expect(workspaceFindings).toHaveBeenCalledTimes(scans);
-    // Nothing is kept for the next request, even for the same text
     expect(state.modelScan).toHaveBeenCalledTimes(scans);
   }
+});
+
+/**
+ * Check a draft from a tab.
+ *
+ * @param tabId The tab.
+ * @param seq The check's number in that tab.
+ * @returns The answer.
+ */
+function scan(tabId: number, seq: number): Promise<unknown> {
+  return forward({ type: "scan", seq, text: `Ann ${seq}`, tabId });
+}
+
+test("skips a tab's draft check once a newer one arrives", async () => {
+  const answers = await Promise.all([
+    scan(7, 1),
+    scan(7, 2),
+    scan(8, 1),
+    scan(7, 3),
+  ]);
+
+  expect(answers[0]).toEqual({ error: "scan_superseded" });
+  expect(answers[1]).toEqual({ error: "scan_superseded" });
+  expect(answers[2]).not.toHaveProperty("error");
+  expect(answers[3]).not.toHaveProperty("error");
+  expect(state.preview).toHaveBeenCalledTimes(2);
+});
+
+test("runs both draft checks when they arrive out of order", async () => {
+  const answers = await Promise.all([
+    forward({ type: "scan", seq: 5, text: "Ann", tabId: 7 }),
+    forward({ type: "scan", seq: 4, text: "An", tabId: 7 }),
+  ]);
+
+  expect(answers.filter((answer) => "error" in Object(answer))).toEqual([]);
+  expect(state.preview).toHaveBeenCalledTimes(2);
+});
+
+/**
+ * Check a draft the way the badge does.
+ *
+ * @param text The draft.
+ */
+async function check(text: string): Promise<void> {
+  vi.mocked(checkFindings).mockImplementationOnce(
+    async (draft, { entities, denylist }, scanner) => {
+      await scanner(draft, entities, denylist);
+      return { counts: {}, unresolved: [] };
+    },
+  );
+  await forward({ type: "scan", seq: 1, text });
+}
+
+test("reuses the model's findings for a masked draft until it's forgotten", async () => {
+  await check("Ann");
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledOnce();
+
+  expect(await forward({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(state.modelForget).toHaveBeenCalledOnce();
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledTimes(2);
+});
+
+test("forgets the masked draft and the model's reads when the vault locks", async () => {
+  await check("Ann");
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledOnce();
+
+  state.locked?.();
+  expect(state.modelForget).toHaveBeenCalledOnce();
+  await check("[[PERSON_AB12CD]]");
+  expect(state.modelScan).toHaveBeenCalledTimes(2);
 });
 
 test("says when names and addresses weren't checked because the model is down", async () => {

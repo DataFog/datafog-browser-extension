@@ -93,6 +93,18 @@ function isStorageResponse<T>(
   );
 }
 
+/**
+ * Tell the offscreen document a tab's draft is gone: sent, emptied, or left
+ * behind by its page. Doesn't open the document just for this.
+ *
+ * @param tabId The tab, if known.
+ * @returns What the offscreen document answered.
+ */
+async function forgetDraft(tabId?: number): Promise<unknown> {
+  if (!(await chrome.offscreen.hasDocument())) return { cleared: true };
+  return forwardVault({ type: "forget-draft", tabId });
+}
+
 async function forwardVault<T>(
   request: VaultRequest | OffscreenRequest["request"],
   host?: string,
@@ -373,6 +385,7 @@ async function handle(
     );
   }
   if (request.type === "settings-get") return forwardVault(request, host);
+  if (request.type === "forget-draft") return forgetDraft(tabId);
   if (request.type === "always-flag") return savePolicy(request, host);
   if (request.type === "restore" && SCOPED_RESTORATION)
     throw coded("unverified_conversation");
@@ -432,8 +445,10 @@ chrome.runtime.onMessage.addListener(
     else pending = Promise.reject(coded("not_allowed"));
     pending.then(respond, (error) => {
       const response = toError(error);
-      // The code only: an error's message can quote prompt text
-      console.warn(`datafog ${request.type} failed: ${response.error}`);
+      // The code only: an error's message can quote prompt text. A check
+      // replaced by a newer one didn't fail.
+      if (response.error !== "scan_superseded")
+        console.warn(`datafog ${request.type} failed: ${response.error}`);
       respond(response);
     });
     return true;
@@ -544,7 +559,12 @@ async function syncTabs(): Promise<void> {
 chrome.tabs.onUpdated.addListener((tabId, { url, status }, tab) => {
   if (url !== undefined || status !== undefined)
     void syncTab(tabId, tab.url).catch(() => {});
+  if (url !== undefined) void forgetDraft(tabId).catch(() => {});
 });
+
+chrome.tabs.onRemoved.addListener(
+  (tabId) => void forgetDraft(tabId).catch(() => {}),
+);
 
 // Turning a site off closes its panels; a new vault rereads which sites are off
 chrome.storage.onChanged.addListener((changes, area) => {

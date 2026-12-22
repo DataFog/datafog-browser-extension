@@ -3,6 +3,7 @@ import type { Finding, ScanConfig } from "@datafog/wasm";
 import type { Span } from "@nationaldesignstudio/rampart";
 import { scanRules } from "./detect";
 import type { ModelSession } from "./model";
+import { repeatsOf } from "./repeats";
 
 export function rampartFindings(
   text: string,
@@ -129,6 +130,27 @@ export function rampartFindings(
   return merged;
 }
 
+/** The most times one check reads the text, hiding what it found before. */
+const MAX_PASSES = 2;
+
+/**
+ * The text with each range replaced by spaces, so places don't move.
+ *
+ * @param text The text.
+ * @param ranges The ranges to hide.
+ * @returns The text with those ranges blank.
+ */
+function blank(
+  text: string,
+  ranges: readonly { start: number; end: number }[],
+): string {
+  let result = text;
+  for (const { start, end } of ranges)
+    result =
+      result.slice(0, start) + " ".repeat(end - start) + result.slice(end);
+  return result;
+}
+
 export class RampartSession implements ModelSession {
   status = "ready";
   private sequence = 0;
@@ -189,12 +211,36 @@ export class RampartSession implements ModelSession {
       [...entities],
       config.deny?.map((entry) => entry.phrase),
     );
-    return {
-      findings: [
-        ...rules,
-        ...rampartFindings(text, await this.request(text), entities),
-      ],
-    };
+    // Masking swaps values for placeholders, which the model doesn't see, so
+    // the next check reads the text with those values gone. Read it that way
+    // now, hiding each value found, then read once more. The first
+    // read sees the rules' values, as an address needs its ZIP code.
+    const ruled = rules.map((finding) => finding.utf16Range);
+    const hidden: Finding["utf16Range"][] = [];
+    const found: Finding[] = [];
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      const spans = (await this.request(blank(text, hidden))).filter(
+        (span) =>
+          !hidden.some(
+            (range) => span.start < range.end && span.end > range.start,
+          ),
+      );
+      const named = rampartFindings(text, spans, entities);
+      // Once saved, a value is recalled wherever else it's written
+      const more = [...named, ...repeatsOf(text, named, [...ruled, ...hidden])];
+      found.push(...more);
+      const newly = [
+        ...(pass === 0 ? ruled : []),
+        ...more.map((finding) => finding.utf16Range),
+      ];
+      if (!newly.length) break;
+      hidden.push(...newly);
+    }
+    return { findings: [...rules, ...found] };
+  }
+  /** Forget the drafts the model read, which its Worker keeps to read faster. */
+  forget(): void {
+    if (this.status === "ready") this.worker.postMessage({ forget: true }, []);
   }
   private fail(): void {
     this.status = "error";

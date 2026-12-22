@@ -54,6 +54,7 @@ let tabUpdated: (
   change: { url?: string; status?: string },
   tab: { url?: string },
 ) => void = () => {};
+let tabRemoved: (tabId: number) => void = () => {};
 let storageChanged: (
   changes: Record<string, { newValue?: unknown }>,
   area: string,
@@ -199,6 +200,11 @@ beforeEach(async () => {
             tabUpdated = added;
           },
         },
+        onRemoved: {
+          addListener: (added: typeof tabRemoved) => {
+            tabRemoved = added;
+          },
+        },
       },
     },
   });
@@ -328,6 +334,17 @@ test("answers and logs a code when the offscreen document fails", async () => {
   });
   expect(warn).toHaveBeenCalledWith("datafog scan failed: datafog_failed");
   expect(JSON.stringify(warn.mock.calls)).not.toContain("a@b.co");
+  warn.mockRestore();
+});
+
+test("passes on a replaced draft check without logging it", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  sendMessage.mockResolvedValueOnce({ error: "scan_superseded" });
+
+  expect(await send({ type: "scan", seq: 1, text: "a@b.co" })).toEqual({
+    error: "scan_superseded",
+  });
+  expect(warn).not.toHaveBeenCalled();
   warn.mockRestore();
 });
 
@@ -501,6 +518,52 @@ test("removes legacy plaintext only after verified encrypted migration", async (
   await send({ type: "settings-get" });
   expect(setStorage).toHaveBeenCalledWith({ vault: ROUTING });
   expect(removeStorage).toHaveBeenCalledWith("settings");
+});
+
+test("forwards a forgotten draft with its tab, without opening the offscreen document", async () => {
+  open = true;
+  sendMessage.mockResolvedValueOnce({ cleared: true });
+  expect(await send({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ request: { type: "forget-draft", tabId: 7 } }),
+  );
+
+  sendMessage.mockClear();
+  open = false;
+  expect(await send({ type: "forget-draft" })).toEqual({ cleared: true });
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(createDocument).not.toHaveBeenCalled();
+});
+
+/**
+ * The drafts forgotten so far.
+ *
+ * @returns Each forget-draft request sent to the offscreen document.
+ */
+function forgotten(): unknown[] {
+  return sendMessage.mock.calls
+    .map(([message]) => message.request)
+    .filter((request) => request?.type === "forget-draft");
+}
+
+test("forgets a tab's draft when it moves to another page or closes", async () => {
+  open = true;
+  tabUpdated(7, { status: "complete" }, { url: "https://chatgpt.com/" });
+  await vi.waitFor(() => expect(setPopup).toHaveBeenCalled());
+  expect(forgotten()).toEqual([]);
+
+  tabUpdated(
+    7,
+    { url: "https://chatgpt.com/c/1" },
+    { url: "https://chatgpt.com/c/1" },
+  );
+  tabRemoved(8);
+  await vi.waitFor(() =>
+    expect(forgotten()).toEqual([
+      { type: "forget-draft", tabId: 7 },
+      { type: "forget-draft", tabId: 8 },
+    ]),
+  );
 });
 
 test("reads bootstrap state in one get and skips storage writes on steady-state responses", async () => {
