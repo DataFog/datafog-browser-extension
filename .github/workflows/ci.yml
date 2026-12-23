@@ -85,6 +85,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      timing: ${{ steps.diff.outputs.timing }}
 
     steps:
       - name: Checkout
@@ -108,6 +109,8 @@ jobs:
             <<< "$changed" || true)
           echo "code=$([[ -n "$code" ]] && echo true || echo false)" \
             >> "$GITHUB_OUTPUT"
+          timing=$(node scripts/inline-timing-paths.mjs <<< "$changed")
+          echo "timing=$timing" >> "$GITHUB_OUTPUT"
 
   extension-integration:
     name: >-
@@ -198,12 +201,14 @@ jobs:
             playwright-report/
             test-results/
 
-  # Every PR to main, including docs-only changes. During rollout, the
+  # Only PRs to main that can affect the chat box. During rollout, the
   # required check can finish while the timing report is still running.
   performance-report:
     name: Inline timing report (Linux Chrome)
+    needs: changes
     if: >-
       ${{ github.event_name == 'pull_request' &&
+      needs.changes.outputs.timing == 'true' &&
       (vars.DATAFOG_PERF_ENFORCE != 'true' || !vars.DATAFOG_PERF_ROLLOUT) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -295,8 +300,10 @@ jobs:
   # before it can report a blocking regression. Setup errors stay advisory.
   performance-enforced:
     name: Inline timing check (Linux Chrome)
+    needs: changes
     if: >-
       ${{ github.event_name == 'pull_request' &&
+      needs.changes.outputs.timing == 'true' &&
       vars.DATAFOG_PERF_ENFORCE == 'true' && vars.DATAFOG_PERF_ROLLOUT != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -114,11 +114,13 @@ and raw samples in `.playwright/inline-benchmark/`. Optionally set
 `DATAFOG_MAIN_BUILD_ROOT` to a second build's parent directory containing
 `dist/`. The same fixture runs both builds sequentially on one worker.
 
-Only pull requests targeting `main` run automated benchmarks. Linux Chrome
-measures the PR head and its exact base SHA. A base without inline review
-can still provide typing data. Missing, mismatched or invalid pairs are
-marked unavailable. Merge queue, nightly, manual and release runs keep
-their ordinary checks without running performance benchmarks.
+Only pull requests targeting `main` that can affect the chat box run
+automated benchmarks. `scripts/inline-timing-paths.mjs` lists the files that
+count, and a unit test fails if the chat page loads one that isn't listed.
+Linux Chrome measures the PR head and its exact base SHA. A base without
+inline review can still provide typing data. Missing, mismatched or invalid
+pairs are marked unavailable. Merge queue, nightly, manual and release runs
+keep their ordinary checks without running performance benchmarks.
 
 The read-only CI job always writes a job summary. Once the publisher is
 on the default branch, its separate `workflow_run` job updates one bot
