@@ -231,7 +231,11 @@ test("adds Mask selection, and hides it where checking is off", async () => {
     }),
   );
   expect(createMenu).toHaveBeenCalledWith(
-    expect.objectContaining({ id: "mask-selection", contexts: ["selection"] }),
+    expect.objectContaining({
+      id: "mask-selection",
+      title: "Mask selection with datafog",
+      contexts: ["selection"],
+    }),
   );
 
   sendMessage.mockResolvedValueOnce({ off: ["chatgpt.com"] });

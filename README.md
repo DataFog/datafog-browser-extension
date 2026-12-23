@@ -67,14 +67,14 @@ Use **Undo** before you edit the draft again. If a reply includes a known placeh
 - **DataFog does not receive your prompts, PDFs, or saved originals.** Sharing [feature and error counts](docs/usage-counts.md) via Cloudflare is off by default. You can opt in under **Settings → Privacy**.
 - **Your Chrome profile unlocks the vault.** [FogVault](src/vault.ts) encrypts saved originals locally. The [key](src/device.ts) is available to the extension automatically, so someone with access to your profile may be able to view them. Use **Forget** to remove a saved original. Uninstalling the extension deletes the vault and prevents recovery of those values from old placeholders.
 
-The [manifest](manifest.json) limits host access to the five supported chat sites. DataFog uses `scripting` to activate in already-open tabs and `contextMenus` for **Mask selection**. The sidebar and local processing use `sidePanel` and `offscreen`. The extension uses `storage` for local state and `alarms` to expire activity data and schedule optional reports.
+The [manifest](manifest.json) limits host access to the five supported chat sites. DataFog uses `scripting` to activate in already-open tabs and `contextMenus` for **Mask selection with datafog**. The sidebar and local processing use `sidePanel` and `offscreen`. The extension uses `storage` for local state and `alarms` to expire activity data and schedule optional reports.
 
 [Privacy policy](https://datafog.ai/browser-extension/privacy-policy) · [Permission details](docs/chrome-web-store-permissions.md)
 
 ## Detection and limits
 
 - [Rules](src/detect.ts) check for patterns such as email addresses, phone numbers, card numbers, labeled account numbers, and API keys. A [local model](src/model.ts) checks names and mailing addresses. Dates, ZIP codes, IP addresses, and UUIDs are [off by default](src/settings.ts). Use **Settings** to choose types and sites, or **Rules** to always flag or allow a specific value.
-- Detection can miss details or flag harmless text. Review warnings and check the preview. Right-click text in a chat and choose **Mask selection**, or select missed text in a PDF. Manually added PDF text can be redacted or kept.
+- Detection can miss details or flag harmless text. Review warnings and check the preview. Right-click text in a chat and choose **Mask selection with datafog**, or select missed text in a PDF. Manually added PDF text can be redacted or kept.
 - PDFs are limited to 50 MB and 100 pages. OCR can misread numbers or skip text. Compare the preview with the original, especially for scans and tables.
 - Masking identifiers can still leave revealing context, including dates, merchants, and amounts. Review what you keep before sending.
 
