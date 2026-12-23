@@ -25,6 +25,7 @@ test("measures changes to the build and the benchmark", () => {
     "package-lock.json",
     "e2e/inline-latency.spec.ts",
     "scripts/inline-benchmark.mjs",
+    "tsconfig.json",
   ]) {
     expect(existsSync(file)).toBe(true);
     expect(affectsInlineTiming(["README.md", file])).toBe(true);

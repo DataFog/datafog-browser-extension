@@ -50,6 +50,8 @@ const setup = [
   "scripts/inline-benchmark-report.mjs",
   "scripts/inline-benchmark.mjs",
   "scripts/inline-timing-paths.mjs",
+  // esbuild reads it, so it can change the JavaScript that ships
+  "tsconfig.json",
 ];
 
 const measured = new Set([...page, ...setup]);
