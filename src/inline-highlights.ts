@@ -1,4 +1,4 @@
-import { composerSelection, textRuns } from "./inline-selection";
+import { composerSelection, TEXT_STYLES, textRuns } from "./inline-selection";
 export { captureCaret, composerSelection } from "./inline-selection";
 
 /** Positions are UTF-16 offsets in the same draft that was sent for scanning. */
@@ -346,23 +346,7 @@ export class InlineHighlights {
       backgroundColor: reviewing ? backgroundOf(editor) : "transparent",
       borderRadius: style.borderRadius,
     });
-    for (const key of [
-      "fontFamily",
-      "fontSize",
-      "fontWeight",
-      "fontStyle",
-      "lineHeight",
-      "letterSpacing",
-      "wordSpacing",
-      "padding",
-      "tabSize",
-      "textAlign",
-      "textIndent",
-      "direction",
-      "overflowWrap",
-      "wordBreak",
-    ] as const)
-      this.draft.style[key] = style[key];
+    for (const key of TEXT_STYLES) this.draft.style[key] = style[key];
     this.draft.style.whiteSpace =
       editor instanceof HTMLTextAreaElement ? style.whiteSpace : "pre-wrap";
     // Size the overlay before mounting it so reading the editor does not

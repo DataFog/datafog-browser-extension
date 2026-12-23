@@ -20,7 +20,7 @@ Declared patterns:
 
 ## Context menus
 
-> The contextMenus permission lets datafog add a Mask selection item to the right-click menu when text is selected on a supported chat site. Choosing it adds the selected text to the values datafog will mask in the current draft. The item doesn't appear on other sites.
+> The contextMenus permission lets datafog add a "Mask selection with datafog" item to the right-click menu when text is selected on a supported chat site. Choosing it adds the selected text to the values datafog will mask in the current draft. The item doesn't appear on other sites.
 
 ## Local processing
 

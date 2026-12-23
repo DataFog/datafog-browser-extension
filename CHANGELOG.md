@@ -19,6 +19,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 - Open What's new beside Settings in the sidebar to see release highlights.
 - Use one toolbar for the whole draft. Mask and Redact preview immediately, and skipped details stay highlighted after you apply. Use the badge for bulk changes.
+- Mask selection appears right under the text you select. The right-click menu item now says Mask selection with datafog.
 - Mask saves the original in the vault, Redact replaces it without saving, and Keep leaves the text unchanged.
 - The expanded review panel shows how many details will change. If you keep everything, close the review without editing your draft.
 - Deleting vault data keeps your settings. They used to reset to the defaults while the settings page still showed the old choices.

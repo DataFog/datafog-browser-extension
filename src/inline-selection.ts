@@ -7,6 +7,27 @@ interface Span {
 
 type Run = Span & { node: Text };
 
+/** Part of a draft, with the whole draft it's in. */
+export type SelectedText = Span & { text: string };
+
+/** What a copy of an editor's text needs to wrap the same way. */
+export const TEXT_STYLES = [
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "fontStyle",
+  "lineHeight",
+  "letterSpacing",
+  "wordSpacing",
+  "padding",
+  "tabSize",
+  "textAlign",
+  "textIndent",
+  "direction",
+  "overflowWrap",
+  "wordBreak",
+] as const;
+
 /**
  * innerText includes paragraph boundaries and BRs that Range.toString()
  * omits. Align each text node once, in order. Fail closed on a mismatch
@@ -89,6 +110,55 @@ export function composerSelection(
         end: range.start + selected.trimEnd().length,
       }
     : null;
+}
+
+/**
+ * Where selected text is on screen, one box for each line or piece of it.
+ *
+ * @param editor The chat box.
+ * @param selected The selected text.
+ * @param root Where to briefly put a hidden copy of a textarea's text, since
+ *   a textarea doesn't say where its text is.
+ * @returns The boxes, in the text's order.
+ */
+export function selectionRects(
+  editor: HTMLElement,
+  { text, start, end }: SelectedText,
+  root: ShadowRoot,
+): DOMRect[] {
+  if (!(editor instanceof HTMLTextAreaElement)) {
+    const range = document.createRange();
+    return textRuns(editor, text)
+      .filter((run) => run.end > start && run.start < end)
+      .flatMap((run) => {
+        range.setStart(run.node, Math.max(0, start - run.start));
+        range.setEnd(run.node, Math.min(run.node.length, end - run.start));
+        return [...range.getClientRects()];
+      });
+  }
+  const box = editor.getBoundingClientRect();
+  const style = getComputedStyle(editor);
+  const copy = document.createElement("div");
+  for (const key of TEXT_STYLES) copy.style[key] = style[key];
+  Object.assign(copy.style, {
+    position: "fixed",
+    visibility: "hidden",
+    boxSizing: "border-box",
+    overflow: "hidden",
+    whiteSpace: style.whiteSpace,
+    left: box.left + editor.clientLeft + "px",
+    top: box.top + editor.clientTop + "px",
+    width: editor.clientWidth + "px",
+    height: editor.clientHeight + "px",
+  });
+  const mark = document.createElement("span");
+  mark.textContent = text.slice(start, end);
+  copy.append(text.slice(0, start), mark, text.slice(end));
+  root.append(copy);
+  copy.scrollTop = editor.scrollTop;
+  const rects = [...mark.getClientRects()];
+  copy.remove();
+  return rects;
 }
 
 /** Positions inside a transformed value land after its replacement. */

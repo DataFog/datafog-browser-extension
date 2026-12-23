@@ -529,7 +529,7 @@ async function createMenu(): Promise<void> {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MASK_SELECTION,
-    title: "Mask selection",
+    title: "Mask selection with datafog",
     contexts: ["selection"],
     documentUrlPatterns:
       chrome.runtime.getManifest().content_scripts?.[0]?.matches,

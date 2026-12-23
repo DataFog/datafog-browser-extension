@@ -128,6 +128,41 @@ test("Mask selection protects just the selected occurrence, leaving other detect
   await expect(chat.locator("#sent-count")).toHaveText("0");
 });
 
+for (const composer of ["contenteditable", "textarea"] as const)
+  test(`Mask selection appears right under the selected word in a ${composer}`, async ({
+    extension,
+  }) => {
+    const chat = await extension.newChat(
+      composer === "textarea" ? { composer } : {},
+    );
+    const controls = new ClosedShadow(chat, HOST);
+    const editor = chat.locator("#prompt-textarea");
+    // Default fonts differ between computers, which moves the words
+    await editor.evaluate((el) => {
+      el.style.font = "16px monospace";
+    });
+    await editor.fill("Please send the orchid to jane@example.com");
+    await detected(extension.badge(chat), 1);
+    // A double-click selects the word under the pointer
+    const box = (await editor.boundingBox())!;
+    const y = box.y + 20;
+    for (const x of [40, 180]) {
+      const pointer = box.x + x;
+      await chat.mouse.dblclick(pointer, y);
+      await ready(controls, "[data-act=manual]");
+      await expect
+        .poll(async () => {
+          const { rect } = await controls.state("[data-act=manual]");
+          return Math.abs(rect.x + rect.width / 2 - pointer);
+        })
+        .toBeLessThan(60);
+      const { rect } = await controls.state("[data-act=manual]");
+      // Sites such as ChatGPT show their own menu above the selection
+      expect(rect.y - y).toBeGreaterThan(0);
+      expect(rect.y - y).toBeLessThan(40);
+    }
+  });
+
 test("with shortcuts off, the badge and mouse still review a textarea without sending", async ({
   extension,
 }) => {
