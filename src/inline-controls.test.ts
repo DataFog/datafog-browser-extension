@@ -129,7 +129,11 @@ test("disabled shortcuts hide hints and preserve mouse controls, busy state stop
 
 test("manual selection, flagging, Done, and Undo reflect the current draft only", () => {
   const { controls, actions, element, button } = mount();
-  controls.render({ kind: "idle", selection: true, shortcuts: true });
+  controls.render({
+    kind: "idle",
+    selection: { text: "Ann", start: 0, end: 3 },
+    shortcuts: true,
+  });
   expect(element(".review").hidden).toBe(true);
   button("manual").click();
   expect(actions.selection).toHaveBeenCalledOnce();
@@ -196,4 +200,48 @@ test("a single toolbar stays centered above the composer, falling below only if 
   await new Promise(requestAnimationFrame);
   expect(dock.style.left).toBe("270px");
   expect(dock.style.top).toBe("212px");
+});
+
+/**
+ * Where one selected line is on screen.
+ *
+ * @param y Its top.
+ * @returns Its box.
+ */
+function lineAt(y: number): DOMRect {
+  return DOMRect.fromRect({ x: 500, y, width: 40, height: 20 });
+}
+
+test("Mask selection sits by the selected text in view, unlike a review", async () => {
+  const { controls, box, element } = mount();
+  vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 300, width: 700, height: 180 }),
+  );
+  const lines = vi.spyOn(HTMLElement.prototype, "getClientRects");
+  const dock = element(".dock");
+  Object.defineProperties(dock, {
+    offsetWidth: { value: 120 },
+    offsetHeight: { value: 34 },
+  });
+  const idle: InlineState = {
+    kind: "idle",
+    selection: { text: "Ann", start: 0, end: 3 },
+    shortcuts: true,
+  };
+  // @ts-expect-error A plain array stands in for the browser's list
+  lines.mockReturnValue([lineAt(400), lineAt(420)]);
+  controls.render(idle);
+  await new Promise(requestAnimationFrame);
+  expect([dock.style.left, dock.style.top]).toEqual(["460px", "360px"]);
+
+  // The first line is scrolled out of the chat box
+  // @ts-expect-error A plain array stands in for the browser's list
+  lines.mockReturnValue([lineAt(270), lineAt(420)]);
+  controls.reposition();
+  await new Promise(requestAnimationFrame);
+  expect(dock.style.top).toBe("380px");
+
+  controls.render(active);
+  await new Promise(requestAnimationFrame);
+  expect([dock.style.left, dock.style.top]).toEqual(["390px", "254px"]);
 });

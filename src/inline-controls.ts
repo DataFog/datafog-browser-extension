@@ -1,5 +1,6 @@
 /** Composer review controls. Draft text and the pending edits stay with the caller. */
 import { icon, SR_ONLY } from "./icons";
+import { selectionRects, type SelectedText } from "./inline-selection";
 import type { MaskAction } from "./mask-controls";
 import { VAULT_DOWN_REASON } from "./notices";
 import { LABELS } from "./settings";
@@ -8,7 +9,7 @@ import { HOST_TOKENS } from "./tokens";
 
 export type InlineState =
   | { kind: "hidden" }
-  | { kind: "idle"; selection: boolean; shortcuts: boolean }
+  | { kind: "idle"; selection: SelectedText | null; shortcuts: boolean }
   | {
       kind: "active";
       index: number;
@@ -159,6 +160,8 @@ export class InlineControls {
   private box?: Element;
   private frame = 0;
   private visible = false;
+  /** The text Mask selection is offered for, which it sits beside. */
+  private selected: SelectedText | null = null;
 
   constructor(actions: Actions) {
     const root = this.root;
@@ -269,14 +272,13 @@ export class InlineControls {
   }
 
   render(state: InlineState): void {
+    this.selected = state.kind === "idle" ? state.selection : null;
     this.visible =
-      state.kind === "active" ||
-      state.kind === "done" ||
-      (state.kind === "idle" && state.selection);
+      state.kind === "active" || state.kind === "done" || !!this.selected;
     const root = this.root;
     this.dock.hidden = !this.visible;
     this.review.hidden = state.kind !== "active";
-    this.manual.hidden = state.kind !== "idle" || !state.selection;
+    this.manual.hidden = !this.selected;
     root.querySelector<HTMLElement>(".toast")!.hidden = state.kind !== "done";
     const error = root.querySelector<HTMLElement>(".error")!;
     error.textContent = state.kind === "active" ? (state.error ?? "") : "";
@@ -370,16 +372,31 @@ export class InlineControls {
     this.host.style.display = offscreen ? "none" : "contents";
     if (offscreen) return;
 
-    // One stable anchor for every detail, regardless of label or text position.
+    // Mask selection sits by the selected lines in view. A review keeps one
+    // stable place for every detail, regardless of label or text position.
+    const lines = this.selected
+      ? selectionRects(composer, this.selected, this.root).filter(
+          (line) =>
+            line.width > 0 &&
+            line.bottom > Math.max(0, bounds.top) &&
+            line.top < Math.min(window.innerHeight, bounds.bottom),
+        )
+      : [];
+    const first = lines[0] ?? bounds;
+    const last = lines.at(-1) ?? bounds;
+    const gap = lines.length ? 6 : 12;
+    const center = lines.length
+      ? first.left + first.width / 2
+      : (left + right) / 2;
     const { dock } = this;
     dock.style.setProperty("--available", Math.max(300, right - left) + "px");
     const width = dock.offsetWidth;
     const height = dock.offsetHeight;
-    const x = (left + right - width) / 2;
+    const x = center - width / 2;
     dock.style.left =
       Math.max(8, Math.min(window.innerWidth - 8 - width, x)) + "px";
-    const above = bounds.top - 12 - height;
-    const below = bounds.bottom + 12;
+    const above = first.top - gap - height;
+    const below = last.bottom + gap;
     const useBelow = above < 8 && below + height <= window.innerHeight - 8;
     dock.classList.toggle("below", useBelow);
     dock.style.top = Math.max(8, useBelow ? below : above) + "px";

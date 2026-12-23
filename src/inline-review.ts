@@ -189,11 +189,12 @@ export class InlineReview {
   }
   private idle() {
     const draft = this.hooks.current();
+    const selected = draft && composerSelection(draft.editor, draft.text);
     this.controls.render(
       draft
         ? {
             kind: "idle",
-            selection: !!composerSelection(draft.editor, draft.text),
+            selection: selected ? { ...selected, text: draft.text } : null,
             shortcuts: this.shortcuts,
           }
         : { kind: "hidden" },
