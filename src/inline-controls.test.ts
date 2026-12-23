@@ -212,7 +212,7 @@ function lineAt(y: number): DOMRect {
   return DOMRect.fromRect({ x: 500, y, width: 40, height: 20 });
 }
 
-test("Mask selection sits by the selected text in view, unlike a review", async () => {
+test("Mask selection sits under the selected text, clear of the site's menu above it", async () => {
   const { controls, box, element } = mount();
   vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
     DOMRect.fromRect({ x: 100, y: 300, width: 700, height: 180 }),
@@ -232,14 +232,21 @@ test("Mask selection sits by the selected text in view, unlike a review", async 
   lines.mockReturnValue([lineAt(400), lineAt(420)]);
   controls.render(idle);
   await new Promise(requestAnimationFrame);
-  expect([dock.style.left, dock.style.top]).toEqual(["460px", "360px"]);
+  expect([dock.style.left, dock.style.top]).toEqual(["460px", "446px"]);
 
-  // The first line is scrolled out of the chat box
+  // The last line is scrolled out of the chat box
   // @ts-expect-error A plain array stands in for the browser's list
-  lines.mockReturnValue([lineAt(270), lineAt(420)]);
+  lines.mockReturnValue([lineAt(400), lineAt(490)]);
   controls.reposition();
   await new Promise(requestAnimationFrame);
-  expect(dock.style.top).toBe("380px");
+  expect(dock.style.top).toBe("426px");
+
+  // No room under the line, so beside it rather than above it
+  vi.stubGlobal("innerHeight", 450);
+  controls.reposition();
+  await new Promise(requestAnimationFrame);
+  expect([dock.style.left, dock.style.top]).toEqual(["546px", "400px"]);
+  vi.unstubAllGlobals();
 
   controls.render(active);
   await new Promise(requestAnimationFrame);

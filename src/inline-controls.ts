@@ -372,34 +372,44 @@ export class InlineControls {
     this.host.style.display = offscreen ? "none" : "contents";
     if (offscreen) return;
 
-    // Mask selection sits by the selected lines in view. A review keeps one
-    // stable place for every detail, regardless of label or text position.
-    const lines = this.selected
-      ? selectionRects(composer, this.selected, this.root).filter(
-          (line) =>
-            line.width > 0 &&
-            line.bottom > Math.max(0, bounds.top) &&
-            line.top < Math.min(window.innerHeight, bounds.bottom),
-        )
-      : [];
-    const first = lines[0] ?? bounds;
-    const last = lines.at(-1) ?? bounds;
-    const gap = lines.length ? 6 : 12;
-    const center = lines.length
-      ? first.left + first.width / 2
-      : (left + right) / 2;
     const { dock } = this;
     dock.style.setProperty("--available", Math.max(300, right - left) + "px");
     const width = dock.offsetWidth;
     const height = dock.offsetHeight;
-    const x = center - width / 2;
-    dock.style.left =
-      Math.max(8, Math.min(window.innerWidth - 8 - width, x)) + "px";
-    const above = first.top - gap - height;
-    const below = last.bottom + gap;
+    const moveTo = (x: number, y: number) => {
+      dock.style.left =
+        Math.max(8, Math.min(window.innerWidth - 8 - width, x)) + "px";
+      dock.style.top = Math.max(8, y) + "px";
+    };
+
+    // Mask selection sits under the last selected line in view, as sites such
+    // as ChatGPT show their own menu above it. With no room under it, it goes
+    // beside that line.
+    const line = this.selected
+      ? selectionRects(composer, this.selected, this.root)
+          .filter(
+            (rect) =>
+              rect.width > 0 &&
+              rect.bottom > Math.max(0, bounds.top) &&
+              rect.top < Math.min(window.innerHeight, bounds.bottom),
+          )
+          .at(-1)
+      : undefined;
+    if (line) {
+      const under = line.bottom + 6;
+      const lowest = window.innerHeight - 8 - height;
+      if (under <= lowest) moveTo(line.left + (line.width - width) / 2, under);
+      else moveTo(line.right + 6, Math.min(line.top, lowest));
+      return;
+    }
+
+    // A review keeps one stable place for every detail, regardless of label
+    // or text position.
+    const above = bounds.top - 12 - height;
+    const below = bounds.bottom + 12;
     const useBelow = above < 8 && below + height <= window.innerHeight - 8;
     dock.classList.toggle("below", useBelow);
-    dock.style.top = Math.max(8, useBelow ? below : above) + "px";
+    moveTo((left + right - width) / 2, useBelow ? below : above);
   }
 
   destroy(): void {

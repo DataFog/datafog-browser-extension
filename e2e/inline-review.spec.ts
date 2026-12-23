@@ -129,7 +129,7 @@ test("Mask selection protects just the selected occurrence, leaving other detect
 });
 
 for (const composer of ["contenteditable", "textarea"] as const)
-  test(`Mask selection appears right by the selected word in a ${composer}`, async ({
+  test(`Mask selection appears right under the selected word in a ${composer}`, async ({
     extension,
   }) => {
     const chat = await extension.newChat(
@@ -153,10 +153,9 @@ for (const composer of ["contenteditable", "textarea"] as const)
         })
         .toBeLessThan(60);
       const { rect } = await controls.state("[data-act=manual]");
-      const above = y - (rect.y + rect.height);
-      const below = rect.y - y;
-      expect(Math.max(above, below)).toBeGreaterThan(0);
-      expect(Math.max(above, below)).toBeLessThan(40);
+      // Sites such as ChatGPT show their own menu above the selection
+      expect(rect.y - y).toBeGreaterThan(0);
+      expect(rect.y - y).toBeLessThan(40);
     }
   });
 
