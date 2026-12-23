@@ -137,12 +137,16 @@ for (const composer of ["contenteditable", "textarea"] as const)
     );
     const controls = new ClosedShadow(chat, HOST);
     const editor = chat.locator("#prompt-textarea");
+    // Default fonts differ between computers, which moves the words
+    await editor.evaluate((el) => {
+      el.style.font = "16px monospace";
+    });
     await editor.fill("Please send the orchid to jane@example.com");
     await detected(extension.badge(chat), 1);
     // A double-click selects the word under the pointer
     const box = (await editor.boundingBox())!;
     const y = box.y + 20;
-    for (const x of [40, 145]) {
+    for (const x of [40, 180]) {
       const pointer = box.x + x;
       await chat.mouse.dblclick(pointer, y);
       await ready(controls, "[data-act=manual]");
