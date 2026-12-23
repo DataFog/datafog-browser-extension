@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-23
+
 ### What's new
 
 #### Redact right in your chat.
