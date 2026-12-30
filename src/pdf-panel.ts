@@ -18,23 +18,25 @@ import type {
   PdfRequest,
   PdfPreviewResponse,
 } from "./messages";
-import { owned, pdfChunks, type PdfChunk } from "./pdf-review";
+import { owned, type PdfChunk } from "./pdf-review";
 import {
-  MAX_SPLITS,
   approvedText,
-  checkPart,
+  carryActions,
+  carryMasks,
   onPage,
   pageFindings,
   prepareChunks,
-  setAsideCrossChunk,
+  scanPages,
   type FinalChunk,
   type Overlay,
   type PageEntry,
+  type PagesScan,
 } from "./pdf-session";
 import {
   renderAllControls,
   renderPdfView,
   renderPdfAdd,
+  renderRescan,
   type PdfViewerSnapshot,
   type PdfViewerCommand,
   type PdfViewMode,
@@ -94,6 +96,12 @@ let reversibleManual = false;
 let maskOnly = false;
 /** Set once the user chooses to insert unchecked text anyway. */
 let insertAnyway = false;
+/** Whether settings changed since the scan, so its results can't be used. */
+let stale = false;
+/** Whether the open file is being checked again. */
+let rescanning = false;
+/** Tells a rescan it was canceled. */
+let rescanRun = 0;
 
 async function ask<T>(request: PdfRequest): Promise<T> {
   const response = await chrome.runtime.sendMessage(request);
@@ -154,6 +162,8 @@ function clear(): void {
   copy.disabled = true;
   cancel.disabled = true;
   working = false;
+  stale = false;
+  rescanning = false;
   previewPending = false;
   finalizing = false;
   mode = "as-sent";
@@ -190,8 +200,10 @@ function snapshot(): PdfViewerSnapshot {
     selectedId,
     maskOnly,
     holding: holding(),
-    previewReady: Boolean(preview),
+    previewReady: Boolean(preview) && !stale,
     modelDown,
+    stale,
+    rescanning,
     status: el("pdf-status").textContent ?? "",
     pages: pages.map((entry, pageIndex) => ({
       pageNumber: entry.page.pageNumber,
@@ -220,12 +232,17 @@ function snapshot(): PdfViewerSnapshot {
                         item.start + outputChunk.start === start &&
                         item.end + outputChunk.start === end,
                     );
+                // Until a rescan, the last preview may not fit a newer choice
+                const outdated =
+                  stale &&
+                  edit?.replacement.startsWith("[[") !==
+                    (finding.action === "replace");
                 return {
                   ...finding,
                   id: findingId(pageIndex, chunk, finding),
                   start,
                   end,
-                  replacement: edit?.replacement,
+                  replacement: outdated ? undefined : edit?.replacement,
                 };
               }),
           )
@@ -276,10 +293,17 @@ function flaggedPages(): number {
 /**
  * Whether Insert and Copy wait for the user to choose Insert anyway.
  *
- * @returns True while unchecked text would go in without that choice.
+ * @returns True while unchecked text would go in without that choice. A scan
+ *   that's needed first comes before that choice.
  */
 function holding(): boolean {
-  return holdUnchecked && !insertAnyway && flaggedPages() > 0;
+  return (
+    holdUnchecked &&
+    !insertAnyway &&
+    !stale &&
+    !rescanning &&
+    flaggedPages() > 0
+  );
 }
 /**
  * What the status line says once the preview is ready.
@@ -312,6 +336,7 @@ function render(): void {
     sealed,
   );
   renderPdfAdd(el("pdf-add"), state, command);
+  renderRescan(el("pdf-rescan"), state, command);
   updatePdfViewer(state);
   el("pdf-original").setAttribute("aria-pressed", String(mode === "original"));
   el("pdf-as-sent").setAttribute("aria-pressed", String(mode === "as-sent"));
@@ -329,7 +354,7 @@ function render(): void {
   el("pdf-model-down").hidden = !modelDown;
   el("pdf-vault-down").hidden = !maskOnly;
   anyway.disabled = working;
-  insert.disabled = working || previewPending || !preview || holding();
+  insert.disabled = working || previewPending || stale || !preview || holding();
   copy.disabled = insert.disabled;
   pageSelect.disabled = working;
   previousPage.disabled = working || state.pageIndex === 0;
@@ -340,6 +365,13 @@ async function refreshPreview(): Promise<void> {
   if (!draft || working) return;
   const mine = generation;
   const revision = ++previewRevision;
+  // A preview would be refused until a rescan, which makes one from the choices
+  if (stale) {
+    previewPending = false;
+    status("");
+    render();
+    return;
+  }
   releasePreview();
   previewPending = true;
   status("Preparing exact preview…");
@@ -508,6 +540,14 @@ function command(action: PdfViewerCommand): void {
     void finish("copy", true);
     return;
   }
+  if (action.type === "rescan") {
+    void rescan();
+    return;
+  }
+  if (action.type === "rescan-cancel") {
+    if (rescanning) endRescan("");
+    return;
+  }
   if (action.type === "mode") {
     mode = action.mode;
     render();
@@ -622,6 +662,19 @@ function recordPdfFailure(error: unknown): void {
   );
 }
 
+/**
+ * Review the pages a scan checked.
+ *
+ * @param scan The scan.
+ */
+function useScan(scan: PagesScan): void {
+  pages = scan.pages;
+  holdUnchecked = scan.holdUnchecked ?? false;
+  modelDown = scan.modelDown;
+  reversibleManual = scan.reversibleManual ?? false;
+  maskOnly = scan.maskOnly;
+}
+
 async function loadFile(file: File): Promise<void> {
   if (working) return;
   clear();
@@ -657,44 +710,17 @@ async function loadFile(file: File): Promise<void> {
       },
     });
     if (mine !== generation) return;
-    pages = extracted.pages.map((page) => ({
-      page,
-      chunks: pdfChunks(page.text),
-      unchecked: [],
-      setAside: [],
-    }));
-    if (!pages.some((entry) => entry.page.text.trim()))
+    if (!extracted.pages.some((page) => page.text.trim()))
       throw new Error("pdf_no_readable_text");
-    const splits = { left: MAX_SPLITS };
-    for (const entry of pages) {
-      const checked: PdfChunk[] = [];
-      for (const chunk of entry.chunks) {
-        if (mine !== generation) return;
-        status(`Checking page ${entry.page.pageNumber}…`);
-        const part = await checkPart(
-          entry,
-          chunk,
-          target,
-          splits,
-          ask,
-          () => mine === generation,
-        );
-        if (mine !== generation) return;
-        if (part.holdUnchecked !== undefined)
-          holdUnchecked = part.holdUnchecked;
-        modelDown ||= part.modelDown;
-        if (part.reversibleManual !== undefined)
-          reversibleManual = part.reversibleManual;
-        maskOnly ||= part.maskOnly;
-        checked.push(...part.chunks);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-      entry.chunks = checked;
-    }
-    if (mine !== generation) return;
-    if (!pages.some((entry) => entry.chunks.length))
-      throw new Error("pdf_failed");
-    for (const entry of pages) setAsideCrossChunk(entry);
+    const scan = await scanPages(
+      extracted.pages,
+      target,
+      ask,
+      () => mine === generation,
+      (page) => status(`Checking page ${page.pageNumber}…`),
+    );
+    if (!scan) return;
+    useScan(scan);
     for (const [index, entry] of pages.entries()) {
       const option = document.createElement("option");
       option.textContent = `Page ${entry.page.pageNumber} of ${pages.length}`;
@@ -714,9 +740,69 @@ async function loadFile(file: File): Promise<void> {
     );
   }
 }
+/**
+ * Stop a rescan and go back to the review as it was.
+ *
+ * @param message What the status line says.
+ */
+function endRescan(message: string): void {
+  rescanRun++;
+  rescanning = false;
+  working = false;
+  stale = true;
+  status(message);
+  render();
+}
+/** Check the open file again under the current settings, keeping choices. */
+async function rescan(): Promise<void> {
+  if (!draft || !stale || working || phase !== "review") return;
+  const mine = generation;
+  const run = ++rescanRun;
+  const current = () => mine === generation && run === rescanRun;
+  stale = false;
+  rescanning = true;
+  working = true;
+  render();
+  try {
+    const scan = await scanPages(
+      pages.map((entry) => entry.page),
+      draft,
+      ask,
+      current,
+      (page) => {
+        status(`Checking page ${page.pageNumber}…`);
+        render();
+      },
+    );
+    if (!scan) return;
+    const reversible =
+      scan.reversibleManual === true &&
+      !selectionDisabledReason(true, scan.maskOnly);
+    const carried = carryMasks(scan.pages, masks, reversible);
+    carryActions(pages, scan.pages);
+    releasePreview();
+    masks = carried;
+    useScan(scan);
+  } catch (error) {
+    if (!current()) return;
+    recordPdfFailure(error);
+    endRescan(
+      `Couldn't scan again (${error instanceof Error ? error.message : "pdf_failed"}). Your review is unchanged.`,
+    );
+    return;
+  }
+  finalChunks = [];
+  history = [];
+  sealed = false;
+  insertAnyway = false;
+  selectedId = undefined;
+  rescanning = false;
+  working = false;
+  await refreshPreview();
+}
 function remove(): void {
   if (finalizing) return;
-  const saving = working && phase === "review";
+  const saving = working && !rescanning && phase === "review";
   clear();
   status(
     saving ? "Review cancelled. Saved replacements remain in your vault." : "",
@@ -758,7 +844,7 @@ async function finish(
   action: "insert" | "copy",
   fromViewer = false,
 ): Promise<void> {
-  if (working || previewPending || !preview || !draft || holding()) {
+  if (working || previewPending || stale || !preview || !draft || holding()) {
     if (fromViewer) rejectPdfViewerCopy();
     return;
   }
@@ -829,6 +915,13 @@ async function finish(
       return;
     }
     recordPdfFailure(error);
+    working = false;
+    finalizing = false;
+    if (stale && !insertionDispatched) {
+      status("Nothing was inserted.");
+      render();
+      return;
+    }
 
     status(
       insertionDispatched &&
@@ -836,8 +929,6 @@ async function finish(
         ? "Insertion could not be confirmed. Check your chat draft before retrying."
         : `Nothing was inserted (${code}). Reopen the PDF to review again. Saved replacements remain in your vault.`,
     );
-    working = false;
-    finalizing = false;
     releasePreview();
     render();
   }
@@ -908,6 +999,13 @@ el("pdf-another").addEventListener("click", () => {
   clear();
   status("");
   picker.click();
+});
+// A review only works under the settings it was scanned with
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !("policyVersion" in changes) || !draft) return;
+  stale = true;
+  if (working) render();
+  else void refreshPreview();
 });
 window.addEventListener("pagehide", clear);
 setPhase("empty");

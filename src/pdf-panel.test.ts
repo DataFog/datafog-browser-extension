@@ -7,6 +7,7 @@ const recordUsage = vi.hoisted(() => vi.fn());
 vi.mock("./usage-events", () => ({ recordUsage }));
 const extraction = vi.hoisted(() => vi.fn());
 const viewerCopy = vi.hoisted(() => vi.fn());
+const storageChanged = vi.hoisted(() => vi.fn());
 const viewerOpen = vi.hoisted(() => vi.fn());
 const viewerUpdate = vi.hoisted(() => vi.fn());
 const viewerReject = vi.hoisted(() => vi.fn());
@@ -100,12 +101,16 @@ beforeEach(async () => {
   });
   viewerCopy.mockReset().mockResolvedValue(undefined);
   viewerReject.mockReset();
+  storageChanged.mockReset();
   viewerOpen.mockReset().mockResolvedValue(undefined);
   previewCount = 0;
   send = vi.fn(answer);
   vi.stubGlobal("chrome", {
     runtime: { sendMessage: send },
-    storage: { local: { get: async () => ({}), set: async () => {} } },
+    storage: {
+      local: { get: async () => ({}), set: async () => {} },
+      onChanged: { addListener: storageChanged },
+    },
     windows: { getCurrent: async () => ({ id: 1 }) },
   });
   await import("./pdf-panel");
@@ -936,4 +941,108 @@ test("a late result from a cancelled PDF doesn't affect the next one", async () 
   expect(get("pdf-file-name").textContent).toBe("next.pdf");
   expect(get("pdf-model-down").hidden).toBe(true);
   expect(get("pdf-vault-down").hidden).toBe(true);
+});
+
+/** Tell the panel that settings changed. */
+function changeSettings(): void {
+  for (const [listener] of storageChanged.mock.calls)
+    listener({ policyVersion: { newValue: crypto.randomUUID() } }, "local");
+}
+/**
+ * The notice that offers another scan.
+ *
+ * @returns Its button.
+ */
+function rescanButton(): HTMLButtonElement {
+  return get("pdf-rescan").querySelector("button")!;
+}
+
+test("after settings change, Scan again checks the same file and keeps choices", async () => {
+  await load();
+  document.querySelector<HTMLButtonElement>(".pdf-inline-value")!.click();
+  document
+    .querySelector<HTMLButtonElement>('.seg button[data-mode="redact"]')!
+    .click();
+  await settled();
+  expect(get("pdf-rescan").hidden).toBe(true);
+
+  changeSettings();
+  expect(get("pdf-rescan").hidden).toBe(false);
+  expect(get("pdf-insert")).toHaveProperty("disabled", true);
+  expect(get("pdf-copy")).toHaveProperty("disabled", true);
+  expect(document.querySelector(".pdf-inline-value")!.textContent).toBe(
+    "[EMAIL]",
+  );
+
+  const extractions = extraction.mock.calls.length;
+  rescanButton().click();
+  await settled();
+  expect(extraction.mock.calls).toHaveLength(extractions);
+  expect(get("pdf-rescan").hidden).toBe(true);
+  expect(get("pdf-preview").textContent).toBe("Hello [EMAIL].");
+  get("pdf-insert").click();
+  await vi.waitFor(() =>
+    expect(get("pdf-tools").dataset.state).toBe("inserted"),
+  );
+  expect(recordUsage.mock.calls.flat()).toEqual([
+    "pdf_processed",
+    "pdf_review_completed",
+    "mask_applied",
+  ]);
+});
+
+test("a rescan that's canceled or fails leaves the review as it was", async () => {
+  await load();
+  changeSettings();
+  let finish!: () => void;
+  send.mockImplementation((request: PdfRequest) =>
+    request.type === "pdf-scan"
+      ? new Promise((resolve) => {
+          finish = () => resolve({ policyVersion: "p2", findings: [] });
+        })
+      : answer(request),
+  );
+  rescanButton().click();
+  expect(rescanButton().textContent).toBe("Cancel");
+  rescanButton().click();
+  finish();
+  await tick();
+  expect(rescanButton().textContent).toBe("Scan again");
+  expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
+
+  send.mockImplementation(async (request: PdfRequest) =>
+    request.type === "pdf-scan"
+      ? { error: "vault_unavailable" }
+      : answer(request),
+  );
+  rescanButton().click();
+  await vi.waitFor(() =>
+    expect(get("pdf-status").textContent).toBe(
+      "Couldn't scan again (vault_unavailable). Your review is unchanged.",
+    ),
+  );
+  expect(get("pdf-preview").textContent).toBe("Hello [[EMAIL_A]].");
+  expect(get("pdf-insert")).toHaveProperty("disabled", true);
+
+  send.mockImplementation(answer);
+  rescanButton().click();
+  await settled();
+});
+
+test("a settings change during a scan asks for another", async () => {
+  let scans = 0;
+  send.mockImplementation((request: PdfRequest) => {
+    if (request.type === "pdf-scan" && ++scans <= 2) changeSettings();
+    return answer(request);
+  });
+  choose();
+  await vi.waitFor(() => expect(get("pdf-rescan").hidden).toBe(false));
+  await vi.waitFor(() => expect(rescanButton().textContent).toBe("Scan again"));
+  rescanButton().click();
+  await vi.waitFor(() => expect(scans).toBe(2));
+  await vi.waitFor(() => expect(rescanButton().textContent).toBe("Scan again"));
+  expect(get("pdf-insert")).toHaveProperty("disabled", true);
+  rescanButton().click();
+  await settled();
+  expect(get("pdf-rescan").hidden).toBe(true);
 });

@@ -17,6 +17,7 @@ import {
   owned,
   pdfPieces,
   setAsideOverlaps,
+  pdfChunks,
   splitChunk,
   type PdfChunk,
   type PdfRange,
@@ -286,6 +287,139 @@ export function setAsideCrossChunk(entry: PageEntry): void {
     chunk.findings = chunk.findings.filter((item) => item !== finding);
     entry.setAside.push({ start, end, entityType: finding.entityType });
   }
+}
+
+/** Every page of a file, checked, and the flags its parts raised. */
+export type PagesScan = Omit<CheckPartResult, "chunks"> & {
+  pages: PageEntry[];
+};
+
+/**
+ * Check every page of a file.
+ *
+ * @param source The pages' extracted text.
+ * @param target The chat draft the review is for.
+ * @param ask Message sender that throws on error responses.
+ * @param isCurrent Whether this scan is still wanted.
+ * @param beforePage Called with each page before it's checked.
+ * @returns The checked pages, or nothing once the scan isn't wanted.
+ * @throws When nothing could be checked.
+ */
+export async function scanPages(
+  source: readonly PdfPage[],
+  target: PdfDraft,
+  ask: PdfAsk,
+  isCurrent: () => boolean,
+  beforePage: (page: PdfPage) => void,
+): Promise<PagesScan | undefined> {
+  const result: PagesScan = { pages: [], modelDown: false, maskOnly: false };
+  const splits = { left: MAX_SPLITS };
+  for (const page of source) {
+    const entry: PageEntry = { page, chunks: [], unchecked: [], setAside: [] };
+    result.pages.push(entry);
+    for (const chunk of pdfChunks(page.text)) {
+      if (!isCurrent()) return undefined;
+      beforePage(page);
+      const part = await checkPart(
+        entry,
+        chunk,
+        target,
+        splits,
+        ask,
+        isCurrent,
+      );
+      if (!isCurrent()) return undefined;
+      if (part.holdUnchecked !== undefined)
+        result.holdUnchecked = part.holdUnchecked;
+      result.modelDown ||= part.modelDown;
+      if (part.reversibleManual !== undefined)
+        result.reversibleManual = part.reversibleManual;
+      result.maskOnly ||= part.maskOnly;
+      entry.chunks.push(...part.chunks);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  if (!isCurrent()) return undefined;
+  if (!result.pages.some((entry) => entry.chunks.length))
+    throw new Error("pdf_failed");
+  for (const entry of result.pages) setAsideCrossChunk(entry);
+  return result;
+}
+
+/**
+ * Give values a new scan found again the choices made for them. Redact always
+ * carries over. Keep doesn't when the value's type changed, such as when it
+ * matches a new flag rule.
+ *
+ * @param from The pages as reviewed.
+ * @param to The same pages, checked again.
+ */
+export function carryActions(
+  from: readonly PageEntry[],
+  to: readonly PageEntry[],
+): void {
+  for (const [index, entry] of to.entries()) {
+    const before = new Map(
+      pageFindings(from[index]).map((f) => [`${f.start}:${f.end}`, f]),
+    );
+    for (const chunk of entry.chunks)
+      for (const finding of chunk.findings) {
+        const old = before.get(
+          `${chunk.start + finding.start}:${chunk.start + finding.end}`,
+        );
+        if (
+          old?.action === "redact" ||
+          (old?.action === "keep" && old.entityType === finding.entityType)
+        )
+          finding.action = old.action;
+      }
+  }
+}
+
+/**
+ * The masks the user added, fitted to a new scan. A mask that partly overlaps
+ * a new value grows to cover both. Added text set to Keep is dropped, since it
+ * stays as written either way and would hide a new match.
+ *
+ * @param entries The checked pages.
+ * @param masks The masks added so far.
+ * @param reversible Whether added text can still use Mask.
+ * @returns The masks to review with those pages.
+ * @throws When a mask can't be applied to the new scan.
+ */
+export function carryMasks(
+  entries: readonly PageEntry[],
+  masks: readonly Overlay[],
+  reversible: boolean,
+): Overlay[] {
+  let result: Overlay[] = [];
+  for (const mask of masks) {
+    if (mask.action === "keep") continue;
+    const entry = entries[mask.pageIndex];
+    const findings = pageFindings(entry);
+    const next = { ...mask };
+    if (!reversible) next.action = "redact";
+    for (;;) {
+      const others = onPage(result, next.pageIndex);
+      const crossed = [...findings, ...others].find(
+        (item) => overlaps(item, next) && !covers(next, item),
+      );
+      if (!crossed) break;
+      next.start = Math.min(next.start, crossed.start);
+      next.end = Math.max(next.end, crossed.end);
+    }
+    const inside = onPage(result, next.pageIndex).filter((m) =>
+      covers(next, m),
+    );
+    if (inside.some((m) => m.action === "redact")) next.action = "redact";
+    result = result.filter((m) => !inside.includes(m));
+    next.original = entry.page.text.slice(next.start, next.end);
+    validateRange(entry.page.text, next, findings, []);
+    if (entry.unchecked.some((part) => overlaps(part, next)))
+      throw new Error("Text you added couldn't be checked.");
+    result.push(next);
+  }
+  return result;
 }
 
 /** Assemble the approved output text across all pages and chunks. */

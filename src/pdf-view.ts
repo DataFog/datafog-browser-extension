@@ -50,6 +50,10 @@ export interface PdfViewerSnapshot {
   previewReady?: boolean;
   /** Whether names and addresses weren't checked in this document. */
   modelDown?: boolean;
+  /** Whether settings changed since the scan, so Insert and Copy wait. */
+  stale?: boolean;
+  /** Whether the document is being checked again. */
+  rescanning?: boolean;
 }
 export type PdfViewerCommand =
   | {
@@ -66,6 +70,7 @@ export type PdfViewerCommand =
   | { type: "page"; pageIndex: number }
   | { type: "mode"; mode: PdfViewMode }
   | { type: "select"; id: string }
+  | { type: "rescan" | "rescan-cancel" }
   | { type: "insert" | "insert-anyway" | "cancel" | "copy" };
 export function findingDisplay(
   finding: PdfViewFinding,
@@ -120,6 +125,37 @@ export function findingModes(
   );
 }
 
+/**
+ * Offer to check the document again after settings change, or to cancel while
+ * it's being checked.
+ *
+ * @param container The notice, reused between renders.
+ * @param state The review.
+ * @param send Receives the chosen command.
+ */
+export function renderRescan(
+  container: HTMLElement,
+  state: PdfViewerSnapshot,
+  send: (command: PdfViewerCommand) => void,
+): void {
+  container.hidden = !state.stale && !state.rescanning;
+  const label = state.rescanning ? "Cancel" : "Scan again";
+  const previous = container.querySelector("button");
+  // Only on a change, so screen readers don't repeat it on every render
+  if (container.hidden || previous?.textContent === label) return;
+  const message = document.createElement("p");
+  message.textContent = state.rescanning
+    ? "Scanning again. Your choices are kept."
+    : "Your settings changed. Scan again to apply them.";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  const command = state.rescanning ? "rescan-cancel" : "rescan";
+  button.addEventListener("click", () => send({ type: command }));
+  const focused = previous?.matches(":focus");
+  container.replaceChildren(message, button);
+  if (focused) button.focus();
+}
 export function renderPdfAdd(
   container: HTMLElement,
   state: PdfViewerSnapshot,

@@ -839,6 +839,56 @@ test("Redact all covers every page from one selection", async ({
   );
 });
 
+test("a rule added during a review applies with Scan again and keeps choices", async ({
+  extension,
+  chat,
+}, testInfo) => {
+  const panel = await extension.panel();
+  await panel.setViewportSize({ width: 360, height: 600 });
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(
+      pagedPdf(
+        [["first@example.org"], ["Ship project atlas and orchid delta"]],
+        "rules.pdf",
+      ),
+    );
+  const insert = panel.locator("#pdf-insert");
+  await expect(insert).toBeEnabled();
+  const view = panel.locator("#pdf-preview");
+  await panel.locator('#pdf-preview [data-finding-id^="0:"]').click();
+  await view.locator('[data-mode="redact"]').click();
+  await expect(insert).toBeEnabled();
+  await panel.locator("#pdf-page").selectOption("1");
+  const field = panel.getByPlaceholder("Add text to redact");
+  await field.fill("orchid delta");
+  await field.press("Enter");
+  await expect(view).toHaveText("Ship project atlas and [CUSTOM]");
+  await expect(insert).toBeEnabled();
+
+  const options = await extension.options();
+  await options.locator("#denylist-value").fill("Project Atlas");
+  await options.locator("#denylist-add button").click();
+  await expect(options.locator("#denylist li")).toContainText("Project Atlas");
+  await options.close();
+  await chat.bringToFront();
+  const notice = panel.locator("#pdf-rescan");
+  await expect(notice).toContainText("Your settings changed");
+  await expect(insert).toBeDisabled();
+  await expect(insert).toBeInViewport({ ratio: 1 });
+  await panel.screenshot({ path: testInfo.outputPath("rescan.png") });
+
+  await notice.getByRole("button", { name: "Scan again" }).click();
+  await expect(insert).toBeEnabled();
+  await expect(notice).toBeHidden();
+  await expect(panel.locator("#pdf-page")).toHaveValue("1");
+  await expect(view).toHaveText(/^Ship \[\[DENYLIST_\w+\]\] and \[CUSTOM\]$/);
+  await insert.click();
+  await expect(chat.locator("#prompt-textarea")).toHaveText(
+    /^\[EMAIL\]\s*Ship \[\[DENYLIST_\w+\]\] and \[CUSTOM\]$/,
+  );
+});
+
 test("one delivered PDF records local activation and usage milestones until opt-out", async ({
   extension,
 }) => {

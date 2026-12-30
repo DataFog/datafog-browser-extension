@@ -10,6 +10,7 @@ import {
   renderAllControls,
   renderPdfView,
   renderPdfAdd,
+  renderRescan,
   findingModes,
   findingDisplay,
   type PdfViewerSnapshot,
@@ -143,6 +144,7 @@ function render(): void {
   if (vaultDown) vaultDown.hidden = !state.maskOnly;
   const modelDown = document.getElementById("model-down");
   if (modelDown) modelDown.hidden = !state.modelDown;
+  renderRescan(el("rescan"), state, command);
   const hold = document.getElementById("hold");
   if (hold) hold.hidden = !state.holding;
   const insertAnyway =

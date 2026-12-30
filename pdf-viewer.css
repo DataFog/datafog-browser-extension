@@ -325,6 +325,9 @@ footer {
   display: block;
   color: var(--accent-text);
 }
+#rescan {
+  margin: 0 16px 8px;
+}
 .pdf-hold:not([hidden]) {
   display: flex;
   flex-direction: column;

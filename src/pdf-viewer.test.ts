@@ -150,3 +150,30 @@ test("pagehide clears the selection bar and closes the BroadcastChannel", async 
   expect(document.querySelector(".manual-bar")).toBeNull();
   expect(channel.close).toHaveBeenCalledOnce();
 });
+
+test("offers to scan again after settings change, and to cancel while scanning", async () => {
+  const channel = await mountViewer();
+  const notice = document.querySelector<HTMLElement>("#rescan")!;
+  const show = (changes: Partial<PdfViewerSnapshot>) =>
+    channel.listener?.({
+      data: { type: "snapshot", snapshot: baseSnapshot(changes) },
+    });
+  const commands = () =>
+    channel.postMessage.mock.calls
+      .map(([message]) => message.command?.type)
+      .filter(Boolean);
+
+  show({ previewReady: true });
+  expect(notice.hidden).toBe(true);
+  show({ stale: true, previewReady: false });
+  expect(notice.hidden).toBe(false);
+  expect(document.querySelector<HTMLButtonElement>("#insert")!.disabled).toBe(
+    true,
+  );
+  notice.querySelector("button")!.click();
+  show({ rescanning: true, working: true });
+  const button = notice.querySelector("button")!;
+  expect(button.textContent).toBe("Cancel");
+  button.click();
+  expect(commands()).toEqual(["rescan", "rescan-cancel"]);
+});
