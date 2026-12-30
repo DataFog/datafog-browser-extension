@@ -3,7 +3,7 @@ import {
   actionControl,
   addField,
   explanation,
-  phraseMatches,
+  countMatches,
 } from "./mask-controls";
 import { MANUAL_REASON, selectionDisabledReason } from "./pdf-manual";
 import { clearSelectionBar, selectionBar } from "./pdf-selection";
@@ -127,11 +127,7 @@ export function renderPdfAdd(
 ) {
   const field = addField(
     "Add text to redact",
-    (phrase) =>
-      state.pages.reduce(
-        (count, page) => count + phraseMatches(page.text, phrase).length,
-        0,
-      ),
+    (phrase) => countMatches(state.pages, phrase),
     (phrase) => send({ type: "phrase", phrase }),
   );
   const previous = container.querySelector("input");

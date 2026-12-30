@@ -6,6 +6,9 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 - Move through a PDF one page at a time in the sidebar with the new Previous page and Next page buttons.
 - The "Masked" message above the badge closes itself after 5 seconds and has a Close button. It stays open while you point at it, and Undo remains in the badge's popup.
+- Redact every match of the text you select in a PDF, on all pages, with the new Redact all button. Matches already hidden inside a longer value, like a surname in a masked full name, no longer block Add text to redact.
+- Selecting text in a PDF no longer shows a Mask button that couldn't be used. Redact is still there.
+- Redact for selected PDF text and Mask a file stay readable when you point at them in the sidebar.
 
 ## [1.5.0] - 2026-12-23
 

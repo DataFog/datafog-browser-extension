@@ -832,6 +832,78 @@ test("a scoped selection preserves its exact approved marker through Keep, Undo 
   );
 });
 
+test("a phrase covers every page, skips matches already hidden, and takes in shorter additions", async () => {
+  extraction.mockResolvedValue({
+    pages: [`jane doe and ${original}`, "jane doe, jane"].map((text, i) => ({
+      pageNumber: i + 1,
+      text,
+      blocks: [],
+      warnings: [],
+    })),
+    warnings: [],
+  });
+  send.mockImplementation(async (request: PdfRequest) => {
+    if (request.type !== "pdf-preview") return answer(request);
+    exact = {
+      previewId: String(++previewCount),
+      policyVersion: "p1",
+      chunks: request.chunks.map((chunk) => {
+        const edits = [
+          ...(chunk.manual ?? []).map(({ start, end }) => ({
+            start,
+            end,
+            replacement: "[CUSTOM]",
+          })),
+          ...chunk.findings.map(({ start, end }) => ({
+            start,
+            end,
+            replacement: "[[EMAIL_A]]",
+          })),
+        ].toSorted((a, b) => a.start - b.start);
+        let text = chunk.text;
+        for (const edit of edits.toReversed())
+          text =
+            text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
+        return { id: chunk.id, text, edits };
+      }),
+    };
+    return exact;
+  });
+  await load();
+  get("pdf-larger").click();
+  const command = viewerOpen.mock.calls[0][1];
+  const texts = async () => {
+    await settled();
+    const result = [];
+    for (const pageIndex of [1, 0]) {
+      command({ type: "page", pageIndex });
+      result.unshift(get("pdf-preview").textContent);
+    }
+    return result;
+  };
+
+  // The "jane" inside the masked email is already hidden
+  command({ type: "phrase", phrase: "jane" });
+  expect(await texts()).toEqual([
+    "[CUSTOM] doe and [[EMAIL_A]]",
+    "[CUSTOM] doe, [CUSTOM]",
+  ]);
+  command({ type: "phrase", phrase: "jane doe" });
+  expect(await texts()).toEqual([
+    "[CUSTOM] and [[EMAIL_A]]",
+    "[CUSTOM], [CUSTOM]",
+  ]);
+  command({ type: "phrase", phrase: "jane" });
+  expect(get("pdf-status").textContent).toBe(
+    "Every match is already masked or redacted.",
+  );
+  command({ type: "undo-mask" });
+  expect(await texts()).toEqual([
+    "[CUSTOM] doe and [[EMAIL_A]]",
+    "[CUSTOM] doe, [CUSTOM]",
+  ]);
+});
+
 test("a late result from a cancelled PDF doesn't affect the next one", async () => {
   let finishFirst!: () => void;
   let scans = 0;

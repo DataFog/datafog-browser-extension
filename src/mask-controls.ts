@@ -56,6 +56,23 @@ export function phraseMatches(text: string, phrase: string) {
   }));
 }
 
+/**
+ * How often a phrase appears across a file's pages.
+ *
+ * @param pages The pages.
+ * @param phrase The phrase.
+ * @returns The number of matches on all pages.
+ */
+export function countMatches(
+  pages: readonly { text: string }[],
+  phrase: string,
+): number {
+  return pages.reduce(
+    (count, page) => count + phraseMatches(page.text, phrase).length,
+    0,
+  );
+}
+
 export function addField(
   label: string,
   count: (phrase: string) => number,
