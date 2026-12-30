@@ -7,6 +7,7 @@ import {
   REQUIRED_ENTRIES,
   verifyArchive,
   verifyArchiveEntries,
+  verifyNoRemoteCode,
 } from "./package.mjs";
 
 const VALID_ENTRIES = [...REQUIRED_ENTRIES, CORE_WASM_ENTRY, "background.js"];
@@ -92,4 +93,22 @@ describe("verifyArchive", () => {
       expect(existsSync(zip)).toBe(true);
     });
   });
+});
+
+it("rejects a build that refers to remotely hosted code", () => {
+  const dist = mkdtempSync(path.join(tmpdir(), "datafog-remote-test-"));
+  const script = path.join(dist, "worker.js");
+  try {
+    writeFileSync(script, "// https://github.com/huggingface/transformers.js/");
+    expect(() => verifyNoRemoteCode(dist)).not.toThrow();
+    for (const url of [
+      "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/",
+      "https://example.com/runtime.mjs",
+    ]) {
+      writeFileSync(script, `load("${url}")`);
+      expect(() => verifyNoRemoteCode(dist)).toThrow("remotely hosted code");
+    }
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
 });
