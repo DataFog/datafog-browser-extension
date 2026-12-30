@@ -9,6 +9,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 - Redact every match of the text you select in a PDF, on all pages, with the new Redact all button. Matches already hidden inside a longer value, like a surname in a masked full name, no longer block Add text to redact.
 - Selecting text in a PDF no longer shows a Mask button that couldn't be used. Redact is still there.
 - Redact for selected PDF text and Mask a file stay readable when you point at them in the sidebar.
+- When settings change while you review a PDF, such as after adding a flag rule, Scan again applies them without another upload and keeps your choices. Insert and Copy used to fail until you reopened the file.
 
 ## [1.5.0] - 2026-12-23
 

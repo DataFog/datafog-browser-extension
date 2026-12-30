@@ -2,12 +2,15 @@
 
 import { expect, test, vi } from "vitest";
 
-import type { PdfDraft } from "./messages";
+import type { PdfDraft, PdfFinding } from "./messages";
 import { pdfChunks } from "./pdf-review";
 import {
   MAX_SPLITS,
+  carryActions,
+  carryMasks,
   checkPart,
   type ChunkScan,
+  type Overlay,
   type PageEntry,
 } from "./pdf-session";
 
@@ -83,4 +86,117 @@ test("a cancelled review isn't split after a failed check", async () => {
   const { result, checks } = await checkSplit([], () => false);
   expect(result.chunks).toEqual([]);
   expect(checks).toBe(1);
+});
+
+/**
+ * A checked page.
+ *
+ * @param text The page's text.
+ * @param found Each value found, with its type and action.
+ * @returns The page.
+ */
+function checkedPage(
+  text: string,
+  ...found: [string, string, PdfFinding["action"]][]
+): PageEntry {
+  const [chunk] = pdfChunks(text);
+  chunk.findings = found.map(([original, entityType, action]) => {
+    const start = text.indexOf(original);
+    const end = start + original.length;
+    return { start, end, original, entityType, action };
+  });
+  return {
+    page: { pageNumber: 1, text, blocks: [], warnings: [] },
+    chunks: [chunk],
+    unchecked: [],
+    setAside: [],
+  };
+}
+
+test("a new scan keeps choices, except Keep for a value a new rule flags", () => {
+  const text = "Ann Bob Cat Dan Eve";
+  const from = checkedPage(
+    text,
+    ["Ann", "PERSON", "redact"],
+    ["Bob", "PERSON", "keep"],
+    ["Cat", "PERSON", "keep"],
+    ["Dan", "PERSON", "redact"],
+  );
+  const to = checkedPage(
+    text,
+    ["Ann", "PERSON", "replace"],
+    ["Bob", "PERSON", "replace"],
+    ["Cat", "DENYLIST", "replace"],
+    ["Dan", "DENYLIST", "replace"],
+    ["Eve", "DENYLIST", "replace"],
+  );
+
+  carryActions([from], [to]);
+
+  expect(to.chunks[0].findings.map((finding) => finding.action)).toEqual([
+    "redact",
+    "keep",
+    "replace",
+    "redact",
+    "replace",
+  ]);
+});
+
+/**
+ * Text the user added on the first page.
+ *
+ * @param text The page's text.
+ * @param original The added text.
+ * @param action What to do with it.
+ * @returns The mask.
+ */
+function added(
+  text: string,
+  original: string,
+  action: Overlay["action"] = "redact",
+): Overlay {
+  const start = text.indexOf(original);
+  return {
+    id: original,
+    pageIndex: 0,
+    start,
+    end: start + original.length,
+    original,
+    action,
+    selection: true,
+  };
+}
+
+test("added text grows over a new value it partly overlaps, and joins its neighbors", () => {
+  const text = "Visit Project Atlas Labs today with Ann and Bob";
+  const page = checkedPage(
+    text,
+    ["Project Atlas Labs", "DENYLIST", "replace"],
+    ["Bob", "PERSON", "replace"],
+  );
+  const masks = [
+    added(text, "Visit Project"),
+    added(text, "Labs today"),
+    added(text, "Ann"),
+    added(text, "Bob", "keep"),
+  ];
+
+  const carried = carryMasks([page], masks, false);
+
+  // Bob was added and then kept, so the new match for it isn't hidden
+  expect(carried.map((mask) => mask.original)).toEqual([
+    "Visit Project Atlas Labs today",
+    "Ann",
+  ]);
+  expect(masks[0].original).toBe("Visit Project");
+});
+
+test("added text falls back to Redact without Mask, and must have been checked", () => {
+  const text = "Meet Ann";
+  const page = checkedPage(text);
+  const mask = added(text, "Ann", "replace");
+  expect(carryMasks([page], [mask], true)[0].action).toBe("replace");
+  expect(carryMasks([page], [mask], false)[0].action).toBe("redact");
+  page.unchecked.push({ start: 0, end: text.length });
+  expect(() => carryMasks([page], [mask], true)).toThrow(/couldn't be checked/);
 });

@@ -71,6 +71,8 @@ export function isViewerCommand(value: unknown): value is PdfViewerCommand {
     case "insert-anyway":
     case "cancel":
     case "copy":
+    case "rescan":
+    case "rescan-cancel":
       return true;
     case "page":
       return (
@@ -171,7 +173,11 @@ export async function openPdfViewer(
       (command.pageIndex < 0 || command.pageIndex >= latest.pages.length)
     )
       return;
-    if (latest.working && command.type !== "cancel") {
+    if (
+      latest.working &&
+      command.type !== "cancel" &&
+      command.type !== "rescan-cancel"
+    ) {
       if (command.type === "copy") rejectPdfViewerCopy();
       return;
     }

@@ -16,6 +16,7 @@
   font-size: 12px;
 }
 .pdf-all[hidden],
+.pdf-rescan[hidden],
 .manual-bar[hidden],
 #pdf-add[hidden] {
   display: none;
@@ -86,6 +87,25 @@
   background: var(--surface);
   color: var(--text);
   font-weight: 500;
+}
+.pdf-rescan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--token-bg);
+  font-size: 12px;
+}
+.pdf-rescan p {
+  margin: 0;
+}
+.pdf-rescan button {
+  flex: none;
+  border-color: var(--line);
+  background: var(--surface);
 }
 .manual-bar {
   position: fixed;
