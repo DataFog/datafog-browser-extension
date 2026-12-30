@@ -293,3 +293,51 @@ it("reuses selection listeners across renders and throttles scroll/resize to one
     container.remove();
   }
 });
+
+it("offers Redact all with the number of matches on every page", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const send = vi.fn();
+  const source: PdfViewerSnapshot = {
+    fileName: "one.pdf",
+    reviewId: "r",
+    revision: 1,
+    working: false,
+    status: "",
+    pageIndex: 0,
+    mode: "original",
+    pages: ["orchid delta", "Orchid, orchids"].map((text, i) => ({
+      pageNumber: i + 1,
+      text,
+      warnings: [],
+      findings: [],
+    })),
+  };
+  renderPdfView(container, source, send);
+  const select = (start: number, end: number) => {
+    const node = container.firstChild!;
+    window.getSelection()!.setBaseAndExtent(node, start, node, end);
+    document.dispatchEvent(new Event("selectionchange"));
+    return Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".manual-bar button"),
+    );
+  };
+
+  // "delta" appears once, so there's nothing more to redact
+  expect(select(7, 12).map((button) => button.textContent)).toEqual([
+    "Mask",
+    "Redact",
+    "×",
+  ]);
+  const buttons = select(0, 6);
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    "Mask",
+    "Redact",
+    "Redact all 2",
+    "×",
+  ]);
+  buttons[2].click();
+  expect(send.mock.calls).toEqual([[{ type: "phrase", phrase: "orchid" }]]);
+  renderPdfView(container, { ...source, sealed: true }, send);
+  container.remove();
+});

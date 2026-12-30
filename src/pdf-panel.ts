@@ -418,6 +418,7 @@ function addMasks(
     if (reason) throw new Error(reason);
   }
   let next = [...masks];
+  let changed = false;
   for (const [pageIndex, entry] of pages.entries()) {
     if (
       action.type === "manual" &&
@@ -432,18 +433,32 @@ function addMasks(
     const automatic = pageFindings(entry);
     for (const { start, end } of ranges) {
       const r = { start, end };
-      // A drag covering earlier masks replaces them in a single undo step.
-      if (action.type === "manual")
-        next = next.filter((m) => m.pageIndex !== pageIndex || !covers(r, m));
       const existing = next.findIndex(
         (m) => m.pageIndex === pageIndex && m.start === start && m.end === end,
       );
-      if (existing !== -1) {
-        // A typed phrase must not downgrade an approved reversible selection.
-        if (next[existing].action === "keep")
-          next[existing] = { ...next[existing], action: "redact" };
-        continue;
+      if (action.type === "phrase") {
+        if (existing !== -1) {
+          // A phrase must not downgrade an approved reversible selection.
+          if (next[existing].action === "keep") {
+            next[existing] = { ...next[existing], action: "redact" };
+            changed = true;
+          }
+          continue;
+        }
+        // Skip a match already hidden inside a longer value, like a surname
+        // in a masked full name. An exact match still becomes Redact.
+        if (
+          [...automatic, ...onPage(next, pageIndex)].some(
+            (f) =>
+              f.action !== "keep" &&
+              covers(f, r) &&
+              f.end - f.start > end - start,
+          )
+        )
+          continue;
       }
+      // Text covering earlier masks replaces them in a single undo step.
+      next = next.filter((m) => m.pageIndex !== pageIndex || !covers(r, m));
       validateRange(
         entry.page.text,
         r,
@@ -466,9 +481,10 @@ function addMasks(
           action.type === "manual" ? (action.choice ?? "redact") : "redact",
         original: entry.page.text.slice(start, end),
       });
+      changed = true;
     }
   }
-
+  if (!changed) throw new Error("Every match is already masked or redacted.");
   return next;
 }
 

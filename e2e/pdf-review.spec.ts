@@ -799,6 +799,43 @@ test("typed PDF phrases cover all pages and share Keep and Undo with selections"
   await expect(panel.locator("#originals")).toContainText("first@example.org");
 });
 
+test("Redact all covers every page from one selection", async ({
+  extension,
+  chat,
+}, testInfo) => {
+  const panel = await extension.panel();
+  await panel.setViewportSize({ width: 360, height: 600 });
+  await panel
+    .locator("#pdf-file")
+    .setInputFiles(
+      pagedPdf(
+        [["orchid delta and orchid delta"], ["orchid delta"]],
+        "all.pdf",
+      ),
+    );
+  const ready = panel.locator("#pdf-insert");
+  await expect(ready).toBeEnabled();
+  const view = panel.locator("#pdf-preview");
+  await view.evaluate((el) => {
+    const node = el.firstChild!;
+    window.getSelection()!.setBaseAndExtent(node, 0, node, 12);
+  });
+  const all = panel.getByRole("button", { name: "Redact all 3", exact: true });
+  await expect(all).toBeInViewport({ ratio: 1 });
+  const close = panel
+    .locator(".manual-bar")
+    .getByRole("button", { name: "Cancel" });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await panel.screenshot({ path: testInfo.outputPath("redact-all.png") });
+  await all.click();
+  await expect(view).toHaveText("[CUSTOM] and [CUSTOM]");
+  await expect(ready).toBeEnabled();
+  await ready.click();
+  await expect(chat.locator("#prompt-textarea")).toHaveText(
+    "[CUSTOM] and [CUSTOM] [CUSTOM]",
+  );
+});
+
 test("one delivered PDF records local activation and usage milestones until opt-out", async ({
   extension,
 }) => {

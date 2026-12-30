@@ -6,6 +6,7 @@ import {
   snapRange,
   selectionDisabledReason,
 } from "./pdf-manual";
+import { countMatches, phraseMatches } from "./mask-controls";
 interface SelectionBinding {
   controller: AbortController;
   update: (
@@ -182,7 +183,20 @@ export function selectionBar(
         });
       });
       (reason ? redact : mask).className = "primary";
+      const phrase = page.text.slice(r.start, r.end).trim();
       redact.title = "Redact " + page.text.slice(r.start, r.end);
+      const count = countMatches(currentState.pages, phrase);
+      // Matches are whole words, so make sure they include the selection itself
+      if (
+        count > 1 &&
+        phraseMatches(page.text, phrase).some((match) => covers(r, match))
+      ) {
+        const all = button(`Redact all ${count}`, () => {
+          cancel();
+          currentSend({ type: "phrase", phrase });
+        });
+        all.title = `Redact all ${count} matches in this PDF`;
+      }
     } catch (error) {
       bar.textContent =
         error instanceof Error ? error.message : "Invalid selection";
