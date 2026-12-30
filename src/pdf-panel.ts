@@ -18,18 +18,17 @@ import type {
   PdfRequest,
   PdfPreviewResponse,
 } from "./messages";
-import { owned, pdfChunks, type PdfChunk } from "./pdf-review";
+import { owned, type PdfChunk } from "./pdf-review";
 import {
-  MAX_SPLITS,
   approvedText,
-  checkPart,
   onPage,
   pageFindings,
   prepareChunks,
-  setAsideCrossChunk,
+  scanPages,
   type FinalChunk,
   type Overlay,
   type PageEntry,
+  type PagesScan,
 } from "./pdf-session";
 import {
   renderAllControls,
@@ -622,6 +621,19 @@ function recordPdfFailure(error: unknown): void {
   );
 }
 
+/**
+ * Review the pages a scan checked.
+ *
+ * @param scan The scan.
+ */
+function useScan(scan: PagesScan): void {
+  pages = scan.pages;
+  holdUnchecked = scan.holdUnchecked ?? false;
+  modelDown = scan.modelDown;
+  reversibleManual = scan.reversibleManual ?? false;
+  maskOnly = scan.maskOnly;
+}
+
 async function loadFile(file: File): Promise<void> {
   if (working) return;
   clear();
@@ -657,44 +669,17 @@ async function loadFile(file: File): Promise<void> {
       },
     });
     if (mine !== generation) return;
-    pages = extracted.pages.map((page) => ({
-      page,
-      chunks: pdfChunks(page.text),
-      unchecked: [],
-      setAside: [],
-    }));
-    if (!pages.some((entry) => entry.page.text.trim()))
+    if (!extracted.pages.some((page) => page.text.trim()))
       throw new Error("pdf_no_readable_text");
-    const splits = { left: MAX_SPLITS };
-    for (const entry of pages) {
-      const checked: PdfChunk[] = [];
-      for (const chunk of entry.chunks) {
-        if (mine !== generation) return;
-        status(`Checking page ${entry.page.pageNumber}…`);
-        const part = await checkPart(
-          entry,
-          chunk,
-          target,
-          splits,
-          ask,
-          () => mine === generation,
-        );
-        if (mine !== generation) return;
-        if (part.holdUnchecked !== undefined)
-          holdUnchecked = part.holdUnchecked;
-        modelDown ||= part.modelDown;
-        if (part.reversibleManual !== undefined)
-          reversibleManual = part.reversibleManual;
-        maskOnly ||= part.maskOnly;
-        checked.push(...part.chunks);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-      entry.chunks = checked;
-    }
-    if (mine !== generation) return;
-    if (!pages.some((entry) => entry.chunks.length))
-      throw new Error("pdf_failed");
-    for (const entry of pages) setAsideCrossChunk(entry);
+    const scan = await scanPages(
+      extracted.pages,
+      target,
+      ask,
+      () => mine === generation,
+      (page) => status(`Checking page ${page.pageNumber}…`),
+    );
+    if (!scan) return;
+    useScan(scan);
     for (const [index, entry] of pages.entries()) {
       const option = document.createElement("option");
       option.textContent = `Page ${entry.page.pageNumber} of ${pages.length}`;

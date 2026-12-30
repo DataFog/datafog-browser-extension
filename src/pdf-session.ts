@@ -17,6 +17,7 @@ import {
   owned,
   pdfPieces,
   setAsideOverlaps,
+  pdfChunks,
   splitChunk,
   type PdfChunk,
   type PdfRange,
@@ -286,6 +287,63 @@ export function setAsideCrossChunk(entry: PageEntry): void {
     chunk.findings = chunk.findings.filter((item) => item !== finding);
     entry.setAside.push({ start, end, entityType: finding.entityType });
   }
+}
+
+/** Every page of a file, checked, and the flags its parts raised. */
+export type PagesScan = Omit<CheckPartResult, "chunks"> & {
+  pages: PageEntry[];
+};
+
+/**
+ * Check every page of a file.
+ *
+ * @param source The pages' extracted text.
+ * @param target The chat draft the review is for.
+ * @param ask Message sender that throws on error responses.
+ * @param isCurrent Whether this scan is still wanted.
+ * @param beforePage Called with each page before it's checked.
+ * @returns The checked pages, or nothing once the scan isn't wanted.
+ * @throws When nothing could be checked.
+ */
+export async function scanPages(
+  source: readonly PdfPage[],
+  target: PdfDraft,
+  ask: PdfAsk,
+  isCurrent: () => boolean,
+  beforePage: (page: PdfPage) => void,
+): Promise<PagesScan | undefined> {
+  const result: PagesScan = { pages: [], modelDown: false, maskOnly: false };
+  const splits = { left: MAX_SPLITS };
+  for (const page of source) {
+    const entry: PageEntry = { page, chunks: [], unchecked: [], setAside: [] };
+    result.pages.push(entry);
+    for (const chunk of pdfChunks(page.text)) {
+      if (!isCurrent()) return undefined;
+      beforePage(page);
+      const part = await checkPart(
+        entry,
+        chunk,
+        target,
+        splits,
+        ask,
+        isCurrent,
+      );
+      if (!isCurrent()) return undefined;
+      if (part.holdUnchecked !== undefined)
+        result.holdUnchecked = part.holdUnchecked;
+      result.modelDown ||= part.modelDown;
+      if (part.reversibleManual !== undefined)
+        result.reversibleManual = part.reversibleManual;
+      result.maskOnly ||= part.maskOnly;
+      entry.chunks.push(...part.chunks);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  if (!isCurrent()) return undefined;
+  if (!result.pages.some((entry) => entry.chunks.length))
+    throw new Error("pdf_failed");
+  for (const entry of result.pages) setAsideCrossChunk(entry);
+  return result;
 }
 
 /** Assemble the approved output text across all pages and chunks. */
