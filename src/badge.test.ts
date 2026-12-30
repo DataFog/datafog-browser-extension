@@ -41,15 +41,17 @@ function mount(site?: Site): {
   box: HTMLElement;
   scroller: HTMLElement;
   wrap: HTMLElement;
+  undo: ReturnType<typeof vi.fn>;
 } {
   document.body.innerHTML =
     '<div style="overflow-y: auto"><div contenteditable="true"></div></div>';
   const scroller = document.querySelector<HTMLElement>("div")!;
   const box = document.querySelector<HTMLElement>("[contenteditable]")!;
+  const undo = vi.fn();
   const badge = new Badge(
     {
       pseudonymize: () => {},
-      undo: () => {},
+      undo,
       redo: () => {},
       send: () => {},
     },
@@ -60,7 +62,7 @@ function mount(site?: Site): {
   const wrap = document
     .querySelector("datafog-badge")!
     .shadowRoot!.querySelector<HTMLElement>(".wrap")!;
-  return { badge, box, scroller, wrap };
+  return { badge, box, scroller, wrap, undo };
 }
 
 beforeEach(() => {
@@ -77,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const badge of mounted.splice(0)) badge.destroy();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.documentElement.replaceChildren(
@@ -397,6 +400,53 @@ test("an open popup leaves the Undo toast unobstructed above the circle", () => 
   expect(panel.hidden).toBe(false);
   // With no room above the toast, the popup moves below the circle.
   expect(panel.style.top).toBe("244px");
+});
+
+test("the Undo toast closes from its button without undoing", () => {
+  const { badge, wrap, undo } = mount();
+  const toast = wrap.querySelector<HTMLElement>(".paste-toast")!;
+  badge.offer({ undo: true, redo: false });
+  badge.replaced(2);
+  expect(toast.hidden).toBe(false);
+  toast.querySelector<HTMLButtonElement>(".toast-close")!.click();
+  expect(toast.hidden).toBe(true);
+  expect(undo).not.toHaveBeenCalled();
+});
+
+test("the Undo toast closes itself, waiting while it's pointed at", () => {
+  vi.useFakeTimers();
+  const { badge, wrap } = mount();
+  const toast = wrap.querySelector<HTMLElement>(".paste-toast")!;
+  badge.offer({ undo: true, redo: false });
+  badge.replaced(1);
+  vi.advanceTimersByTime(4000);
+  // A newer message gets its full time
+  badge.replaced(2);
+  vi.advanceTimersByTime(4999);
+  expect(toast.hidden).toBe(false);
+  toast.dispatchEvent(new Event("mouseenter"));
+  vi.advanceTimersByTime(20000);
+  expect(toast.hidden).toBe(false);
+  toast.dispatchEvent(new Event("mouseleave"));
+  vi.advanceTimersByTime(4999);
+  expect(toast.hidden).toBe(false);
+  vi.advanceTimersByTime(1);
+  expect(toast.hidden).toBe(true);
+});
+
+test("the Undo toast stays while its buttons have keyboard focus", () => {
+  vi.useFakeTimers();
+  const { badge, wrap } = mount();
+  const toast = wrap.querySelector<HTMLElement>(".paste-toast")!;
+  badge.offer({ undo: true, redo: false });
+  badge.replaced(1);
+  const close = toast.querySelector<HTMLButtonElement>(".toast-close")!;
+  close.focus();
+  vi.advanceTimersByTime(20000);
+  expect(toast.hidden).toBe(false);
+  close.blur();
+  vi.advanceTimersByTime(5000);
+  expect(toast.hidden).toBe(true);
 });
 
 test("transparent space around the circle and Undo toast lets provider controls receive clicks", () => {

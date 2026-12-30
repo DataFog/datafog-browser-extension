@@ -845,6 +845,33 @@ test("paste auto-replacement is opt-in, saves first, never sends, and offers Und
   await expect(reopened.locator("#auto-replace-on-paste")).toBeChecked();
 });
 
+test("the Undo toast closes from its button or by itself and keeps the masked draft", async ({
+  chat,
+  badge,
+}) => {
+  const composer = chat.locator("#prompt-textarea");
+  const visible = async () => (await badge.state(".paste-toast")).visible;
+  await composer.fill(SAMPLE);
+  await found(badge, 2);
+  await badge.click(".dot");
+  await badge.click(".pseudonymize");
+  await expect(composer).toContainText("[[EMAIL_");
+  await expect.poll(visible).toBe(true);
+  await badge.click(".toast-close");
+  expect(await visible()).toBe(false);
+  await expect(composer).toContainText("[[EMAIL_");
+
+  // The popup is still open from the first round
+  await composer.fill(SAMPLE);
+  await found(badge, 2);
+  await badge.click(".pseudonymize");
+  await expect.poll(visible).toBe(true);
+  // Keep the pointer off the toast, which would hold it open
+  await chat.mouse.move(0, 0);
+  await expect.poll(visible, { timeout: 8000 }).toBe(false);
+  await expect(composer).toContainText("[[EMAIL_");
+});
+
 test("manual Undo toast leaves the nearby native Send hit target unobstructed", async ({
   chat,
   badge,
