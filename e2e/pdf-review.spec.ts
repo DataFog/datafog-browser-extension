@@ -711,6 +711,33 @@ test("a long PDF has one scrollbar and keeps Insert into chat in view", async ({
   }
 });
 
+test("next and previous page buttons open each page at its top", async ({
+  extension,
+}) => {
+  const panel = await extension.panel();
+  await panel.setViewportSize({ width: 360, height: 600 });
+  const pages = ["first", "second"].map((name) => [
+    `${name}@example.org`,
+    ...Array.from({ length: 27 }, (_, i) => `Line ${i + 1} of ${name}`),
+  ]);
+  await panel.locator("#pdf-file").setInputFiles(pagedPdf(pages, "two.pdf"));
+  await expect(panel.locator("#pdf-insert")).toBeEnabled();
+  const previous = panel.getByRole("button", { name: "Previous page" });
+  const next = panel.getByRole("button", { name: "Next page" });
+  const preview = panel.locator("#pdf-preview");
+  await expect(previous).toBeDisabled();
+  await preview.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await next.click();
+  await expect(panel.locator("#pdf-page")).toHaveValue("1");
+  await expect(preview).toContainText("Line 1 of second");
+  expect(await preview.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(preview).toContainText("Line 1 of first");
+});
+
 test("typed PDF phrases cover all pages and share Keep and Undo with selections", async ({
   extension,
   chat,

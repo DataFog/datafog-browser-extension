@@ -11,6 +11,8 @@
 import {
   ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   Copy,
   Ellipsis,
@@ -51,6 +53,8 @@ export const ICONS = {
   upload: Upload,
   expand: Maximize2,
   arrow: ArrowRight,
+  previous: ChevronLeft,
+  next: ChevronRight,
   play: Play,
   pause: Pause,
   check: Check,
