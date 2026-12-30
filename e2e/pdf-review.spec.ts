@@ -821,6 +821,15 @@ test("Redact all covers every page from one selection", async ({
     .getByRole("button", { name: "Cancel" });
   await expect(close).toBeInViewport({ ratio: 1 });
   await panel.screenshot({ path: testInfo.outputPath("redact-all.png") });
+  // Hovering keeps the dark fill behind the light label
+  const redact = panel.locator(".manual-bar .primary");
+  const fill = await redact.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
+  await redact.hover();
+  await expect(redact).toHaveCSS("opacity", "0.88");
+  await expect(redact).toHaveCSS("background-color", fill);
+  await panel.screenshot({ path: testInfo.outputPath("redact-hover.png") });
   await all.click();
   await expect(view).toHaveText("[CUSTOM] and [CUSTOM]");
   await expect(ready).toBeEnabled();
