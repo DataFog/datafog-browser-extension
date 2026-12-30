@@ -157,21 +157,18 @@ export function selectionBar(
         currentState.reversibleManual,
         currentState.maskOnly,
       );
-      const mask = button("Mask", () => {
-        if (reason) return;
-        cancel();
-        currentSend({
-          type: "manual",
-          pageIndex: currentState.pageIndex,
-          ...r,
-          choice: "replace",
+      // Offer Mask only where the original could be restored
+      if (!reason) {
+        const mask = button("Mask", () => {
+          cancel();
+          currentSend({
+            type: "manual",
+            pageIndex: currentState.pageIndex,
+            ...r,
+            choice: "replace",
+          });
         });
-      });
-      if (reason) {
-        mask.disabled = true;
-        mask.title = reason;
-        mask.setAttribute("aria-description", reason);
-      } else {
+        mask.className = "primary";
         mask.title = "Save this selection locally for restoration";
       }
       const redact = button("Redact", () => {
@@ -182,7 +179,7 @@ export function selectionBar(
           ...r,
         });
       });
-      (reason ? redact : mask).className = "primary";
+      if (reason) redact.className = "primary";
       const phrase = page.text.slice(r.start, r.end).trim();
       redact.title = "Redact " + page.text.slice(r.start, r.end);
       const count = countMatches(currentState.pages, phrase);

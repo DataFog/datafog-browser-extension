@@ -521,19 +521,12 @@ for (const fallback of [false, true])
     await panel.mouse.up();
     await panel.screenshot({ path: "output/selection-" + fallback + ".png" });
     const bar = panel.locator(".manual-bar");
-    const reversible = bar.getByRole("button", { name: "Mask", exact: true });
-    await expect(reversible).toBeDisabled();
-    await expect(reversible).toHaveAttribute(
-      "title",
-      fallback
-        ? /vault can't be opened/
-        : process.env.DATAFOG_EXPECT_SCOPED === "1"
-          ? /delivery to this conversation cannot be verified/
-          : /text you add manually/,
-    );
-    await bar
-      .getByRole("button", { name: "Redact", exact: true })
-      .click({ timeout: 3000 });
+    const redact = bar.getByRole("button", { name: "Redact", exact: true });
+    await expect(redact).toBeVisible();
+    await expect(
+      bar.getByRole("button", { name: "Mask", exact: true }),
+    ).toHaveCount(0);
+    await redact.click({ timeout: 3000 });
     await panel.locator("#pdf-as-sent").click();
     await expect(view).toHaveText("orchid delta and [CUSTOM]");
     await panel.locator("#pdf-insert").click();
@@ -582,11 +575,12 @@ test("manual expansion across a reversible highlight in the larger viewer", asyn
   await popup.mouse.down();
   await popup.mouse.move(coords.end, coords.y, { steps: 15 });
   await popup.mouse.up();
+  await expect(popup.locator(".manual-bar .primary")).toHaveText("Redact");
   await expect(
     popup
       .locator(".manual-bar")
       .getByRole("button", { name: "Mask", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await popup.locator(".manual-bar .primary").click();
   await expect(panel.locator(".manual")).toHaveText("ref first@example.org");
   await popup

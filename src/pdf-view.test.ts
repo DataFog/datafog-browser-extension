@@ -325,18 +325,16 @@ it("offers Redact all with the number of matches on every page", () => {
 
   // "delta" appears once, so there's nothing more to redact
   expect(select(7, 12).map((button) => button.textContent)).toEqual([
-    "Mask",
     "Redact",
     "×",
   ]);
   const buttons = select(0, 6);
   expect(buttons.map((button) => button.textContent)).toEqual([
-    "Mask",
     "Redact",
     "Redact all 2",
     "×",
   ]);
-  buttons[2].click();
+  buttons[1].click();
   expect(send.mock.calls).toEqual([[{ type: "phrase", phrase: "orchid" }]]);
   renderPdfView(container, { ...source, sealed: true }, send);
   container.remove();
