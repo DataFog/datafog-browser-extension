@@ -616,8 +616,24 @@
         <p id="pdf-vault-down" class="pdf-notice" role="status" hidden></p>
         <p id="pdf-model-down" class="pdf-notice" role="status" hidden></p>
         <div class="pdf-page-row">
-          <label class="sr" for="pdf-page">Review page</label
+          <button
+            id="pdf-previous"
+            class="icon"
+            type="button"
+            data-icon="previous"
+            aria-label="Previous page"
+            title="Previous page"
+          ></button
+          ><label class="sr" for="pdf-page">Review page</label
           ><select id="pdf-page"></select
+          ><button
+            id="pdf-next"
+            class="icon"
+            type="button"
+            data-icon="next"
+            aria-label="Next page"
+            title="Next page"
+          ></button
           ><span id="pdf-page-warning" role="status"></span>
         </div>
         <div id="pdf-all" class="pdf-all" hidden></div>

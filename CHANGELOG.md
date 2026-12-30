@@ -4,6 +4,8 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Move through a PDF one page at a time in the sidebar with the new Previous page and Next page buttons.
+
 ## [1.5.0] - 2026-12-23
 
 ### What's new

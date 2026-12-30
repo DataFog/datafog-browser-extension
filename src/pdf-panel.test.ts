@@ -171,6 +171,44 @@ test("docked review toggles exact output, changes an occurrence, and inserts onl
     ["mask_applied"],
   ]);
 });
+test("previous and next move one page at a time and stop at the ends", async () => {
+  extraction.mockResolvedValue({
+    pages: [1, 2, 3].map((pageNumber) => ({
+      pageNumber,
+      text: `Page ${pageNumber} for ${original}.`,
+      blocks: [],
+      warnings: [],
+    })),
+    warnings: [],
+  });
+  await load();
+  const previous = document.querySelector<HTMLButtonElement>("#pdf-previous")!;
+  const next = document.querySelector<HTMLButtonElement>("#pdf-next")!;
+  const select = document.querySelector<HTMLSelectElement>("#pdf-page")!;
+  expect([previous.disabled, next.disabled]).toEqual([true, false]);
+  next.click();
+  expect(select.value).toBe("1");
+  expect(get("pdf-preview").textContent).toContain("Page 2");
+  expect([previous.disabled, next.disabled]).toEqual([false, false]);
+  next.click();
+  expect(get("pdf-preview").textContent).toContain("Page 3");
+  expect([previous.disabled, next.disabled]).toEqual([false, true]);
+  previous.click();
+  expect(select.value).toBe("1");
+  select.value = "0";
+  select.dispatchEvent(new Event("change"));
+  expect(get("pdf-preview").textContent).toContain("Page 1");
+  expect([previous.disabled, next.disabled]).toEqual([true, false]);
+});
+test("a one-page PDF has no other page to move to", async () => {
+  await load();
+  expect(
+    document.querySelector<HTMLButtonElement>("#pdf-previous")!.disabled,
+  ).toBe(true);
+  expect(document.querySelector<HTMLButtonElement>("#pdf-next")!.disabled).toBe(
+    true,
+  );
+});
 test("removing a file releases its exact reservation and clears raw document text", async () => {
   await load();
   const previewId = exact.previewId;

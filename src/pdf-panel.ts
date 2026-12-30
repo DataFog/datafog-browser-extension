@@ -53,6 +53,9 @@ const insert = document.querySelector<HTMLButtonElement>("#pdf-insert")!;
 const copy = document.querySelector<HTMLButtonElement>("#pdf-copy")!;
 const cancel = document.querySelector<HTMLButtonElement>("#pdf-cancel")!;
 const pageSelect = document.querySelector<HTMLSelectElement>("#pdf-page")!;
+const previousPage =
+  document.querySelector<HTMLButtonElement>("#pdf-previous")!;
+const nextPage = document.querySelector<HTMLButtonElement>("#pdf-next")!;
 const progress = document.querySelector<HTMLProgressElement>("#pdf-progress")!;
 const anyway = document.querySelector<HTMLButtonElement>("#pdf-insert-anyway")!;
 let generation = 0;
@@ -329,6 +332,8 @@ function render(): void {
   insert.disabled = working || previewPending || !preview || holding();
   copy.disabled = insert.disabled;
   pageSelect.disabled = working;
+  previousPage.disabled = working || state.pageIndex === 0;
+  nextPage.disabled = working || state.pageIndex >= pages.length - 1;
   cancel.disabled = finalizing;
 }
 async function refreshPreview(): Promise<void> {
@@ -502,6 +507,8 @@ function command(action: PdfViewerCommand): void {
       pageSelect.value = String(action.pageIndex);
       selectedId = undefined;
       render();
+      // Start each page at its top instead of where the last one was scrolled
+      el("pdf-preview").scrollTop = 0;
     }
     return;
   }
@@ -849,10 +856,15 @@ el("pdf-drop").addEventListener("drop", (event) => {
   const file = event.dataTransfer?.files[0];
   if (file) void loadFile(file);
 });
-pageSelect.addEventListener("change", () => {
-  selectedId = undefined;
-  render();
-});
+pageSelect.addEventListener("change", () =>
+  command({ type: "page", pageIndex: Number(pageSelect.value) }),
+);
+previousPage.addEventListener("click", () =>
+  command({ type: "page", pageIndex: Number(pageSelect.value) - 1 }),
+);
+nextPage.addEventListener("click", () =>
+  command({ type: "page", pageIndex: Number(pageSelect.value) + 1 }),
+);
 cancel.addEventListener("click", remove);
 el("pdf-original").addEventListener("click", () =>
   command({ type: "mode", mode: "original" }),
