@@ -12,6 +12,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
 } from "node:fs";
@@ -78,6 +79,29 @@ export function verifyArchiveEntries(entries) {
 }
 
 /**
+ * Code that isn't in the package: a CDN that serves scripts, or the web
+ * address of a script or WebAssembly file.
+ */
+const REMOTE_CODE =
+  /https?:\/\/(?:[\w.-]*(?:jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|esm\.sh|esm\.run|skypack\.dev|jspm\.io)\b|[^\s"'`<>()]+\.(?:m?js|wasm)(?=["'`?#\s<>)]|$))/i;
+
+/**
+ * Check that no script or page refers to remotely hosted code. The Chrome Web
+ * Store rejects it even when it never runs.
+ *
+ * @param dist The built extension's directory.
+ * @throws When a file refers to remote code.
+ */
+export function verifyNoRemoteCode(dist) {
+  for (const name of readdirSync(dist, { recursive: true, encoding: "utf8" })) {
+    if (!/\.(?:m?js|html)$/.test(name)) continue;
+    const match = REMOTE_CODE.exec(readFileSync(path.join(dist, name), "utf8"));
+    if (match)
+      throw new Error(`${name} refers to remotely hosted code: ${match[0]}`);
+  }
+}
+
+/**
  * List and verify the finished zip, removing it before rethrowing if either
  * step fails so release/ never keeps an unverified archive.
  *
@@ -106,6 +130,7 @@ export function packageExtension() {
       stdio: "inherit",
     });
     const dist = path.join(stage, "dist");
+    verifyNoRemoteCode(dist);
     const { version } = JSON.parse(
       readFileSync(path.join(dist, "manifest.json"), "utf8"),
     );

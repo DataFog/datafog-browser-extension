@@ -1,6 +1,6 @@
 /** Offline, pinned Rampart bundle. Called by build.mjs for each extension output. */
 import { build } from "esbuild";
-import { cp, mkdir, readFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 export async function buildRampart(out) {
@@ -25,6 +25,13 @@ export async function buildRampart(out) {
     target: "chrome120",
     define: { "process.env.NODE_ENV": '"production"' },
   });
+  // The store rejects remote code, even this library default that never runs
+  const bundle = await readFile(`${out}/rampart/worker.js`, "utf8");
+  const worker = bundle.replace(
+    "https://cdn.jsdelivr.net/npm/onnxruntime-web@${ONNX_ENV.versions.web}/dist/",
+    "./",
+  );
+  await writeFile(`${out}/rampart/worker.js`, worker);
   // Match the exact ORT version resolved by transformers, never Core's runtime.
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
@@ -35,7 +42,6 @@ export async function buildRampart(out) {
   const { dirname, join } = await import("node:path");
   // Copy the runtime files the bundled worker loads. Their names change
   // between ONNX Runtime releases, so read them from the bundle.
-  const worker = await readFile(`${out}/rampart/worker.js`, "utf8");
   const names = new Set(worker.match(/ort-wasm[\w.-]*\.(?:mjs|wasm)/g));
   if (!names.size)
     throw new Error("Rampart worker references no ONNX Runtime files");
