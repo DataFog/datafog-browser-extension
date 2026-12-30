@@ -5,6 +5,7 @@ Notable changes to the datafog browser extension. The format follows [Keep a Cha
 ## [Unreleased]
 
 - Move through a PDF one page at a time in the sidebar with the new Previous page and Next page buttons.
+- The "Masked" message above the badge closes itself after 5 seconds and has a Close button. It stays open while you point at it, and Undo remains in the badge's popup.
 
 ## [1.5.0] - 2026-12-23
 

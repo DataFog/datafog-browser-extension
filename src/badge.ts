@@ -59,6 +59,9 @@ export type BadgeState =
 /** The badge's gap from the chat box, in pixels. */
 const GAP = 8;
 
+/** How long the Undo toast stays before it closes itself, in milliseconds. */
+const TOAST_MS = 5000;
+
 /** Room the page tab takes at the page's right edge, in pixels. */
 const TAB_ROOM = 0;
 
@@ -165,6 +168,7 @@ export class Badge {
   private frame = 0;
   private busy = false;
   private readonly toast: HTMLDivElement;
+  private toastTimer = 0;
   private readonly comparison: HTMLDivElement;
   private readonly previewList: HTMLUListElement;
   private readonly progress: HTMLParagraphElement;
@@ -254,10 +258,28 @@ export class Badge {
     toastUndo.className = "toast-undo";
     toastUndo.textContent = "Undo";
     toastUndo.addEventListener("click", () => {
-      this.toast.hidden = true;
+      this.hideToast();
       actions.undo();
     });
-    this.toast.append(toastText, toastUndo);
+    const toastClose = document.createElement("button");
+    toastClose.type = "button";
+    toastClose.className = "toast-close";
+    toastClose.title = "Close";
+    toastClose.innerHTML = iconLabel("remove", "Close", 14);
+    // Closing with the pointer leaves focus in the chat box
+    toastClose.addEventListener("mousedown", (event) => event.preventDefault());
+    toastClose.addEventListener("click", () => this.hideToast());
+    // Undo stays reachable while the pointer or keyboard focus is on the toast
+    const holdToast = () => window.clearTimeout(this.toastTimer);
+    const releaseToast = () => {
+      if (!this.toast.hidden && !this.toast.matches(":hover, :focus-within"))
+        this.startToastTimer();
+    };
+    this.toast.addEventListener("mouseenter", holdToast);
+    this.toast.addEventListener("focusin", holdToast);
+    this.toast.addEventListener("mouseleave", releaseToast);
+    this.toast.addEventListener("focusout", releaseToast);
+    this.toast.append(toastText, toastUndo, toastClose);
     this.wrap.append(this.toast);
     this.previewList = root.querySelector(".preview")!;
     this.unresolvedBox = root.querySelector(".unresolved")!;
@@ -440,7 +462,7 @@ export class Badge {
     if (active) {
       this.wrap.querySelector<HTMLElement>(".tooltip")!.hidden = true;
       this.close();
-      this.toast.hidden = true;
+      this.hideToast();
     }
     this.host.style.display = active ? "none" : "";
   }
@@ -457,6 +479,7 @@ export class Badge {
       this.frame = 0;
     }
     this.close();
+    this.hideToast();
     this.resize.disconnect();
     this.anchor = null;
     unfollowTheme(this.host);
@@ -712,7 +735,18 @@ export class Badge {
   private showUndoToast(message: string): void {
     this.toast.querySelector("span")!.textContent = message + " · ";
     this.toast.hidden = false;
+    this.startToastTimer();
     this.place();
+  }
+
+  private startToastTimer(): void {
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.hideToast(), TOAST_MS);
+  }
+
+  private hideToast(): void {
+    window.clearTimeout(this.toastTimer);
+    this.toast.hidden = true;
   }
 
   /**
@@ -722,7 +756,7 @@ export class Badge {
    */
   offer(history: { undo: boolean; redo: boolean }): void {
     this.history = history;
-    if (!history.undo) this.toast.hidden = true;
+    if (!history.undo) this.hideToast();
     this.showActions();
   }
 

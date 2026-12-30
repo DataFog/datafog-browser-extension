@@ -212,9 +212,11 @@ export const STYLE = `
   button.act.primary:disabled { opacity: 1; background: var(--df-hover); color: var(--df-muted); border-color: var(--df-line); }
   button.act:disabled { opacity: 0.4; cursor: default; }
   /* In flow under the actions, so it never covers Undo or the findings */
-  .paste-toast { flex: none; width: max-content; padding: 8px 12px; border: 1px solid var(--df-line); border-radius: 999px; background: var(--df-surface); color: var(--df-text); }
+  .paste-toast { flex: none; display: flex; align-items: center; width: max-content; padding: 6px 6px 6px 12px; border: 1px solid var(--df-line); border-radius: 999px; background: var(--df-surface); color: var(--df-text); }
   .paste-toast:not([hidden]) { animation: toast-in 140ms ease-out; }
   .paste-toast button { border:0; background:transparent; color:inherit; font:inherit; text-decoration:underline; cursor:pointer; }
+  .paste-toast .toast-close { display: grid; place-items: center; width: 24px; height: 24px; margin-left: 4px; padding: 0; border-radius: 50%; color: var(--df-muted); }
+  .paste-toast .toast-close:hover { background: var(--df-hover); color: var(--df-text); }
   .spin { animation: spin 1s linear infinite; }
   @media (prefers-reduced-motion: reduce) {
     .dot { transition: none; }
